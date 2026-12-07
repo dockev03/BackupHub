@@ -10,6 +10,7 @@
     <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
   </ItemGroup>
   <ItemGroup Label="Hosting">
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.Certificate" Version="10.0.15" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
   </ItemGroup>
   <ItemGroup Label="Tests">
