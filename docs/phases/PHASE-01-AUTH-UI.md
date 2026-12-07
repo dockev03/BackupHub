@@ -20,6 +20,7 @@ Un serveur qui démarre avec sa base, une UI stylée accessible uniquement aprè
 - Audit : modèle `AuditEntry` + service, événements de connexion et de 2FA.
 - **Accès direct** (NET1, ADR-0012) : Kestrel écoute en HTTPS (défaut 8443) avec certificat auto-signé généré au premier démarrage (SAN : IP et noms configurés, empreinte dans les logs) ou certificat fourni ; port HTTP (défaut 8080) en redirection, désactivable ; mode HTTP pur sur option explicite, avec bandeau d'avertissement et cookie sans `Secure` dans ce seul cas. `ForwardedHeaders` limités à `TrustedProxies`.
 - Health checks `/health/live` et `/health/ready`.
+- **Préparation multi-tenant** (ADR-0014, `SECURITY.md` S19) : entité `Tenant` et tenant par défaut créé au premier démarrage ; `TenantId` sur les utilisateurs et l'audit ; `ITenantContext` (claim de tenant posée à la connexion, fermeture par défaut) ; filtres de requête globaux et intercepteur d'enregistrement ; sous-clé Data Protection par tenant. Aucune interface de gestion des tenants.
 - Rôles `Admin` et `Viewer` (S1) définis dès cette phase, avec leurs politiques ; `Viewer` n'est utilisé que par les tests (pas d'écran de gestion des utilisateurs).
 - Dockerfile serveur multi-stage (build front + build .NET), utilisateur non root ; `deploy/docker-compose.yml` avec PostgreSQL.
 - Workflow `release.yml` : le push d'un tag `vX.Y.Z` publie l'image serveur sur GHCR.
@@ -35,18 +36,19 @@ Un serveur qui démarre avec sa base, une UI stylée accessible uniquement aprè
 
 ## Découpage en sous-étapes
 
-La phase compte plus de 6 fonctionnalités : elle est livrée en quatre sous-étapes regroupées par code touché. Les sous-étapes sont publiées en préversion ; `v0.1.0` marque la phase complète.
+La phase compte plus de 6 fonctionnalités : elle est livrée en cinq sous-étapes regroupées par code touché. Les sous-étapes sont publiées en préversion ; `v0.1.0` marque la phase complète.
 
 | Sous-étape | Code touché | Contenu | Version |
 |---|---|---|---|
 | 1a Socle serveur et déploiement | Server, Infrastructure, deploy, CI | Hébergement `/api/v1` et front (repli SPA), health checks, options typées ; EF Core + PostgreSQL et migrations au démarrage ; NET1 (HTTPS 8443, HTTP 8080, mode HTTP pur) ; `TrustedProxies` ; en-têtes de sécurité ; Dockerfile, docker-compose, `release.yml` | `v0.1.0-alpha.1` |
 | 1b Authentification et audit (serveur) | Domain, Application, Infrastructure, Server | Identity et cookie, rôles ; TOTP et politique 2FA globale ; jeton et endpoints de setup ; lockout et rate limiting ; anti-forgery ; audit (`AuditEntry`, API paginée, entrée de démarrage en HTTP pur) | `v0.1.0-alpha.2` |
 | 1c Marque (W01) | Infrastructure, Server, web | `IBrandProvider` et `GET /api/v1/branding` ; assets `/branding/*` ; API d'administration ; marque chargée depuis l'API, titre et favicon dynamiques ; écran Administration > Marque | `v0.1.0-alpha.3` |
-| 1d Écrans d'authentification et coquille | web, E2E | Client API et session expirée ; connexion, TOTP, récupération ; enrôlement TOTP et codes ; assistant de premier démarrage (W06) ; layout et bandeau HTTP pur ; page Audit | `v0.1.0` |
+| 1d Écrans d'authentification et coquille | web, E2E | Client API et session expirée ; connexion, TOTP, récupération ; enrôlement TOTP et codes ; assistant de premier démarrage (W06) ; layout et bandeau HTTP pur ; page Audit | `v0.1.0-alpha.4` |
+| 1e Préparation multi-tenant | Domain, Application, Infrastructure, Server | Entité `Tenant` et tenant par défaut ; `TenantId` sur `ApplicationUser` et `AuditEntry` (migration, lignes existantes rattachées au tenant par défaut) ; `ITenantContext` et claim de tenant ; filtres globaux, intercepteur d'enregistrement, purpose Data Protection par tenant ; tests d'isolation | `v0.1.0` |
 
 ## Hors périmètre
 
-Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin initial en v1 de cette phase).
+Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin initial en v1 de cette phase), gestion des tenants (création, inscription, marque par tenant : après la v1, ADR-0014).
 
 ## Critères d'acceptation
 
@@ -65,6 +67,10 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - [x] En-têtes de sécurité présents (test d'intégration). _(1a : `SecurityHeadersTests`.)_
 - [ ] Événements de connexion visibles dans la page Audit. _(1b : événements et `GET /api/v1/audit` couverts par `AuditTests` ; reste la page, en 1d.)_
 - [ ] Rendu soigné en sombre et clair, utilisable sur mobile pour la connexion.
+- [ ] Un tenant par défaut existe dès le premier démarrage ; l'admin créé par le setup et toutes les entrées d'audit existantes y sont rattachés après migration (test).
+- [ ] Avec deux tenants créés en test, un utilisateur d'un tenant ne voit ni n'écrit aucune donnée de l'autre (utilisateurs, audit), y compris via `GET /api/v1/audit` (test d'isolation).
+- [ ] Un accès aux données sans tenant résolu lève une exception (test) ; une entité enregistrée avec le `TenantId` d'un autre tenant est refusée (test).
+- [ ] Un secret chiffré pour un tenant ne se déchiffre pas dans le contexte d'un autre (test).
 
 ## Notes de réalisation
 
@@ -91,3 +97,8 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - **Audit** : table `AuditEntries` sans clé étrangère vers l'utilisateur (l'entrée survit au compte), `Details` en `jsonb`, identifiants UUID v7. Un trigger PostgreSQL refuse `UPDATE`, `DELETE` et `TRUNCATE`. Chaque écriture passe par son propre contexte EF. `GET /api/v1/audit` (politique `Reader`) : `page`, `pageSize` (max 200), `action`, `success`, `from`, `to`.
 - **Correctif de la 1a (S2)** : avec `TrustedProxies` vide, `ForwardedHeadersMiddleware` acceptait `X-Forwarded-For` de **n'importe quelle source** (comportement d'ASP.NET quand les deux listes sont vides). Les en-têtes transférés sont désormais désactivés quand aucun proxy n'est déclaré ; vérifié de bout en bout avec Kestrel.
 - **Reporté** : chiffrement de la clé TOTP en base et des clés Data Protection au repos (avertissement « No XML encryptor configured » dans les logs), en phase 10 avec le durcissement ; protection contre le rejeu d'un même code TOTP dans sa fenêtre de validité (non gérée par Identity).
+
+### 1e Préparation multi-tenant (à réaliser)
+
+- **Migration de l'audit** : l'ajout de la colonne `TenantId` avec valeur par défaut ne déclenche pas d'`UPDATE` ligne à ligne et reste compatible avec le trigger append-only ; ne jamais contourner ce trigger.
+- **Événements de plateforme** : les entrées d'audit sans tenant (démarrage en HTTP pur) gardent `TenantId` nul ; en v1, l'administrateur du tenant par défaut les voit (opérateur de la plateforme).

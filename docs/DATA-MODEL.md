@@ -2,6 +2,8 @@
 
 PostgreSQL via EF Core. Identifiants en UUID v7 (triables chronologiquement). Horodatages en UTC (`timestamptz`).
 
+**Multi-tenant (ADR-0014)** : toutes les entités décrites ici appartiennent à un tenant et portent une colonne `TenantId` (uuid, non nul, indexée), y compris les entités filles, sauf mention contraire. Elle n'est pas répétée dans les tableaux. Les index uniques sont préfixés par `TenantId`. Exceptions : `Tenant` lui-même, `AuditEntry` (`TenantId` nullable pour les événements de plateforme) et les réglages d'instance (`BrandSettings`, `SmtpSettings`) qui restent globaux en v1.
+
 ## Diagramme
 
 ```
@@ -22,9 +24,20 @@ Destination ──1..n──> BackupJob ──1..n──> JobRun
 
 ## Entités
 
+### Tenant
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | |
+| Name | text | |
+| IsDefault | bool | vrai pour le tenant créé au premier démarrage, unique |
+| CreatedAt | timestamptz | |
+
+En v1, il n'existe que le tenant par défaut et aucune interface ne permet d'en créer.
+
 ### User (Identity)
 
-Champs Identity standards + `DisplayName`, `CreatedAt`, `LastLoginAt`. `TwoFactorEnabled` doit être vrai pour tout accès hors enrôlement 2FA. Rôles : `Admin`, `Viewer`.
+Champs Identity standards + `TenantId`, `DisplayName`, `CreatedAt`, `LastLoginAt`. E-mail et nom d'utilisateur restent uniques sur toute l'instance : un compte appartient à un seul tenant. `TwoFactorEnabled` doit être vrai pour tout accès hors enrôlement 2FA. Rôles : `Admin`, `Viewer`.
 
 ### EnrollmentToken
 
@@ -119,9 +132,11 @@ Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis u
 
 ### AuditEntry
 
-`Id`, `Timestamp`, `UserId?`, `AgentId?`, `Action` (enum texte), `Target`, `SourceIp`, `Success`, `Details` (jsonb, sans secret). Aucune mise à jour ni suppression via l'application.
+`Id`, `TenantId?` (`null` = événement de plateforme), `Timestamp`, `UserId?`, `AgentId?`, `Action` (enum texte), `Target`, `SourceIp`, `Success`, `Details` (jsonb, sans secret). Aucune mise à jour ni suppression via l'application.
 
 ## Règles métier clés
+
+- Une entité ne référence que des entités de son propre tenant (job, agent, destination, dépôt...).
 
 - Un job ne peut référencer que des sources situées dans `Agent.AllowedRoots` (vérifié côté serveur **et** côté agent).
 - `PreHook`/`PostHook` doivent exister dans `Agent.AvailableHooks`.

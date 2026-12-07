@@ -8,7 +8,7 @@ Instructions permanentes pour Claude Code sur ce dépôt. À lire en entier au d
 
 **BackupHub** est une plateforme de sauvegarde auto-hébergée, open source (MIT) et **en marque blanche** : un **serveur central** (UI web + API) pilote des **agents** installés sur des machines Linux et Windows 11, qui sauvegardent fichiers et **bases de données** vers **Google Drive** en s'appuyant sur **Restic** (moteur) et **rclone** (transport). Agents disponibles pour **Linux, Windows 11 et macOS** (avec client de barre des tâches / de menus) et pour **Android et iOS** (applications installées hors store). L'interface est accessible directement sur `http(s)://<IP>:<port>` ; un reverse proxy est optionnel.
 
-Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque installation porte sa propre marque ; pas de multi-tenant en v1.
+Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque installation porte sa propre marque ; le modèle de données est multi-tenant (ADR-0014) mais la v1 n'expose qu'un tenant.
 
 ## Documents de référence
 
@@ -106,8 +106,9 @@ Résumé de `docs/SECURITY.md`, à relire avant toute modification touchant l'ag
 6. Les secrets (tokens OAuth Google, mots de passe Restic) sont **chiffrés au repos** et ne transitent vers l'agent qu'au moment de l'exécution.
 7. Toute action sensible est **journalisée** dans l'audit log.
 8. Les données sauvegardées **ne transitent jamais par le serveur central**.
-9. Les commandes de dump de bases sont **construites par l'agent** à partir d'un jeu fermé de moteurs et de paramètres validés ; l'intégration Docker (découverte, arrêt de stack) est **désactivée par défaut** et activée localement dans `agent.json`.
-10. Toute mise à jour d'agent est un **paquet signé**, vérifié par l'agent avant installation.
+9. Toute donnée d'un tenant porte `TenantId` et est **isolée par un filtre global** ; le tenant vient de la session ou du certificat de l'agent, jamais de la requête (`SECURITY.md` S19).
+10. Les commandes de dump de bases sont **construites par l'agent** à partir d'un jeu fermé de moteurs et de paramètres validés ; l'intégration Docker (découverte, arrêt de stack) est **désactivée par défaut** et activée localement dans `agent.json`.
+11. Toute mise à jour d'agent est un **paquet signé**, vérifié par l'agent avant installation.
 
 Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi avant d'écrire du code.
 

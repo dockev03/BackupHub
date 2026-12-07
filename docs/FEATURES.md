@@ -54,7 +54,7 @@ Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne
 | F34 | Métriques Prometheus | Aucune |
 | F42 | API publique documentée | API REST interne propre et versionnée (`/api/v1`) dès le départ |
 | F43 | Authentification OIDC | Ne pas coupler l'autorisation au seul schéma Identity local |
-| F50 à F52 | Multi-tenant | Hors périmètre (ADR-0009) |
+| F50 à F52 | Multi-tenant | Modèle de données préparé en v1 (ADR-0014, sous-étape 1e) : `TenantId`, isolation, tenant unique. Gestion des tenants, inscription et marque par tenant plus tard |
 | STORE | Publication sur les stores | Hors périmètre : distribution directe uniquement |
 
 ## Décisions structurantes
@@ -62,5 +62,6 @@ Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne
 | Sujet | Décision | Référence |
 |---|---|---|
 | Modèle marque blanche | Une instance = un propriétaire, marque configurable | ADR-0009 |
+| Multi-tenant | Préparé dans le modèle de données, non exposé en v1 | ADR-0014 |
 | Licence | MIT | ADR-0009, `LICENSE` |
 | Nom du produit par défaut | BackupHub | `branding/default/brand.json` |
