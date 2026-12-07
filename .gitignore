@@ -1,0 +1,42 @@
+# Build output
+bin/
+obj/
+artifacts/
+publish/
+*.user
+*.suo
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+TestResults/
+coverage/
+*.trx
+
+# Node / front
+node_modules/
+src/web/dist/
+src/web/coverage/
+*.tsbuildinfo
+
+# Secrets and key material: never commit
+*.pfx
+*.p12
+*.key
+*.pem
+*.crt
+*.cer
+.env
+.env.*
+!.env.example
+
+# Local agent configuration (only examples are versioned)
+agent.json
+!*.example.json
+
+# Runtime data
+data/
+
+# OS
+.DS_Store
+Thumbs.db
