@@ -140,7 +140,7 @@ Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi 
 - **Phase N terminée** (dernière sous-étape fusionnée) : `v0.N.0` (`v0.10.0` après `v0.9.0`). Sous-étape intermédiaire fusionnée : pas de tag.
 - **Correctif fusionné** (`fix/`) touchant l'application : version de correctif (`v0.N.1`, `v0.N.2`...).
 - **Docs ou CI seules** : pas de tag.
-- **`v1.0.0`** quand tous les lots (L0 à L6) sont terminés et validés. Ensuite : étape = version mineure ; rupture (migration irréversible, variable de configuration supprimée ou renommée) = version majeure.
+- **`v1.0.0`** quand les phases 00 à 10 sont terminées et validées. Ensuite : étape = version mineure ; rupture (migration irréversible, variable de configuration supprimée ou renommée) = version majeure.
 - Le tag fait partie du workflow : en fin d'étape ou de correctif fusionné, le poser sans attendre.
 
 ## Commandes utiles
