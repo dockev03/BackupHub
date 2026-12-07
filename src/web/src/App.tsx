@@ -1,9 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { useState, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatcher } from '@/auth/guards'
 import { BrandProvider } from '@/brand/BrandProvider'
+import { AppLayout } from '@/components/layout/AppLayout'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
+import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
+import { LoginPage } from '@/pages/auth/LoginPage'
+import { SecondFactorPage } from '@/pages/auth/SecondFactorPage'
 import { DesignSystemDemoPage } from '@/pages/DesignSystemDemoPage'
+import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PlaceholderPage } from '@/pages/PlaceholderPage'
+import { SettingsPage } from '@/pages/SettingsPage'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 
 export function AppProviders({ children, client }: { children: ReactNode; client?: QueryClient }) {
@@ -20,13 +29,73 @@ export function AppProviders({ children, client }: { children: ReactNode; client
   )
 }
 
-/** Path of the brand administration screen. Sub-step 1d replaces this path test by the application router and layout. */
-export const brandAdminPath = '/admin/brand'
+/**
+ * Routes. Public: the sign-in screens (and, in 1d-2, setup). Everything else sits under RequireAuth, which wants a
+ * session with its second factor verified; the server enforces the same rule on every endpoint.
+ */
+export function AppRoutes() {
+  return (
+    <>
+      <SessionExpiredWatcher />
+      <Routes>
+        <Route
+          path="/login"
+          element={
+            <RedirectIfSignedIn>
+              <LoginPage />
+            </RedirectIfSignedIn>
+          }
+        />
+        <Route
+          path="/login/2fa"
+          element={
+            <RedirectIfSignedIn>
+              <SecondFactorPage method="totp" />
+            </RedirectIfSignedIn>
+          }
+        />
+        <Route
+          path="/login/recovery"
+          element={
+            <RedirectIfSignedIn>
+              <SecondFactorPage method="recovery" />
+            </RedirectIfSignedIn>
+          }
+        />
+        <Route
+          path="/enroll"
+          element={
+            <RequireEnrollment>
+              <EnrollmentPage />
+            </RequireEnrollment>
+          }
+        />
+        <Route element={<RequireAuth />}>
+          <Route element={<AppLayout />}>
+            <Route index element={<PlaceholderPage id="dashboard" />} />
+            <Route path="agents" element={<PlaceholderPage id="agents" />} />
+            <Route path="jobs" element={<PlaceholderPage id="jobs" />} />
+            <Route path="runs" element={<PlaceholderPage id="runs" />} />
+            <Route path="destinations" element={<PlaceholderPage id="destinations" />} />
+            <Route path="audit" element={<PlaceholderPage id="audit" />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="admin" element={<Navigate to="/settings" replace />} />
+            <Route path="admin/brand" element={<BrandAdminPage />} />
+            {import.meta.env.DEV && <Route path="design" element={<DesignSystemDemoPage />} />}
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Route>
+      </Routes>
+    </>
+  )
+}
 
 export function App() {
   return (
     <AppProviders>
-      {window.location.pathname === brandAdminPath ? <BrandAdminPage /> : <DesignSystemDemoPage />}
+      <BrowserRouter>
+        <AppRoutes />
+      </BrowserRouter>
     </AppProviders>
   )
 }

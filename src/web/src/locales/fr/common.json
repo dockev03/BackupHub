@@ -6,7 +6,8 @@
     "jobs": "Jobs",
     "runs": "Exécutions",
     "destinations": "Destinations",
-    "audit": "Audit"
+    "audit": "Audit",
+    "settings": "Paramètres"
   },
   "actions": {
     "notifications": "Notifications",
@@ -15,7 +16,8 @@
     "open": "Ouvrir",
     "seeAll": "Tout voir",
     "details": "Détails",
-    "launchJob": "Lancer un job"
+    "launchJob": "Lancer un job",
+    "signOut": "Se déconnecter"
   },
   "theme": {
     "label": "Thème",
@@ -24,8 +26,14 @@
   },
   "language": {
     "label": "Langue",
-    "names": { "fr": "Français", "en": "Anglais" },
-    "short": { "fr": "FR", "en": "EN" }
+    "names": {
+      "fr": "Français",
+      "en": "Anglais"
+    },
+    "short": {
+      "fr": "FR",
+      "en": "EN"
+    }
   },
   "search": {
     "label": "Rechercher",
@@ -87,7 +95,10 @@
     "runningProgress": "En cours {{percent}} %"
   },
   "os": {
-    "initial": { "linux": "L", "windows": "W" }
+    "initial": {
+      "linux": "L",
+      "windows": "W"
+    }
   },
   "units": {
     "percent": "{{value}} %",
@@ -186,6 +197,53 @@
       "onLight": "Fond clair",
       "onDark": "Fond sombre",
       "note": "Les modifications s'appliquent à toute l'application après l'enregistrement."
+    }
+  },
+  "pages": {
+    "empty": "Cette page arrivera avec sa phase.",
+    "notFound": "Page introuvable",
+    "backHome": "Retour au tableau de bord"
+  },
+  "settings": {
+    "administration": "Administration",
+    "brand": "Marque"
+  },
+  "auth": {
+    "loading": "Chargement…",
+    "retry": "Réessayer",
+    "verify": "Valider",
+    "backToLogin": "Revenir à la connexion",
+    "sessionCheckFailed": "Impossible de vérifier votre session. Réessayez.",
+    "expired": "Votre session a expiré. Reconnectez-vous pour continuer.",
+    "login": {
+      "title": "Connexion",
+      "userName": "Identifiant",
+      "password": "Mot de passe",
+      "submit": "Se connecter",
+      "hint": "Un second facteur (code à usage unique) vous sera demandé à l’étape suivante."
+    },
+    "totp": {
+      "title": "Code de vérification",
+      "help": "Saisissez le code à 6 chiffres affiché par votre application d’authentification.",
+      "code": "Code à 6 chiffres",
+      "useRecovery": "Utiliser un code de récupération"
+    },
+    "recovery": {
+      "title": "Code de récupération",
+      "help": "Saisissez l’un de vos codes de récupération. Chaque code ne sert qu’une seule fois.",
+      "code": "Code de récupération",
+      "useTotp": "Utiliser l’application d’authentification"
+    },
+    "enroll": {
+      "title": "Activer la double authentification",
+      "pending": "L’enrôlement du second facteur est obligatoire. Cet écran arrive dans la prochaine sous-étape."
+    },
+    "errors": {
+      "invalid": "Identifiant ou mot de passe incorrect.",
+      "invalidCode": "Code incorrect, ou la connexion a expiré. Revenez à la connexion si le problème persiste.",
+      "locked": "Compte temporairement verrouillé. Réessayez plus tard.",
+      "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
+      "generic": "Une erreur est survenue. Réessayez."
     }
   }
 }

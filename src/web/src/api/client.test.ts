@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, apiRequest } from './client'
+import { ApiError, apiRequest, setUnauthorizedHandler } from './client'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -103,5 +103,47 @@ describe('apiRequest', () => {
     document.cookie = 'XSRF-TOKEN=t; path=/'
 
     await expect(apiRequest('/api/v1/x', { method: 'DELETE' })).resolves.toBeUndefined()
+  })
+})
+
+describe('session expiry', () => {
+  const answer = (status: number) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('{}', { status }))),
+    )
+
+  it('calls the handler for a 401 on an authenticated call, and still throws', async () => {
+    answer(401)
+    const handler = vi.fn()
+    const remove = setUnauthorizedHandler(handler)
+
+    await expect(apiRequest('/api/v1/audit')).rejects.toMatchObject({ status: 401 })
+    expect(handler).toHaveBeenCalledTimes(1)
+    remove()
+  })
+
+  it.each(['/api/v1/auth/login', '/api/v1/auth/login/2fa', '/api/v1/auth/me', '/api/v1/setup/token'])(
+    'does not treat a 401 on %s as an expired session',
+    async (path) => {
+      answer(401)
+      const handler = vi.fn()
+      const remove = setUnauthorizedHandler(handler)
+
+      await expect(apiRequest(path)).rejects.toBeInstanceOf(ApiError)
+      expect(handler).not.toHaveBeenCalled()
+      remove()
+    },
+  )
+
+  it('ignores other statuses and a removed handler', async () => {
+    const handler = vi.fn()
+    const remove = setUnauthorizedHandler(handler)
+    answer(403)
+    await expect(apiRequest('/api/v1/audit')).rejects.toBeInstanceOf(ApiError)
+    remove()
+    answer(401)
+    await expect(apiRequest('/api/v1/audit')).rejects.toBeInstanceOf(ApiError)
+    expect(handler).not.toHaveBeenCalled()
   })
 })

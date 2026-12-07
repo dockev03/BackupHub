@@ -6,7 +6,8 @@
     "jobs": "Jobs",
     "runs": "Runs",
     "destinations": "Destinations",
-    "audit": "Audit"
+    "audit": "Audit",
+    "settings": "Settings"
   },
   "actions": {
     "notifications": "Notifications",
@@ -15,7 +16,8 @@
     "open": "Open",
     "seeAll": "See all",
     "details": "Details",
-    "launchJob": "Run a job"
+    "launchJob": "Run a job",
+    "signOut": "Sign out"
   },
   "theme": {
     "label": "Theme",
@@ -24,8 +26,14 @@
   },
   "language": {
     "label": "Language",
-    "names": { "fr": "French", "en": "English" },
-    "short": { "fr": "FR", "en": "EN" }
+    "names": {
+      "fr": "French",
+      "en": "English"
+    },
+    "short": {
+      "fr": "FR",
+      "en": "EN"
+    }
   },
   "search": {
     "label": "Search",
@@ -87,7 +95,10 @@
     "runningProgress": "Running {{percent}}%"
   },
   "os": {
-    "initial": { "linux": "L", "windows": "W" }
+    "initial": {
+      "linux": "L",
+      "windows": "W"
+    }
   },
   "units": {
     "percent": "{{value}}%",
@@ -186,6 +197,53 @@
       "onLight": "Light background",
       "onDark": "Dark background",
       "note": "Changes apply to the whole application once saved."
+    }
+  },
+  "pages": {
+    "empty": "This page arrives with its phase.",
+    "notFound": "Page not found",
+    "backHome": "Back to the dashboard"
+  },
+  "settings": {
+    "administration": "Administration",
+    "brand": "Brand"
+  },
+  "auth": {
+    "loading": "Loading…",
+    "retry": "Try again",
+    "verify": "Verify",
+    "backToLogin": "Back to sign in",
+    "sessionCheckFailed": "Your session could not be checked. Try again.",
+    "expired": "Your session has expired. Sign in again to continue.",
+    "login": {
+      "title": "Sign in",
+      "userName": "User name",
+      "password": "Password",
+      "submit": "Sign in",
+      "hint": "A second factor (one-time code) is asked in the next step."
+    },
+    "totp": {
+      "title": "Verification code",
+      "help": "Enter the 6-digit code shown by your authenticator app.",
+      "code": "6-digit code",
+      "useRecovery": "Use a recovery code"
+    },
+    "recovery": {
+      "title": "Recovery code",
+      "help": "Enter one of your recovery codes. Each code works only once.",
+      "code": "Recovery code",
+      "useTotp": "Use the authenticator app"
+    },
+    "enroll": {
+      "title": "Turn on two-factor authentication",
+      "pending": "Enrolling the second factor is mandatory. This screen arrives in the next sub-step."
+    },
+    "errors": {
+      "invalid": "Wrong user name or password.",
+      "invalidCode": "Wrong code, or the sign-in expired. Go back to sign in if this persists.",
+      "locked": "Account temporarily locked. Try again later.",
+      "tooMany": "Too many attempts. Wait a moment before trying again.",
+      "generic": "Something went wrong. Try again."
     }
   }
 }

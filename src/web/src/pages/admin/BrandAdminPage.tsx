@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
+import { useDraft } from '@/auth/useDraft'
 import {
   applyFormValues,
   brandSlots,
@@ -53,7 +54,10 @@ export function BrandAdminPage() {
 function BrandForm({ state }: { state: BrandAdminState }) {
   const { t } = useTranslation()
   const saved = brandToFormValues(state.brand)
-  const [values, setValues] = useState<BrandFormValues>(saved)
+  // The draft survives a session that expires mid-edit: it comes back after signing in again.
+  const draft = useDraft<BrandFormValues>('admin-brand', saved)
+  const values = draft.value
+  const setValues = draft.setValue
   const [confirmReset, setConfirmReset] = useState(false)
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<BrandFieldKey, string>>>({})
   const [message, setMessage] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null)
@@ -61,7 +65,7 @@ function BrandForm({ state }: { state: BrandAdminState }) {
   const reset = useResetBrand()
 
   const dirty = (Object.keys(saved) as BrandFieldKey[]).some((key) => values[key] !== saved[key])
-  const draft = applyFormValues(state.brand, values)
+  const previewBrand = applyFormValues(state.brand, values)
 
   function set(key: BrandFieldKey, value: string) {
     setValues((current) => ({ ...current, [key]: value }))
@@ -73,6 +77,7 @@ function BrandForm({ state }: { state: BrandAdminState }) {
     setMessage(null)
     save.mutate(values, {
       onSuccess: () => {
+        draft.clear()
         setFieldErrors({})
         setMessage({ kind: 'saved', text: t('brandAdmin.saved') })
       },
@@ -95,6 +100,7 @@ function BrandForm({ state }: { state: BrandAdminState }) {
       onSuccess: (next) => {
         // The draft goes back to the restored brand.
         setValues(brandToFormValues(next.brand))
+        draft.clear()
         setFieldErrors({})
         setConfirmReset(false)
         setMessage({ kind: 'saved', text: t('brandAdmin.resetDone') })
@@ -277,7 +283,7 @@ function BrandForm({ state }: { state: BrandAdminState }) {
       </form>
 
       <div className="lg:sticky lg:top-6">
-        <BrandPreview brand={draft} />
+        <BrandPreview brand={previewBrand} />
         <p className="text-muted-foreground mt-3 text-xs">{t('brandAdmin.preview.note')}</p>
       </div>
     </div>

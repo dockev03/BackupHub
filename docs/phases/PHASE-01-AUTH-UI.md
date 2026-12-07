@@ -57,7 +57,7 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - [ ] Mode HTTP pur : connexion et TOTP fonctionnels, bandeau visible ; mode HTTPS : cookie `Secure` présent (tests). _(1b : serveur couvert par `LoginTests.PlainHttpMode_SignInWorks_AndCookiesAreNotSecure` et `SessionCookie_IsSecureHttpOnlyStrict_OverHttps` ; reste le bandeau, en 1d.)_
 - [x] Derrière un reverse proxy de test, l'IP client réelle est journalisée uniquement si le proxy est déclaré de confiance. _(1b : `AuditTests.SourceIp_IsTheForwardedOne_OnlyBehindATrustedProxy`, Kestrel réel.)_
 - [ ] Le jeton de setup permet de dérouler l'assistant une seule fois ; `/api/v1/setup/*` renvoie 404 ensuite. _(1b : API couverte par `SetupAndEnrollmentTests` ; reste l'assistant, en 1d.)_
-- [ ] Une marque personnalisée (nom, logo, accent) s'applique à la page de connexion, au titre et au favicon sans redémarrage. _(1c : titre, favicon et tokens suivent l'enregistrement sans rechargement, couvert par `BrandProvider.test.tsx`, `BrandAdminPage.test.tsx` et vérifié dans Chromium ; reste la page de connexion, en 1d.)_
+- [x] Une marque personnalisée (nom, logo, accent) s'applique à la page de connexion, au titre et au favicon sans redémarrage. _(1c : titre, favicon et tokens suivent l'enregistrement sans rechargement, couvert par `BrandProvider.test.tsx`, `BrandAdminPage.test.tsx` et vérifié dans Chromium. 1d-1 : page de connexion, `App.test.tsx` « applies the custom name, logo and accent served by the API ».)_
 - [x] Un SVG contenant un script téléversé comme logo n'exécute rien (test). _(1c : `BrandingTests.AnUploadedSvgWithAScript_IsServedWithTheSandboxPolicy` (serveur) ; vérifié dans Chromium : « Blocked script execution », aucune boîte de dialogue.)_
 - [x] Un utilisateur authentifié par mot de passe sans TOTP ne peut appeler **aucun** endpoint hors enrôlement 2FA (test d'intégration parcourant tous les endpoints). _(1b : `AuthorizationPolicyTests`.)_
 - [x] Code TOTP invalide refusé, code valide accepté, fenêtre de tolérance par défaut d'Identity. _(1b : `LoginTests`.)_
@@ -111,6 +111,17 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - **Dev** : sans serveur, `npm run dev` répond `/api/v1/branding` et `/branding/*` depuis `branding/default` (ou `BRAND_DIR`) ; avec `DEV_API_URL`, `/api` et `/branding` sont relayés au vrai serveur. Le build du front n'embarque plus `dist/branding` (le serveur embarque le défaut).
 - **Tests** : la fixture PostgreSQL passe à `max_connections=1000` (une pool Npgsql par serveur de test saturait la limite de 100).
 - **Reporté** : la marque appliquée à la page de connexion et l'étape « marque » de l'assistant (1d, qui réutilisera l'API authentifiée).
+
+### 1d-1 Socle et connexion
+
+- **Découpage de la 1d** (validé) : 1d-1 client, routeur, garde, connexion/TOTP/récupération, layout ; 1d-2 enrôlement TOTP, assistant W06, bandeau HTTP pur ; 1d-3 page Audit et E2E Playwright.
+- **Paquet ajouté** : `react-router` (MIT), mode bibliothèque, routeur à historique du navigateur (le serveur repli SPA déjà en place).
+- **Garde** : toute route hors `/login*` et `/enroll` est sous `RequireAuth`, qui exige `GET /auth/me` avec `secondFactorVerified` ; une session par mot de passe seul est envoyée sur `/enroll` (écran réel en 1d-2, simple page d'attente avec déconnexion en 1d-1). Le serveur reste la source de vérité : le front ne fait que lire `me`.
+- **Session expirée** : `client.ts` appelle un gestionnaire sur tout 401 d'un appel authentifié (pas pour `auth/login*`, `auth/me`, `auth/logout`, `auth/antiforgery`, `setup/*`, où 401 est une réponse normale). L'identité en cache est vidée, la garde redirige vers `/login?expired=1&returnTo=<page>`. `returnTo` n'accepte qu'un chemin interne (`returnTo.ts`, tests des formes `//hôte`, `\`, schémas, caractères de contrôle).
+- **Brouillons** : `useDraft` garde un formulaire en `sessionStorage` pour qu'il survive à l'expiration (utilisé par Administration > Marque) ; réservé aux champs non secrets, purgé à la déconnexion.
+- **Marque rattachée au layout** : Paramètres > Administration > Marque (`/admin/brand`). Le lien n'est montré qu'au rôle `Admin` (confort d'interface, le serveur applique la politique `Admin`). L'ancien test du chemin de `App.tsx` est supprimé ; la démo du design system reste sur `/design` en développement seulement, derrière la garde.
+- **Layout** : barre supérieure et navigation en pilule, sans barre latérale ; sur téléphone la navigation passe sur sa propre ligne, défilable. Pages vides Tableau de bord, Agents, Jobs, Exécutions, Destinations, Audit, Paramètres.
+- **Reste pour 1d-2 et 1d-3** : enrôlement TOTP (QR côté client, codes une seule fois), assistant, bandeau HTTP pur (demande de champ serveur en attente de décision), URL publiques en lecture seule (champ serveur à ajouter), page Audit, parcours E2E ; les critères « mode HTTP pur », « jeton de setup », « événements dans la page Audit » et « rendu soigné » restent ouverts.
 
 ### 1e Préparation multi-tenant (à réaliser)
 
