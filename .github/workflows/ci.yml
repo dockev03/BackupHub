@@ -34,6 +34,9 @@ jobs:
         run: dotnet restore BackupHub.sln --locked-mode
       - name: Build
         run: dotnet build BackupHub.sln --configuration Release --no-restore
+      - name: Format
+        if: runner.os == 'Linux'
+        run: dotnet format BackupHub.sln --verify-no-changes --no-restore
       - name: Test
         run: dotnet test --solution BackupHub.sln --configuration Release --no-build
 
