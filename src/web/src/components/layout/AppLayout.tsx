@@ -1,6 +1,7 @@
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useMe, useLogout } from '@/auth/session'
 import { LanguageSwitch } from './language-switch'
+import { InsecureHttpBanner } from './InsecureHttpBanner'
 import { navRoutes } from './nav-routes'
 import { TopBar } from './top-bar'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
@@ -41,6 +42,7 @@ export function AppLayout() {
           <LanguageSwitch />
           <ThemeToggle />
         </div>
+        <InsecureHttpBanner />
         <Outlet />
       </div>
     </div>

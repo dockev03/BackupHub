@@ -1,11 +1,21 @@
 import type { ReactNode } from 'react'
 import { useBrand } from '@/brand/useBrand'
+import { InsecureHttpBanner } from '@/components/layout/InsecureHttpBanner'
+import { cn } from '@/lib/utils'
 import { LanguageSwitch } from '@/components/layout/language-switch'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { useTheme } from '@/theme/useTheme'
 
 /** Frame of the sign-in screens: brand logo, name and tagline above a card; usable down to a phone width. */
-export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
+export function AuthShell({
+  title,
+  children,
+  wide = false,
+}: {
+  title: string
+  children: ReactNode
+  wide?: boolean
+}) {
   const brand = useBrand()
   const { theme } = useTheme()
   return (
@@ -14,7 +24,13 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
         <LanguageSwitch />
         <ThemeToggle />
       </div>
-      <main className="mx-auto flex w-full max-w-[420px] flex-1 flex-col justify-center gap-6 py-8">
+      <main
+        className={cn(
+          'mx-auto flex w-full flex-1 flex-col justify-center gap-6 py-8',
+          wide ? 'max-w-[640px]' : 'max-w-[420px]',
+        )}
+      >
+        <InsecureHttpBanner />
         <header className="flex flex-col items-center gap-3 text-center">
           <img
             src={brand.logoUrl(theme)}

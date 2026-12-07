@@ -11,6 +11,8 @@ export interface Me {
   roles: readonly string[]
   twoFactorEnabled: boolean
   secondFactorVerified: boolean
+  /** The server runs in plain HTTP mode (AllowInsecureHttp): a warning banner is shown. */
+  insecureHttp: boolean
 }
 
 export type LoginStatus = 'twoFactorRequired' | 'twoFactorEnrollmentRequired' | 'signedIn'

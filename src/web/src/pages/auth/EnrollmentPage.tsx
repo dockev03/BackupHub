@@ -1,25 +1,35 @@
-import { useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { useNavigate } from 'react-router'
 import { useLogout } from '@/auth/session'
 import { AuthShell } from './AuthShell'
-import { FormMessage } from './fields'
+import { EnrollmentFlow } from './EnrollmentFlow'
 
-/**
- * Placeholder for the mandatory second-factor enrolment, built in sub-step 1d-2. It exists so that a password-only
- * session lands on a clear screen (and can sign out) instead of a blank page.
- */
+/** Mandatory second-factor enrolment for a session opened with the password only. */
 export function EnrollmentPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
+  const client = useQueryClient()
   const logout = useLogout()
   return (
     <AuthShell title={t('auth.enroll.title')}>
-      <FormMessage tone="info">{t('auth.enroll.pending')}</FormMessage>
+      <p className="text-muted-foreground text-sm">{t('auth.enroll.intro')}</p>
+      <EnrollmentFlow
+        onDone={() => {
+          // Codes kept: the session is already complete, the guard lets the person into the application.
+          void client.invalidateQueries({ queryKey: ['auth', 'me'] })
+          void navigate('/', { replace: true })
+        }}
+      />
       <button
         type="button"
         className="text-muted-foreground self-start text-sm"
         onClick={() => {
-          logout.mutate(undefined, { onSettled: () => void navigate('/login', { replace: true }) })
+          logout.mutate(undefined, {
+            onSettled: () => {
+              void navigate('/login', { replace: true })
+            },
+          })
         }}
       >
         {t('actions.signOut')}

@@ -236,7 +236,18 @@
     },
     "enroll": {
       "title": "Activer la double authentification",
-      "pending": "L’enrôlement du second facteur est obligatoire. Cet écran arrive dans la prochaine sous-étape."
+      "intro": "Un second facteur est obligatoire pour accéder à l’application.",
+      "scan": "Scannez ce QR code avec votre application d’authentification, puis saisissez le code à 6 chiffres qu’elle affiche.",
+      "qrLabel": "QR code d’enrôlement de l’application d’authentification",
+      "manualKey": "Ou saisissez cette clé à la main",
+      "code": "Code à 6 chiffres",
+      "submit": "Activer",
+      "setupFailed": "Impossible de démarrer l’enrôlement.",
+      "errors": {
+        "invalidCode": "Code incorrect. Vérifiez l’heure de votre appareil et réessayez.",
+        "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
+        "generic": "Une erreur est survenue. Réessayez."
+      }
     },
     "errors": {
       "invalid": "Identifiant ou mot de passe incorrect.",
@@ -244,6 +255,76 @@
       "locked": "Compte temporairement verrouillé. Réessayez plus tard.",
       "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
       "generic": "Une erreur est survenue. Réessayez."
+    },
+    "codes": {
+      "help": "Voici vos codes de récupération. Chacun remplace le code de l’application, une seule fois, si vous perdez votre appareil.",
+      "once": "Ces codes ne seront plus jamais affichés. Conservez-les dans un endroit sûr, séparé de votre mot de passe.",
+      "list": "Codes de récupération",
+      "copy": "Copier",
+      "copied": "Copié",
+      "download": "Télécharger",
+      "kept": "J’ai conservé ces codes.",
+      "continue": "Continuer"
+    }
+  },
+  "banner": {
+    "insecureHttp": {
+      "title": "Connexion non chiffrée (HTTP).",
+      "text": "Mots de passe et codes circulent en clair sur le réseau. Utilisez HTTPS dès que possible."
+    }
+  },
+  "setup": {
+    "title": "Premier démarrage",
+    "progress": "Progression",
+    "next": "Suivant",
+    "steps": {
+      "language": "Langue",
+      "admin": "Administrateur",
+      "totp": "Double authentification",
+      "url": "Adresse publique",
+      "brand": "Marque"
+    },
+    "language": {
+      "help": "Choisissez la langue de l’interface. Elle peut être changée à tout moment."
+    },
+    "admin": {
+      "help": "Saisissez le jeton de démarrage affiché dans les journaux du serveur, puis créez le compte administrateur.",
+      "token": "Jeton de démarrage",
+      "displayName": "Nom affiché (facultatif)",
+      "confirm": "Confirmer le mot de passe",
+      "mismatch": "Les mots de passe ne correspondent pas.",
+      "submit": "Créer le compte",
+      "errors": {
+        "token": "Jeton de démarrage invalide.",
+        "closed": "Le premier démarrage est déjà terminé.",
+        "codes": {
+          "PasswordTooShort": "Mot de passe trop court.",
+          "PasswordRequiresDigit": "Le mot de passe doit contenir un chiffre.",
+          "PasswordRequiresLower": "Le mot de passe doit contenir une minuscule.",
+          "PasswordRequiresUpper": "Le mot de passe doit contenir une majuscule.",
+          "PasswordRequiresNonAlphanumeric": "Le mot de passe doit contenir un caractère spécial.",
+          "PasswordRequiresUniqueChars": "Le mot de passe n’a pas assez de caractères différents.",
+          "InvalidUserName": "Identifiant invalide.",
+          "DuplicateUserName": "Cet identifiant existe déjà."
+        }
+      }
+    },
+    "url": {
+      "help": "L’adresse publique sert aux liens et au certificat. Elle se règle dans la configuration du serveur, pas ici.",
+      "configured": "Adresse configurée",
+      "current": "Adresse utilisée dans ce navigateur",
+      "none": "Aucune",
+      "failed": "Impossible de lire la configuration du serveur.",
+      "state": {
+        "unset": "Aucune adresse publique n’est configurée. Renseignez {{variable}} dans la configuration du serveur si vous utilisez un nom de domaine ou un proxy.",
+        "same": "L’adresse configurée correspond à celle de ce navigateur.",
+        "different": "L’adresse configurée diffère de celle de ce navigateur. Vérifiez {{variable}} dans la configuration du serveur."
+      }
+    },
+    "brand": {
+      "help": "Personnalisez le nom, la couleur et le logo. Tout se modifie plus tard dans Paramètres > Marque.",
+      "save": "Enregistrer et terminer",
+      "skip": "Passer"
     }
   }
 }

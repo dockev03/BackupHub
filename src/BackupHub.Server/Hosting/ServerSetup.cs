@@ -4,6 +4,7 @@ using BackupHub.Infrastructure;
 using BackupHub.Infrastructure.Branding;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Infrastructure.Tls;
+using BackupHub.Server.Admin;
 using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
@@ -125,6 +126,7 @@ internal static class ServerSetup
         app.MapSetupEndpoints();
         app.MapAuditEndpoints();
         app.MapBrandingEndpoints();
+        app.MapServerInfoEndpoints();
 
         app.MapSpaFallback();
         return app;
