@@ -68,6 +68,42 @@ jobs:
       - name: Build
         run: npm run build
 
+  e2e:
+    name: End-to-end (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - name: Build the server
+        run: dotnet build src/BackupHub.Server --configuration Release
+      - name: Build the front
+        working-directory: src/web
+        run: |
+          npm ci
+          npm run build
+      - name: Install the browser
+        working-directory: src/web
+        run: npx playwright install --with-deps chromium
+      - name: Run the scenarios (real server, PostgreSQL in Docker)
+        working-directory: src/web
+        run: npm run e2e
+        env:
+          E2E_NO_BUILD: '1'
+      - name: Keep the failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: e2e-test-results
+          path: src/web/test-results
+          retention-days: 7
+
   docker:
     name: Server image
     runs-on: ubuntu-latest
