@@ -25,6 +25,9 @@ public sealed class AuditEntry
 
     public Guid? AgentId { get; private init; }
 
+    /// <summary>Owning tenant; null for a platform event (plain HTTP startup, unknown user), shown to the default tenant in v1.</summary>
+    public Guid? TenantId { get; private init; }
+
     public AuditAction Action { get; private init; }
 
     /// <summary>What the action applies to (user name, agent, job...), truncated to <see cref="TargetMaxLength"/>.</summary>
@@ -45,7 +48,8 @@ public sealed class AuditEntry
         Guid? agentId = null,
         string? target = null,
         string? sourceIp = null,
-        IReadOnlyDictionary<string, string>? details = null)
+        IReadOnlyDictionary<string, string>? details = null,
+        Guid? tenantId = null)
     {
         if (!Enum.IsDefined(action))
         {
@@ -58,6 +62,7 @@ public sealed class AuditEntry
             Timestamp = timestamp.ToUniversalTime(),
             UserId = userId,
             AgentId = agentId,
+            TenantId = tenantId,
             Action = action,
             Target = Truncate(target, TargetMaxLength),
             SourceIp = Truncate(sourceIp, SourceIpMaxLength),

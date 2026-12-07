@@ -1,4 +1,5 @@
 using BackupHub.Application.Audit;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -7,11 +8,12 @@ namespace BackupHub.Infrastructure.Audit;
 
 /// <summary>
 /// Writes each entry through its own short-lived context, so an audit write never flushes (or is lost with)
-/// the pending changes of the request's context.
+/// the pending changes of the request's context. The entry belongs to the resolved tenant, or is a platform event.
 /// </summary>
 internal sealed class EfAuditLog(
     IDbContextFactory<BackupHubDbContext> contextFactory,
     TimeProvider timeProvider,
+    ITenantContext tenant,
     IAuditSource? source = null) : IAuditLog
 {
     public async Task WriteAsync(AuditEvent auditEvent, CancellationToken cancellationToken)
@@ -25,7 +27,8 @@ internal sealed class EfAuditLog(
             auditEvent.AgentId,
             auditEvent.Target,
             source?.SourceIp,
-            auditEvent.Details);
+            auditEvent.Details,
+            tenant.IsResolved ? tenant.TenantId : null);
 
         await using var db = await contextFactory.CreateDbContextAsync(cancellationToken);
         db.AuditEntries.Add(entry);

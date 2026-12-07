@@ -1,6 +1,8 @@
 using BackupHub.Application.Audit;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Security;
+using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Server.Auth;
 using Microsoft.AspNetCore.Identity;
@@ -63,6 +65,7 @@ internal static class SetupEndpoints
         HttpContext context,
         SetupTokenService setup,
         SignInManager<ApplicationUser> signInManager,
+        ITenantScope tenantScope,
         IAuditLog audit,
         TimeProvider timeProvider,
         CancellationToken cancellationToken)
@@ -78,6 +81,9 @@ internal static class SetupEndpoints
         {
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "User name and password are required.");
         }
+
+        // The wizard creates the administrator of the default tenant, which the migrations created (ADR-0014).
+        tenantScope.Enter(Tenant.DefaultId);
 
         return await setup.RunExclusiveAsync(async () =>
         {

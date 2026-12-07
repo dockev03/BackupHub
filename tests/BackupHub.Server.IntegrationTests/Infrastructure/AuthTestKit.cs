@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Security;
+using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
+using BackupHub.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
 using Microsoft.Extensions.DependencyInjection;
@@ -119,14 +122,36 @@ public sealed class ApiClient : IDisposable
     public void Dispose() => Http.Dispose();
 }
 
+public static class TestTenants
+{
+    /// <summary>A service scope working for a tenant (the default one unless given), like a request or a job would.</summary>
+    public static AsyncServiceScope Scope(ServerFactory factory, Guid? tenantId = null)
+    {
+        var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantScope>().Enter(tenantId ?? Tenant.DefaultId);
+        return scope;
+    }
+
+    /// <summary>Adds a second tenant, as a future tenant-management feature would.</summary>
+    public static async Task<Guid> CreateAsync(ServerFactory factory, string name)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BackupHubDbContext>();
+        var tenant = new Tenant { Id = Guid.CreateVersion7(), Name = name, CreatedAt = DateTimeOffset.UtcNow };
+        db.Tenants.Add(tenant);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return tenant.Id;
+    }
+}
+
 public static class TestUsers
 {
     public const string DefaultPassword = "correct horse battery staple";
 
     /// <summary>Creates an account; <paramref name="enrolled"/> gives it an authenticator key and recovery codes.</summary>
-    public static async Task<TestUser> CreateAsync(ServerFactory factory, string role = Roles.Admin, bool enrolled = true, string? userName = null)
+    public static async Task<TestUser> CreateAsync(ServerFactory factory, string role = Roles.Admin, bool enrolled = true, string? userName = null, Guid? tenantId = null)
     {
-        await using var scope = factory.Services.CreateAsyncScope();
+        await using var scope = TestTenants.Scope(factory, tenantId);
         var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
         var user = new ApplicationUser { UserName = userName ?? $"user-{Guid.NewGuid():N}", CreatedAt = DateTimeOffset.UtcNow };
         (await userManager.CreateAsync(user, DefaultPassword)).Succeeded.Should().BeTrue();

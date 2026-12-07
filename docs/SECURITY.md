@@ -166,7 +166,8 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Les secrets sont chiffrés avec une sous-clé Data Protection propre au tenant (purpose incluant le `TenantId`).
 - Un jeton d'enrôlement appartient à un tenant ; l'agent enrôlé en hérite et ne peut jamais en changer.
 - Tests d'isolation obligatoires : un utilisateur ou un agent d'un tenant ne lit, ne modifie ni ne référence aucune donnée d'un autre tenant.
-
+- **Services de plateforme autorisés à ignorer les filtres** (liste exhaustive, à tenir à jour) : `PlatformUserDirectory` (`ResolveTenantByUserNameAsync`, `ResolveTenantByUserIdAsync`, `AnyUserAsync`). Il ne renvoie que des identifiants de tenant ou un booléen, jamais une entité. Usages : recherche du tenant du compte à la connexion (avant toute session), recherche du tenant du compte nommé par le cookie de l'étape mot de passe pour le second facteur, et test « un compte existe » du jeton de setup. Toute autre requête s'exécute dans un tenant résolu. Couvert par `TenantIsolationTests` et `LoginTests`.
+- **Sources du tenant en v1** : claim `tenant_id` du cookie de session, posée par `TenantClaimsPrincipalFactory` et conservée par la revalidation du security stamp ; compte trouvé à la connexion ; tenant par défaut pour l'assistant de premier démarrage. Une session sans claim est refusée. Le tenant d'un scope ne peut pas changer une fois posé.
 ## Checklist de revue sécurité (à appliquer à chaque phase)
 
 - [ ] Aucun nouveau chemin d'exécution de commande déclenchable par le serveur.

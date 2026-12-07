@@ -1,3 +1,4 @@
+using BackupHub.Infrastructure.Tenants;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Design;
 
@@ -14,6 +15,6 @@ internal sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<B
         var options = new DbContextOptionsBuilder<BackupHubDbContext>()
             .UseNpgsql("Host=localhost;Database=backuphub_design")
             .Options;
-        return new BackupHubDbContext(options);
+        return new BackupHubDbContext(options, new UnresolvedTenantContext());
     }
 }

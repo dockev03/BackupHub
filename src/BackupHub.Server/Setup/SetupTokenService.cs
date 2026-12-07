@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
+using BackupHub.Application.Tenants;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
 
 namespace BackupHub.Server.Setup;
 
@@ -87,8 +87,7 @@ internal sealed partial class SetupTokenService(IServiceScopeFactory scopeFactor
     private async Task<bool> AnyUserAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
-        var users = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>().Users;
-        return await users.AnyAsync(cancellationToken);
+        return await scope.ServiceProvider.GetRequiredService<IPlatformUserDirectory>().AnyUserAsync(cancellationToken);
     }
 
     private static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));

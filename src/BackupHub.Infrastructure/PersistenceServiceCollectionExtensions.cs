@@ -1,9 +1,12 @@
 using BackupHub.Application.Audit;
+using BackupHub.Application.Tenants;
 using BackupHub.Infrastructure.Audit;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Infrastructure.Persistence;
+using BackupHub.Infrastructure.Tenants;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -16,7 +19,17 @@ public static class PersistenceServiceCollectionExtensions
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
         // The factory also registers the context as a scoped service.
-        services.AddDbContextFactory<BackupHubDbContext>(options => options.UseNpgsql(connectionString), ServiceLifetime.Scoped);
+        services.AddDbContextFactory<BackupHubDbContext>(options => options
+                .UseNpgsql(connectionString)
+                .AddInterceptors(new TenantSaveChangesInterceptor())
+                // Identity's link entities (user roles, claims...) have no TenantId: they are reached through a user.
+                .ConfigureWarnings(warnings => warnings.Ignore(CoreEventId.PossibleIncorrectRequiredNavigationWithQueryFilterInteractionWarning)),
+            ServiceLifetime.Scoped);
+        services.AddScoped<TenantContext>();
+        services.AddScoped<ITenantContext>(sp => sp.GetRequiredService<TenantContext>());
+        services.AddScoped<ITenantScope>(sp => sp.GetRequiredService<TenantContext>());
+        services.AddScoped<IPlatformUserDirectory, PlatformUserDirectory>();
+        services.AddScoped<ITenantDataProtector, TenantDataProtector>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddHostedService<DatabaseMigrator>();
         services.AddScoped<IAuditLog, EfAuditLog>();
@@ -31,6 +44,7 @@ public static class PersistenceServiceCollectionExtensions
             .AddIdentity<ApplicationUser, IdentityRole<Guid>>(configure)
             .AddEntityFrameworkStores<BackupHubDbContext>()
             .AddUserStore<HashedRecoveryCodesUserStore>()
+            .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>()
             .AddDefaultTokenProviders();
     }
 }

@@ -7,6 +7,9 @@ public sealed class ApplicationUser : IdentityUser<Guid>
 {
     public const int DisplayNameMaxLength = 128;
 
+    /// <summary>Owning tenant (S19). Set from the tenant context when the account is created, never changed.</summary>
+    public Guid TenantId { get; set; }
+
     public string? DisplayName { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
