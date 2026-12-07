@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+# Server image: built front + ASP.NET Core server, non-root, no shell (chiseled).
+# Build from the repository root: docker build -f deploy/Dockerfile.server .
+# Base images are pinned by digest (SECURITY.md S8); Dependabot keeps them up to date.
+
+# --- Front (runs on the build machine only, never shipped) -------------------------------------
+FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS web
+WORKDIR /src/src/web
+COPY src/web/package.json src/web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY src/web/ ./
+# The default brand is bundled into dist/branding by the Vite build.
+COPY branding/ /src/branding/
+RUN npm run build
+
+# --- Server (portable IL: built once, runs on amd64 and arm64 without emulation) ---------------
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS build
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+WORKDIR /src
+COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
+COPY src/BackupHub.Domain/ src/BackupHub.Domain/
+COPY src/BackupHub.Application/ src/BackupHub.Application/
+COPY src/BackupHub.Infrastructure/ src/BackupHub.Infrastructure/
+COPY src/BackupHub.Contracts/ src/BackupHub.Contracts/
+COPY src/BackupHub.Server/ src/BackupHub.Server/
+RUN dotnet restore src/BackupHub.Server/BackupHub.Server.csproj --locked-mode
+RUN dotnet publish src/BackupHub.Server/BackupHub.Server.csproj --configuration Release --no-restore \
+      --output /out/app -p:UseAppHost=false
+COPY --from=web /src/src/web/dist/ /out/app/wwwroot/
+# Data folder skeleton: a named volume mounted here inherits the non-root owner and 0700 mode.
+RUN mkdir -p /out/data/tls /out/data/keys /out/data/ca
+
+# --- Runtime ------------------------------------------------------------------------------------
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled@sha256:9ff147edbb811d8943cef69d05ede5b54f1420e90e3485e2a09150b7ebc0a832
+WORKDIR /app
+COPY --from=build /out/app/ ./
+COPY --from=build --chown=1654:1654 --chmod=700 /out/data/ /app/data/
+# Kestrel listeners come from BackupHub:Ui (8443 HTTPS, 8080 HTTP); disable the image's default URL.
+ENV ASPNETCORE_HTTP_PORTS= \
+    BackupHub__DataDirectory=/app/data
+USER 1654
+EXPOSE 8443 8080
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+  CMD ["dotnet", "/app/BackupHub.Server.dll", "--health-probe"]
+ENTRYPOINT ["dotnet", "/app/BackupHub.Server.dll"]

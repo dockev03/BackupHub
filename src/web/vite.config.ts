@@ -62,6 +62,10 @@ export default defineConfig({
   resolve: {
     alias: { '@': resolve(root, 'src') },
   },
+  build: {
+    // The server's CSP only allows fonts from the origin (font-src 'self'): never inline them as data: URIs.
+    assetsInlineLimit: (file) => (/\.(woff2?|ttf|otf)$/i.test(file) ? false : undefined),
+  },
   test: {
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],

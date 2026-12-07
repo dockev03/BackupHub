@@ -1,0 +1,22 @@
+# Keep the build context small and free of local secrets.
+**/bin/
+**/obj/
+**/node_modules/
+**/dist/
+**/TestResults/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+data/
+**/data/
+deploy/
+docs/
+spikes/
+tests/
+**/*.pfx
+**/*.key
+**/*.pem
+**/.env
+**/.env.*
