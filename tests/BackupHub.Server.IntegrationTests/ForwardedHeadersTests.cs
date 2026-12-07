@@ -7,8 +7,8 @@ using Microsoft.Extensions.Options;
 namespace BackupHub.Server.IntegrationTests;
 
 /// <summary>
-/// S2/S18: X-Forwarded-* only from the declared proxies. The end-to-end check (real client IP in the audit
-/// log only behind a trusted proxy) comes with the audit log in step 1b.
+/// S2/S18: X-Forwarded-* only from the declared proxies. End-to-end check (real client IP in the audit log only
+/// behind a trusted proxy): <see cref="AuditTests.SourceIp_IsTheForwardedOne_OnlyBehindATrustedProxy"/>.
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class ForwardedHeadersTests(PostgresFixture postgres)
@@ -22,6 +22,8 @@ public sealed class ForwardedHeadersTests(PostgresFixture postgres)
 
         options.KnownProxies.Should().BeEmpty();
         options.KnownIPNetworks.Should().BeEmpty();
+        // Empty lists alone would make the middleware trust any sender.
+        options.ForwardedHeaders.Should().Be(ForwardedHeaders.None);
     }
 
     [Fact]

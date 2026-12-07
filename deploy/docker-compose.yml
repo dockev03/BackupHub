@@ -21,6 +21,10 @@ services:
       BackupHub__Ui__AllowInsecureHttp: ${BACKUPHUB_ALLOW_INSECURE_HTTP:-false}
       BackupHub__Ui__Tls__SubjectAltNames: ${BACKUPHUB_TLS_NAMES:-}
       BackupHub__TrustedProxies: ${BACKUPHUB_TRUSTED_PROXIES:-}
+      BackupHub__Auth__SessionLifetime: ${BACKUPHUB_SESSION_LIFETIME:-08:00:00}
+      BackupHub__Auth__LockoutMaxFailedAttempts: ${BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS:-5}
+      BackupHub__Auth__LockoutDuration: ${BACKUPHUB_LOCKOUT_DURATION:-00:15:00}
+      BackupHub__Auth__RateLimitPermitLimit: ${BACKUPHUB_AUTH_RATE_LIMIT:-10}
     volumes:
       - server-data:/app/data
     ports:

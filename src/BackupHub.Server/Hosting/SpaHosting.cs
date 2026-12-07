@@ -19,12 +19,13 @@ internal static class SpaHosting
     public static WebApplication MapSpaFallback(this WebApplication app)
     {
         // Unknown API or health routes are real 404s, not the front's index.html.
-        app.Map("/api/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound));
-        app.Map("/health/{**rest}", () => Results.NotFound());
+        // The front itself is public (the sign-in page is part of it): data only comes through the API.
+        app.Map("/api/{**rest}", () => Results.Problem(statusCode: StatusCodes.Status404NotFound)).AllowAnonymous();
+        app.Map("/health/{**rest}", () => Results.NotFound()).AllowAnonymous();
         app.MapFallbackToFile("{*path:nonfile}", "index.html", new StaticFileOptions
         {
             OnPrepareResponse = context => ApplyFileHeaders(context.Context, context.File.Name),
-        });
+        }).AllowAnonymous();
         return app;
     }
 

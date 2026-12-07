@@ -52,18 +52,18 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 
 - [x] `docker compose up` démarre serveur + base ; migrations appliquées automatiquement. _(1a : `DatabaseTests`, smoke test CI `deploy/smoke-test.sh`.)_
 - [x] UI joignable sur `https://<IP>:8443` sans reverse proxy ; `http://<IP>:8080` redirige ; certificat auto-signé conservé entre redémarrages. _(1a : `KestrelTests`, smoke test CI.)_
-- [ ] Mode HTTP pur : connexion et TOTP fonctionnels, bandeau visible ; mode HTTPS : cookie `Secure` présent (tests).
-- [ ] Derrière un reverse proxy de test, l'IP client réelle est journalisée uniquement si le proxy est déclaré de confiance.
-- [ ] Le jeton de setup permet de dérouler l'assistant une seule fois ; `/api/v1/setup/*` renvoie 404 ensuite.
+- [ ] Mode HTTP pur : connexion et TOTP fonctionnels, bandeau visible ; mode HTTPS : cookie `Secure` présent (tests). _(1b : serveur couvert par `LoginTests.PlainHttpMode_SignInWorks_AndCookiesAreNotSecure` et `SessionCookie_IsSecureHttpOnlyStrict_OverHttps` ; reste le bandeau, en 1d.)_
+- [x] Derrière un reverse proxy de test, l'IP client réelle est journalisée uniquement si le proxy est déclaré de confiance. _(1b : `AuditTests.SourceIp_IsTheForwardedOne_OnlyBehindATrustedProxy`, Kestrel réel.)_
+- [ ] Le jeton de setup permet de dérouler l'assistant une seule fois ; `/api/v1/setup/*` renvoie 404 ensuite. _(1b : API couverte par `SetupAndEnrollmentTests` ; reste l'assistant, en 1d.)_
 - [ ] Une marque personnalisée (nom, logo, accent) s'applique à la page de connexion, au titre et au favicon sans redémarrage.
 - [ ] Un SVG contenant un script téléversé comme logo n'exécute rien (test).
-- [ ] Un utilisateur authentifié par mot de passe sans TOTP ne peut appeler **aucun** endpoint hors enrôlement 2FA (test d'intégration parcourant tous les endpoints).
-- [ ] Code TOTP invalide refusé, code valide accepté, fenêtre de tolérance par défaut d'Identity.
-- [ ] Code de récupération utilisable une seule fois.
-- [ ] Lockout déclenché après le nombre d'échecs configuré.
-- [ ] Requête mutante sans jeton anti-forgery refusée.
+- [x] Un utilisateur authentifié par mot de passe sans TOTP ne peut appeler **aucun** endpoint hors enrôlement 2FA (test d'intégration parcourant tous les endpoints). _(1b : `AuthorizationPolicyTests`.)_
+- [x] Code TOTP invalide refusé, code valide accepté, fenêtre de tolérance par défaut d'Identity. _(1b : `LoginTests`.)_
+- [x] Code de récupération utilisable une seule fois. _(1b : `LoginTests.RecoveryCode_WorksOnlyOnce`, codes stockés hachés.)_
+- [x] Lockout déclenché après le nombre d'échecs configuré. _(1b : `LoginTests.Lockout_*`, mot de passe, TOTP et codes de récupération.)_
+- [x] Requête mutante sans jeton anti-forgery refusée. _(1b : `AntiforgeryAndRateLimitingTests`.)_
 - [x] En-têtes de sécurité présents (test d'intégration). _(1a : `SecurityHeadersTests`.)_
-- [ ] Événements de connexion visibles dans la page Audit.
+- [ ] Événements de connexion visibles dans la page Audit. _(1b : événements et `GET /api/v1/audit` couverts par `AuditTests` ; reste la page, en 1d.)_
 - [ ] Rendu soigné en sombre et clair, utilisable sur mobile pour la connexion.
 
 ## Notes de réalisation
@@ -77,3 +77,17 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - **Image** : IL portable publié une seule fois, image finale `aspnet:10.0-noble-chiseled` sans shell ; healthcheck par `--health-probe` (certificat épinglé). Build arm64 vérifié sans émulation.
 - **Tests** : Testcontainers PostgreSQL 18 ; les tests qui en dépendent portent le trait `Category=RequiresDocker` et sont exclus du job Windows (pas de conteneurs Linux sur ses runners).
 - **Écarts assumés** : volumes Docker nommés au lieu de dossiers `./data/*` (décision C7) ; `postgres:18` monté sur `/var/lib/postgresql` (C8) ; le critère « IP réelle derrière un proxy de confiance » sera vérifié de bout en bout en 1b avec l'audit (1a teste la configuration de `ForwardedHeaders`).
+
+### 1b Authentification et audit (serveur)
+
+- **Paquet ajouté** : `Microsoft.AspNetCore.Identity.EntityFrameworkCore` (MIT). Rate limiting, anti-forgery et Data Protection viennent du framework partagé.
+- **Politique 2FA** : la politique par défaut et la politique de repli exigent un utilisateur authentifié **et** la claim `amr=mfa`, posée par Identity quand le second facteur est vérifié dans la session. Les politiques nommées (`Reader`, `Admin`) partent de la même exigence. Une session ouverte par mot de passe seul n'atteint que `me`, `2fa/setup` et `2fa/verify` (politique `TwoFactorEnrollment`). `AuthorizationPolicyTests` parcourt tous les endpoints `/api/v1` : un nouvel endpoint est couvert sans rien ajouter, et tout `AllowAnonymous` doit être déclaré dans la liste publique du test.
+- **Sessions** : cookie `HttpOnly`, `SameSite=Strict`, `Secure` et préfixe `__Host-` sauf en mode HTTP pur ; noms neutres (`session`, `session-2fa`, `af`). Le security stamp est vérifié à **chaque** requête : la déconnexion change le stamp et ferme toutes les sessions du compte (choix assumé : pas de stockage de sessions côté serveur). `OnRefreshingPrincipal` conserve la claim `amr=mfa`, qu'Identity perdrait à la revalidation.
+- **Écarts d'Identity corrigés** : (1) les codes de récupération sont stockés en clair par défaut ; `HashedRecoveryCodesUserStore` ne garde que leur SHA-256 (codes aléatoires à forte entropie). (2) `TwoFactorRecoveryCodeSignInAsync` ne vérifie pas le verrouillage et ne compte pas les échecs ; l'endpoint le fait. Le verrouillage reste à durée fixe (Identity), pas progressif.
+- **Anti-forgery** (modèle SPA) : `GET /api/v1/auth/antiforgery` dépose le cookie lisible `XSRF-TOKEN`, renvoyé dans l'en-tête `X-XSRF-TOKEN`. Toutes les requêtes mutantes de `/api` sont vérifiées, connexion comprise. Le jeton est lié à l'identité : les endpoints qui changent l'identité (connexion, vérification TOTP, déconnexion, création de l'admin) en réémettent un ; le front doit le relire après chaque réponse.
+- **Rate limiting** : fenêtre fixe par IP (après résolution des proxys de confiance) sur les étapes de connexion, `2fa/*` et `/setup/*` ; `me` et `antiforgery` en sont exclus (appelés à chaque chargement, sans intérêt pour la force brute).
+- **Setup** : jeton de 32 octets aléatoires, gardé en mémoire sous forme de hachage, comparé en temps constant, logué une fois par démarrage tant qu'aucun compte n'existe. `GET /status`, `POST /token`, `POST /admin` ; la création de l'admin est sérialisée (pas de double admin), ferme le setup et ouvre une session limitée à l'enrôlement TOTP. Les étapes « URL publiques » et « marque » de l'assistant passeront par des endpoints authentifiés (1c, 1d).
+- **Issuer TOTP** : nom d'hôte de la requête en attendant la marque (1c), qui fournira le nom du produit.
+- **Audit** : table `AuditEntries` sans clé étrangère vers l'utilisateur (l'entrée survit au compte), `Details` en `jsonb`, identifiants UUID v7. Un trigger PostgreSQL refuse `UPDATE`, `DELETE` et `TRUNCATE`. Chaque écriture passe par son propre contexte EF. `GET /api/v1/audit` (politique `Reader`) : `page`, `pageSize` (max 200), `action`, `success`, `from`, `to`.
+- **Correctif de la 1a (S2)** : avec `TrustedProxies` vide, `ForwardedHeadersMiddleware` acceptait `X-Forwarded-For` de **n'importe quelle source** (comportement d'ASP.NET quand les deux listes sont vides). Les en-têtes transférés sont désormais désactivés quand aucun proxy n'est déclaré ; vérifié de bout en bout avec Kestrel.
+- **Reporté** : chiffrement de la clé TOTP en base et des clés Data Protection au repos (avertissement « No XML encryptor configured » dans les logs), en phase 10 avec le durcissement ; protection contre le rejeu d'un même code TOTP dans sa fenêtre de validité (non gérée par Identity).
