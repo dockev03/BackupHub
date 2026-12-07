@@ -1,0 +1,28 @@
+{
+  "productName": "BackupHub",
+  "tagline": "Sauvegardes centralisées",
+  "defaultLocale": "fr",
+  "logos": {
+    "light": "logo-light.svg",
+    "dark": "logo-dark.svg",
+    "icon": "icon.png",
+    "favicon": "favicon.ico"
+  },
+  "theme": {
+    "accent": "#F26A2E",
+    "accentSecondary": "#FF8A4C",
+    "accentSoft": "#FFE4D6",
+    "accentForeground": "#FFFFFF",
+    "radius": "26px",
+    "defaultTheme": "light",
+    "fontSans": "Plus Jakarta Sans",
+    "fontMono": "JetBrains Mono"
+  },
+  "links": {
+    "support": "",
+    "legal": "",
+    "documentation": ""
+  },
+  "supportEmail": "",
+  "footer": ""
+}

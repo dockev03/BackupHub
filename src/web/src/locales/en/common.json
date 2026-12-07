@@ -1,0 +1,121 @@
+{
+  "nav": {
+    "label": "Main navigation",
+    "dashboard": "Dashboard",
+    "agents": "Agents",
+    "jobs": "Jobs",
+    "runs": "Runs",
+    "destinations": "Destinations",
+    "audit": "Audit"
+  },
+  "actions": {
+    "notifications": "Notifications",
+    "settings": "Settings",
+    "add": "Add",
+    "open": "Open",
+    "seeAll": "See all",
+    "details": "Details",
+    "launchJob": "Run a job"
+  },
+  "theme": {
+    "label": "Theme",
+    "light": "Light theme",
+    "dark": "Dark theme"
+  },
+  "language": {
+    "label": "Language",
+    "names": { "fr": "French", "en": "English" },
+    "short": { "fr": "FR", "en": "EN" }
+  },
+  "search": {
+    "label": "Search",
+    "placeholder": "Search..."
+  },
+  "kpi": {
+    "agentsOnline": "Agents online",
+    "ofTotal": "/{{total}}",
+    "backups24h": "Backups 24 h",
+    "failures24h": "Failures 24 h",
+    "protectedVolume": "Protected data"
+  },
+  "delta": {
+    "count": "{{value}}",
+    "percent": "{{value}}%"
+  },
+  "cards": {
+    "health": {
+      "title": "Backup health",
+      "successRate": "7-day success rate",
+      "healthy": "Healthy",
+      "runs_one": "out of {{count}} run",
+      "runs_other": "out of {{count}} runs",
+      "linuxAgents": "Linux agents",
+      "windowsAgents": "Windows agents",
+      "databases": "Databases",
+      "failedAgo_one": "Failed {{count}} h ago",
+      "failedAgo_other": "Failed {{count}} h ago"
+    },
+    "running": {
+      "title": "Backups running",
+      "caption": "active jobs right now"
+    },
+    "watch": {
+      "title": "Watch list"
+    },
+    "storage": {
+      "title": "Google Drive storage",
+      "usage": "{{used}} of {{total}}"
+    },
+    "runs": {
+      "title": "Recent runs",
+      "columns": {
+        "agent": "Agent",
+        "job": "Job",
+        "status": "Status",
+        "added": "Added",
+        "duration": "Duration",
+        "end": "Finished"
+      }
+    }
+  },
+  "filters": {
+    "allStatuses": "All statuses"
+  },
+  "status": {
+    "success": "Succeeded",
+    "failure": "Failed",
+    "runningProgress": "Running {{percent}}%"
+  },
+  "os": {
+    "initial": { "linux": "L", "windows": "W" }
+  },
+  "units": {
+    "percent": "{{value}}%",
+    "tb": "TB",
+    "size": {
+      "b": "{{value}} B",
+      "mb": "{{value}} MB",
+      "gb": "{{value}} GB",
+      "tb": "{{value}} TB"
+    }
+  },
+  "time": {
+    "hoursAgo_one": "{{count}} h ago",
+    "hoursAgo_other": "{{count}} h ago"
+  },
+  "common": {
+    "none": "-"
+  },
+  "demo": {
+    "jobs": {
+      "dockerVolumes": "Docker volumes",
+      "userProfile": "User profile",
+      "homeAssistant": "Home Assistant + Z2M"
+    },
+    "notes": {
+      "certificate": "Agent certificate expiring soon",
+      "quota": "Drive quota above {{percent}}%",
+      "dockerStale": "Docker volumes: no success for {{hours}} h"
+    }
+  }
+}
