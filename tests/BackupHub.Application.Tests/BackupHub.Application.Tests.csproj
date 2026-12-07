@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BackupHub.Application\BackupHub.Application.csproj" />
+  </ItemGroup>
+</Project>

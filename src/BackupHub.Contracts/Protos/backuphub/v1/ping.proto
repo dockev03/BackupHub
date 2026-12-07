@@ -1,0 +1,23 @@
+// Minimal contract used to validate the toolchain (phase 00).
+// The real agent gateway contract is described in docs/PROTOCOL.md (phase 02).
+syntax = "proto3";
+
+package backuphub.v1;
+
+option csharp_namespace = "BackupHub.Contracts.V1";
+
+import "google/protobuf/timestamp.proto";
+
+service PingService {
+  // Round-trip check. Echoes the nonce and returns the server time.
+  rpc Ping (PingRequest) returns (PingReply);
+}
+
+message PingRequest {
+  string nonce = 1;
+}
+
+message PingReply {
+  string nonce = 1;
+  google.protobuf.Timestamp server_time = 2;
+}
