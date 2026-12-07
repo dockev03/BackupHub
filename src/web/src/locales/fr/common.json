@@ -1,0 +1,121 @@
+{
+  "nav": {
+    "label": "Navigation principale",
+    "dashboard": "Tableau de bord",
+    "agents": "Agents",
+    "jobs": "Jobs",
+    "runs": "Exécutions",
+    "destinations": "Destinations",
+    "audit": "Audit"
+  },
+  "actions": {
+    "notifications": "Notifications",
+    "settings": "Paramètres",
+    "add": "Ajouter",
+    "open": "Ouvrir",
+    "seeAll": "Tout voir",
+    "details": "Détails",
+    "launchJob": "Lancer un job"
+  },
+  "theme": {
+    "label": "Thème",
+    "light": "Thème clair",
+    "dark": "Thème sombre"
+  },
+  "language": {
+    "label": "Langue",
+    "names": { "fr": "Français", "en": "Anglais" },
+    "short": { "fr": "FR", "en": "EN" }
+  },
+  "search": {
+    "label": "Rechercher",
+    "placeholder": "Rechercher..."
+  },
+  "kpi": {
+    "agentsOnline": "Agents en ligne",
+    "ofTotal": "/{{total}}",
+    "backups24h": "Sauvegardes 24 h",
+    "failures24h": "Échecs 24 h",
+    "protectedVolume": "Volume protégé"
+  },
+  "delta": {
+    "count": "{{value}}",
+    "percent": "{{value}} %"
+  },
+  "cards": {
+    "health": {
+      "title": "Santé des sauvegardes",
+      "successRate": "Taux de réussite 7 jours",
+      "healthy": "Sain",
+      "runs_one": "sur {{count}} exécution",
+      "runs_other": "sur {{count}} exécutions",
+      "linuxAgents": "Agents Linux",
+      "windowsAgents": "Agents Windows",
+      "databases": "Bases de données",
+      "failedAgo_one": "Échec il y a {{count}} h",
+      "failedAgo_other": "Échec il y a {{count}} h"
+    },
+    "running": {
+      "title": "Sauvegardes en cours",
+      "caption": "jobs actifs maintenant"
+    },
+    "watch": {
+      "title": "À surveiller"
+    },
+    "storage": {
+      "title": "Espace Google Drive",
+      "usage": "{{used}} sur {{total}}"
+    },
+    "runs": {
+      "title": "Exécutions récentes",
+      "columns": {
+        "agent": "Agent",
+        "job": "Job",
+        "status": "Statut",
+        "added": "Ajouté",
+        "duration": "Durée",
+        "end": "Fin"
+      }
+    }
+  },
+  "filters": {
+    "allStatuses": "Tous les statuts"
+  },
+  "status": {
+    "success": "Réussi",
+    "failure": "Échec",
+    "runningProgress": "En cours {{percent}} %"
+  },
+  "os": {
+    "initial": { "linux": "L", "windows": "W" }
+  },
+  "units": {
+    "percent": "{{value}} %",
+    "tb": "To",
+    "size": {
+      "b": "{{value}} o",
+      "mb": "{{value}} Mo",
+      "gb": "{{value}} Go",
+      "tb": "{{value}} To"
+    }
+  },
+  "time": {
+    "hoursAgo_one": "il y a {{count}} h",
+    "hoursAgo_other": "il y a {{count}} h"
+  },
+  "common": {
+    "none": "-"
+  },
+  "demo": {
+    "jobs": {
+      "dockerVolumes": "Volumes Docker",
+      "userProfile": "Profil utilisateur",
+      "homeAssistant": "Home Assistant + Z2M"
+    },
+    "notes": {
+      "certificate": "Certificat agent bientôt expiré",
+      "quota": "Quota Drive au-dessus de {{percent}} %",
+      "dockerStale": "Volumes Docker : aucun succès depuis {{hours}} h"
+    }
+  }
+}

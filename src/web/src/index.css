@@ -1,0 +1,182 @@
+/*
+ * Design tokens: single source of truth is docs/DESIGN-SYSTEM.md
+ * (reference mockup: docs/design/dashboard-reference.html).
+ *
+ * Brand-dependent values (accent colors, radius, fonts) come from brand.json and are
+ * injected at runtime as --brand-* custom properties on :root (see src/brand/theme.ts).
+ * The literals below are only fallbacks used before the brand is loaded.
+ */
+@import 'tailwindcss';
+
+@import '@fontsource/plus-jakarta-sans/400.css';
+@import '@fontsource/plus-jakarta-sans/500.css';
+@import '@fontsource/plus-jakarta-sans/600.css';
+@import '@fontsource/plus-jakarta-sans/700.css';
+@import '@fontsource/jetbrains-mono/500.css';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root {
+  /* Brand (runtime) */
+  --accent: var(--brand-accent, #f26a2e);
+  --accent-2: var(--brand-accent-2, #ff8a4c);
+  --accent-soft: var(--brand-accent-soft, #ffe4d6);
+  --accent-fg: var(--brand-accent-fg, #ffffff);
+
+  /* Fixed tokens, light */
+  --bg: #ecedef;
+  --surface: #ffffff;
+  --surface-2: #f5f5f7;
+  --border: #e4e5e8;
+  --text: #111214;
+  --muted: #7b7f87;
+  --subtle: #b3b6bc;
+  --ink: #16171a;
+  --ink-fg: #ffffff;
+  --success: #22c55e;
+  --success-soft: #dcfce7;
+  --danger: #ef4444;
+  --danger-soft: #fee2e2;
+  --warning: #f59e0b;
+  --hatch: #d9dbdf;
+  /* Text on filled status pills (DeltaBadge, counters): white in both themes. */
+  --on-status: #ffffff;
+  --shadow: 0 1px 2px rgb(16 17 20 / 0.04), 0 8px 24px rgb(16 17 20 / 0.05);
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  color-scheme: light;
+}
+
+/* Dark: explicit choice, or system preference when the user has not chosen. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0e0f11;
+    --surface: #17181b;
+    --surface-2: #1f2024;
+    --border: #26282d;
+    --text: #f3f4f6;
+    --muted: #9097a1;
+    --subtle: #5b616b;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+    --ink: #f3f4f6;
+    --ink-fg: #111214;
+    --success-soft: #12301f;
+    --danger-soft: #3a1717;
+    --hatch: #2c2f35;
+    --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+    --shadow-hover: 0 18px 40px rgb(0 0 0 / 0.45);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0e0f11;
+  --surface: #17181b;
+  --surface-2: #1f2024;
+  --border: #26282d;
+  --text: #f3f4f6;
+  --muted: #9097a1;
+  --subtle: #5b616b;
+  /* Derived from the brand accent so any brand gets a coherent dark tint (#3A2116 for the default). */
+  --accent-soft: color-mix(in srgb, var(--accent) 16%, var(--surface));
+  --ink: #f3f4f6;
+  --ink-fg: #111214;
+  --success-soft: #12301f;
+  --danger-soft: #3a1717;
+  --hatch: #2c2f35;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-hover: 0 18px 40px rgb(0 0 0 / 0.45);
+  color-scheme: dark;
+}
+
+/*
+ * Tailwind utilities. Names follow shadcn/ui semantics where they exist
+ * (background, foreground, card, popover, primary, muted, destructive, border, ring)
+ * plus the design system names (surface, ink, accent-soft...).
+ */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--text);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--text);
+  --color-popover: var(--ink);
+  --color-popover-foreground: var(--ink-fg);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--accent-fg);
+  --color-secondary: var(--surface-2);
+  --color-secondary-foreground: var(--text);
+  --color-muted: var(--surface-2);
+  --color-muted-foreground: var(--muted);
+  --color-subtle: var(--subtle);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-foreground: var(--accent-fg);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-fg);
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-destructive: var(--danger);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-warning: var(--warning);
+  --color-hatch: var(--hatch);
+  --color-on-status: var(--on-status);
+  --color-border: var(--border);
+  --color-input: var(--border);
+  --color-ring: var(--accent);
+  --shadow-card: var(--shadow);
+  --ease-soft: var(--ease-out-soft);
+}
+
+/* Tokens whose name is also a Tailwind theme key: declared once here, emitted on :root. */
+@theme {
+  --radius-card: var(--brand-radius, 26px);
+  --radius-pill: 999px;
+  --font-sans: var(--brand-font-sans, 'Plus Jakarta Sans'), system-ui, sans-serif;
+  --font-mono: var(--brand-font-mono, 'JetBrains Mono'), ui-monospace, monospace;
+  --shadow-hover: 0 2px 4px rgb(16 17 20 / 0.06), 0 18px 40px rgb(16 17 20 / 0.1);
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    transition:
+      background-color 0.3s,
+      color 0.3s;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes bh-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@utility animate-status-pulse {
+  animation: bh-pulse 1.2s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
