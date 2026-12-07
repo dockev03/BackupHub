@@ -15,6 +15,33 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * Paths where a 401 is an answer, not an expired session: wrong credentials or code, the "am I signed in?" probe, and
+ * the sign-in, setup and sign-out calls themselves.
+ */
+const unauthorizedIsExpected = [
+  '/api/v1/auth/login',
+  '/api/v1/auth/me',
+  '/api/v1/auth/logout',
+  '/api/v1/auth/antiforgery',
+  '/api/v1/setup',
+]
+
+let unauthorizedHandler: (() => void) | undefined
+
+/**
+ * Registers what to do when an authenticated call is answered with 401 (the session expired or was closed elsewhere).
+ * Returns the function that removes the handler. The error is still thrown to the caller.
+ */
+export function setUnauthorizedHandler(handler: () => void): () => void {
+  unauthorizedHandler = handler
+  return () => {
+    if (unauthorizedHandler === handler) {
+      unauthorizedHandler = undefined
+    }
+  }
+}
+
 export interface ApiRequest {
   method?: 'GET' | 'PUT' | 'POST' | 'DELETE'
   /** Sent as JSON. */
@@ -91,6 +118,9 @@ export async function apiRequest<T>(path: string, request: ApiRequest = {}): Pro
     credentials: 'same-origin',
   })
   if (!response.ok) {
+    if (response.status === 401 && !unauthorizedIsExpected.some((prefix) => path.startsWith(prefix))) {
+      unauthorizedHandler?.()
+    }
     throw await toError(response)
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
