@@ -29,7 +29,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - ASP.NET Core Identity, mots de passe hachés (algorithme par défaut d'Identity, PBKDF2 avec itérations élevées ou supérieur).
 - **Second facteur obligatoire** pour tous les comptes : TOTP (RFC 6238) au minimum, passkeys/WebAuthn en option. Un compte sans 2FA configurée ne peut accéder qu'à la page d'enrôlement 2FA.
 - Codes de récupération à usage unique, générés à l'activation, stockés hachés.
-- Verrouillage progressif après échecs (Identity lockout) et limitation de débit sur `/api/auth/*`.
+- Verrouillage progressif après échecs (Identity lockout) et limitation de débit sur `/api/v1/auth/*`.
 - Cookie de session : `HttpOnly`, `Secure`, `SameSite=Strict`, durée glissante courte (ex. 8 h), invalidation à la déconnexion et au changement de mot de passe/2FA. Le flag `Secure` n'est retiré **que** si le mode HTTP pur est explicitement activé (S18).
 - Protection CSRF sur toutes les requêtes mutantes (anti-forgery token).
 - Pas d'inscription publique : premier compte créé par commande CLI ou assistant de première installation protégé par un jeton d'initialisation affiché dans les logs au premier démarrage.
@@ -37,7 +37,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 ### S2. En-têtes et durcissement web
 
-- CSP stricte (`default-src 'self'`, pas de `unsafe-inline` pour les scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, HSTS.
+- CSP stricte (`default-src 'self'`, pas de `unsafe-inline` pour les scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, HSTS dans les conditions de S18.
 - Le front n'utilise jamais `dangerouslySetInnerHTML`.
 - `ForwardedHeaders` configuré uniquement pour le proxy de confiance (liste explicite, pas `KnownProxies` vide avec acceptation globale).
 
