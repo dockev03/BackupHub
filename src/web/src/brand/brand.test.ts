@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseBrand } from './brand'
 import { defaultBrand } from './defaultBrand'
-import { applyBrandDocument, applyBrandTheme } from './theme'
+import { applyBrandDocument, applyBrandTheme, brandAssetUrl } from './theme'
 
 describe('parseBrand', () => {
   it('accepts the default brand unchanged', () => {
@@ -55,9 +55,22 @@ describe('parseBrand', () => {
     expect(brand.links.documentation).toBe('https://docs.example.org')
   })
 
+  it('keeps a hexadecimal version and drops anything else', () => {
+    expect(parseBrand({ ...defaultBrand, version: '0a1b2c' }, defaultBrand).version).toBe('0a1b2c')
+    expect(parseBrand({ ...defaultBrand, version: '../x?y' }, defaultBrand).version).toBeUndefined()
+    expect(parseBrand({ ...defaultBrand, version: 12 }, defaultBrand).version).toBeUndefined()
+  })
+
   it('returns the fallback for non-object input', () => {
     expect(parseBrand('nope', defaultBrand)).toBe(defaultBrand)
     expect(parseBrand(null, defaultBrand)).toBe(defaultBrand)
+  })
+})
+
+describe('brandAssetUrl', () => {
+  it('adds the brand version so a replaced image is fetched again', () => {
+    expect(brandAssetUrl({ ...defaultBrand, version: 'abc' }, 'logo.svg')).toBe('/branding/logo.svg?v=abc')
+    expect(brandAssetUrl(defaultBrand, 'logo.svg')).toBe('/branding/logo.svg')
   })
 })
 

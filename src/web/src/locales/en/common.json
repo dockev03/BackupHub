@@ -117,5 +117,75 @@
       "quota": "Drive quota above {{percent}}%",
       "dockerStale": "Docker volumes: no success for {{hours}} h"
     }
+  },
+  "brandAdmin": {
+    "title": "Brand",
+    "subtitle": "Customize the name, logos and colors of this instance.",
+    "loading": "Loading...",
+    "sections": {
+      "identity": "Identity",
+      "appearance": "Colors and shape",
+      "links": "Links and contact",
+      "images": "Images"
+    },
+    "fields": {
+      "productName": "Product name",
+      "tagline": "Tagline",
+      "defaultLocale": "Default language",
+      "footer": "Footer",
+      "accent": "Accent color",
+      "accentSecondary": "Secondary accent",
+      "accentSoft": "Soft accent",
+      "accentForeground": "Text on accent",
+      "defaultTheme": "Default theme",
+      "radius": "Border radius",
+      "fontSans": "Main font",
+      "fontMono": "Monospace font",
+      "supportLink": "Support link",
+      "legalLink": "Legal notice",
+      "documentationLink": "Documentation",
+      "supportEmail": "Support e-mail"
+    },
+    "radiusValue": "{{value}} px",
+    "fontHint": "Fonts other than the bundled ones must be installed on the users' devices.",
+    "images": {
+      "light": "Light logo",
+      "dark": "Dark logo",
+      "icon": "Square icon",
+      "favicon": "Favicon",
+      "hint": "PNG, WebP, ICO or SVG, {{max}} KiB maximum.",
+      "replace": "Replace",
+      "remove": "Remove"
+    },
+    "source": {
+      "database": "Custom",
+      "directory": "Brand folder",
+      "default": "Default"
+    },
+    "save": "Save",
+    "saving": "Saving...",
+    "saved": "Brand saved.",
+    "discard": "Discard changes",
+    "reset": "Restore the default brand",
+    "resetConfirm": "Confirm reset",
+    "resetCancel": "Cancel",
+    "resetDone": "The default brand is restored.",
+    "errors": {
+      "generic": "Something went wrong. Please try again.",
+      "saveFailed": "The brand was not saved.",
+      "invalidValue": "Value rejected.",
+      "unauthorized": "An administrator sign-in is required to change the brand.",
+      "tooLarge": "File too large ({{max}} KiB maximum).",
+      "unsupported": "Unsupported format (PNG, WebP, ICO or SVG)."
+    },
+    "preview": {
+      "title": "Live preview",
+      "welcome": "Welcome to {{productName}}",
+      "button": "Primary button",
+      "badge": "Accent",
+      "onLight": "Light background",
+      "onDark": "Dark background",
+      "note": "Changes apply to the whole application once saved."
+    }
   }
 }

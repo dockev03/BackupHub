@@ -23,6 +23,8 @@ export interface Brand {
   links: { support: string; legal: string; documentation: string }
   supportEmail: string
   footer: string
+  /** Changes with any text or image of the brand (set by the server); used to refresh cached assets. */
+  version?: string
 }
 
 const hexColor = /^#[0-9a-fA-F]{6}$/
@@ -30,6 +32,7 @@ const cssLength = /^(?:[0-9]|[1-5][0-9]|60)px$/
 const fontName = /^[\p{L}\p{N} -]{1,64}$/u
 const assetFile = /^[\w-]+(?:\.[\w-]+)*\.(?:svg|png|webp|ico)$/i
 const httpUrl = /^https?:\/\/[^\s"'<>]+$/i
+const brandVersion = /^[0-9a-f]{1,64}$/
 const email = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,5 +111,8 @@ export function parseBrand(input: unknown, fallback: Brand): Brand {
       fallback.supportEmail,
     ),
     footer: pick(input, 'footer', optional(text(200)), fallback.footer),
+    ...(typeof input['version'] === 'string' && brandVersion.test(input['version'])
+      ? { version: input['version'] }
+      : {}),
   }
 }

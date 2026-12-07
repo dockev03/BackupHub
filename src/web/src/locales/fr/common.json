@@ -117,5 +117,75 @@
       "quota": "Quota Drive au-dessus de {{percent}} %",
       "dockerStale": "Volumes Docker : aucun succès depuis {{hours}} h"
     }
+  },
+  "brandAdmin": {
+    "title": "Marque",
+    "subtitle": "Personnalisez le nom, les logos et les couleurs de cette instance.",
+    "loading": "Chargement...",
+    "sections": {
+      "identity": "Identité",
+      "appearance": "Couleurs et forme",
+      "links": "Liens et contact",
+      "images": "Images"
+    },
+    "fields": {
+      "productName": "Nom du produit",
+      "tagline": "Slogan",
+      "defaultLocale": "Langue par défaut",
+      "footer": "Pied de page",
+      "accent": "Couleur d'accent",
+      "accentSecondary": "Accent secondaire",
+      "accentSoft": "Accent atténué",
+      "accentForeground": "Texte sur l'accent",
+      "defaultTheme": "Thème par défaut",
+      "radius": "Rayon des bordures",
+      "fontSans": "Police principale",
+      "fontMono": "Police à chasse fixe",
+      "supportLink": "Lien du support",
+      "legalLink": "Mentions légales",
+      "documentationLink": "Documentation",
+      "supportEmail": "E-mail du support"
+    },
+    "radiusValue": "{{value}} px",
+    "fontHint": "Les polices autres que celles fournies doivent être installées sur l'appareil des utilisateurs.",
+    "images": {
+      "light": "Logo clair",
+      "dark": "Logo sombre",
+      "icon": "Icône carrée",
+      "favicon": "Favicon",
+      "hint": "PNG, WebP, ICO ou SVG, {{max}} Kio maximum.",
+      "replace": "Remplacer",
+      "remove": "Retirer"
+    },
+    "source": {
+      "database": "Personnalisé",
+      "directory": "Dossier de marque",
+      "default": "Par défaut"
+    },
+    "save": "Enregistrer",
+    "saving": "Enregistrement...",
+    "saved": "Marque enregistrée.",
+    "discard": "Annuler les modifications",
+    "reset": "Rétablir la marque par défaut",
+    "resetConfirm": "Confirmer la réinitialisation",
+    "resetCancel": "Annuler",
+    "resetDone": "La marque par défaut est rétablie.",
+    "errors": {
+      "generic": "Une erreur est survenue. Réessayez.",
+      "saveFailed": "La marque n'a pas été enregistrée.",
+      "invalidValue": "Valeur refusée.",
+      "unauthorized": "Une connexion administrateur est nécessaire pour modifier la marque.",
+      "tooLarge": "Fichier trop volumineux ({{max}} Kio maximum).",
+      "unsupported": "Format non pris en charge (PNG, WebP, ICO ou SVG)."
+    },
+    "preview": {
+      "title": "Aperçu en direct",
+      "welcome": "Bienvenue sur {{productName}}",
+      "button": "Bouton principal",
+      "badge": "Accent",
+      "onLight": "Fond clair",
+      "onDark": "Fond sombre",
+      "note": "Les modifications s'appliquent à toute l'application après l'enregistrement."
+    }
   }
 }

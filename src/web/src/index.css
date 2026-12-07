@@ -33,6 +33,8 @@
   --subtle: #b3b6bc;
   --ink: #16171a;
   --ink-fg: #ffffff;
+  /* Dark in both themes: backdrop of the dark-background logo (--ink turns light in the dark theme). */
+  --surface-fixed-dark: #16171a;
   --success: #22c55e;
   --success-soft: #dcfce7;
   --danger: #ef4444;
@@ -115,6 +117,7 @@
   --color-accent-soft: var(--accent-soft);
   --color-accent-foreground: var(--accent-fg);
   --color-ink: var(--ink);
+  --color-surface-fixed-dark: var(--surface-fixed-dark);
   --color-ink-foreground: var(--ink-fg);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
