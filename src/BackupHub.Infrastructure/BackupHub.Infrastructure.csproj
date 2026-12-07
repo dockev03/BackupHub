@@ -2,4 +2,15 @@
   <ItemGroup>
     <ProjectReference Include="..\BackupHub.Application\BackupHub.Application.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- Server-side only: hosting and logging abstractions come from the shared framework, not from extra packages. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BackupHub.Server.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+  </ItemGroup>
 </Project>

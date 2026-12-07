@@ -20,64 +20,41 @@ L'interface est **directement accessible sur `http(s)://<IP-du-serveur>:<port>`*
 | Mode | Configuration | Usage | Limites |
 |---|---|---|---|
 | **HTTPS auto-signé** (défaut) | Rien à faire | Accès par IP sur LAN, VPN ou Internet | Avertissement du navigateur à la première visite (empreinte affichée dans les logs pour vérification) |
-| **HTTPS certificat fourni** | `BackupHub__Ui__Certificate__Path` + mot de passe | Domaine avec certificat existant | |
+| **HTTPS certificat fourni** | `BackupHub__Ui__Tls__CertificatePath` (+ `BackupHub__Ui__Tls__KeyPath` si la clé est dans un fichier séparé), format PEM | Domaine avec certificat existant | Seul cas où HSTS est envoyé (S18) |
 | **Derrière un reverse proxy** | Proxy vers `https://<serveur>:8443` (ou `http://<serveur>:8080` en mode HTTP), `BackupHub__TrustedProxies` renseigné | Domaine public, Let's Encrypt géré par le proxy | |
 | **HTTP pur** | `BackupHub__Ui__AllowInsecureHttp=true` | Réseau de confiance uniquement, ou proxy qui termine TLS | Bandeau d'avertissement permanent ; passkeys indisponibles (contexte non sécurisé) ; le TOTP reste obligatoire |
 
 Le flux OAuth Google intégré exige une URL de redirection **HTTPS sur un nom de domaine** : Google n'accepte ni une adresse IP ni un HTTP non local. En accès par IP, l'UI bascule automatiquement sur le mode « coller la sortie de `rclone authorize` », exécuté sur le poste de l'administrateur (voir phase 04).
 
-### docker-compose.yml (cible)
+### docker-compose.yml
 
-```yaml
-services:
-  server:
-    image: backuphub/server:<version>
-    restart: unless-stopped
-    environment:
-      ConnectionStrings__Default: "Host=db;Database=backuphub;Username=backuphub;Password=${DB_PASSWORD}"
-      BackupHub__PublicUrl: "https://<ip-ou-domaine>:8443"     # URL utilisée dans les e-mails et liens
-      BackupHub__Ui__HttpsPort: "8443"
-      BackupHub__Ui__HttpPort: "8080"                         # vide pour désactiver
-      BackupHub__Ui__AllowInsecureHttp: "false"
-      BackupHub__AgentEndpoint__Port: "9443"
-      BackupHub__AgentEndpoint__PublicHost: "<ip-ou-domaine>"
-      BackupHub__TrustedProxies: ""                           # IP du reverse proxy si utilisé
-      BackupHub__DataProtection__CertificatePassword: "${DP_CERT_PASSWORD}"
-    volumes:
-      - ./data/ca:/app/data/ca              # CA interne : clé privée, 0600
-      - ./data/keys:/app/data/keys          # trousseau Data Protection
-      - ./data/tls:/app/data/tls            # certificat UI (auto-signé généré ou fourni)
-      - ./branding:/app/branding:ro         # facultatif : marque personnalisée (voir WHITE-LABEL.md)
-    ports:
-      - "8443:8443"
-      - "8080:8080"
-      - "9443:9443"
-    depends_on:
-      db:
-        condition: service_healthy
+Le fichier de référence est **`deploy/docker-compose.yml`** (serveur + PostgreSQL 18). Les données sont dans des **volumes Docker nommés** : aucun dossier à créer ni droit à ajuster sur l'hôte, alors que le serveur tourne en utilisateur non root (UID 1654).
 
-  db:
-    image: postgres:17
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: backuphub
-      POSTGRES_USER: backuphub
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
-    volumes:
-      - ./data/postgres:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U backuphub"]
-      interval: 10s
-      retries: 5
-```
+| Volume | Monté sur | Contenu |
+|---|---|---|
+| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), puis `keys/` (trousseau Data Protection, phase 01b) et `ca/` (CA interne, phase 02) |
+| `db-data` | `/var/lib/postgresql` | Base PostgreSQL (chemin attendu par l'image `postgres:18`) |
 
-Secrets dans un `.env` hors dépôt Git (ou secrets Docker).
+Image : `ghcr.io/dockev03/backuphub/server:<version>` (amd64 et arm64), publiée par le workflow `release.yml` au push d'un tag `vX.Y.Z`. Les préversions (`-alpha.N`) ne déplacent pas le tag `latest`.
 
-L'image serveur est publiée en **linux/amd64** et **linux/arm64** : elle tourne sur un VPS, un Raspberry Pi 4/5 ou un NAS compatible Docker. Aucun élément de l'image ne dépend d'une infrastructure particulière ; le reverse proxy est au choix (NPM, Traefik, Caddy) ou absent.
+Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jamais versionné) :
+
+| Variable `.env` | Clé serveur | Défaut | Rôle |
+|---|---|---|---|
+| `DB_PASSWORD` | `ConnectionStrings__Default` | **obligatoire** | Mot de passe PostgreSQL |
+| `BACKUPHUB_PUBLIC_URL` | `BackupHub__PublicUrl` | vide | URL de l'UI vue par l'utilisateur ; son hôte est ajouté au certificat, son port sert de cible à la redirection HTTP |
+| `BACKUPHUB_TLS_NAMES` | `BackupHub__Ui__Tls__SubjectAltNames` | hôte de `PublicUrl`, sinon `localhost`, `127.0.0.1`, `::1` | IP et noms DNS du certificat auto-signé, séparés par des virgules |
+| | `BackupHub__Ui__Tls__CertificatePath` / `KeyPath` | vide | Certificat fourni (PEM), à monter dans le conteneur |
+| `BACKUPHUB_HTTP_PORT` | `BackupHub__Ui__HttpPort` | `8080` | Vide : écouteur HTTP désactivé |
+| `BACKUPHUB_ALLOW_INSECURE_HTTP` | `BackupHub__Ui__AllowInsecureHttp` | `false` | Mode HTTP pur |
+| `BACKUPHUB_TRUSTED_PROXIES` | `BackupHub__TrustedProxies` | vide | IP ou réseaux CIDR des reverse proxies, séparés par des virgules |
+| `BACKUPHUB_HTTPS_PUBLISHED_PORT` / `BACKUPHUB_HTTP_PUBLISHED_PORT` | | `8443` / `8080` | Ports publiés sur l'hôte (les ports du conteneur restent 8443 et 8080) |
+
+Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `--health-probe`, qui appelle `/health/live` en épinglant le certificat du serveur. `/health/ready` vérifie en plus la base.
 
 ### Première installation
 
-1. `docker compose up -d`.
+1. Dans `deploy/` : `cp .env.example .env`, renseigner `DB_PASSWORD` (et de préférence `BACKUPHUB_PUBLIC_URL`), puis `docker compose up -d`. Les migrations de la base sont appliquées automatiquement au démarrage.
 2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "Setup token|TLS fingerprint"`.
 3. Ouvrir `https://<IP-du-serveur>:8443`, vérifier l'empreinte affichée par le navigateur, puis l'UI : l'assistant de premier démarrage (langue, compte Admin, TOTP, URL publiques, marque, première destination) s'ouvre avec ce jeton.
 
@@ -85,13 +62,17 @@ L'image serveur est publiée en **linux/amd64** et **linux/arm64** : elle tourne
 
 | Élément | Pourquoi |
 |---|---|
-| `data/ca` | Sans la CA, tous les agents doivent être ré-enrôlés |
-| `data/tls` | Sinon nouveau certificat auto-signé, nouvel avertissement navigateur |
-| `data/keys` + mot de passe du certificat Data Protection | Sans eux, tokens Google et mots de passe Restic stockés sont **illisibles** |
+| Volume `server-data` : `ca/` | Sans la CA, tous les agents doivent être ré-enrôlés |
+| Volume `server-data` : `tls/` | Sinon nouveau certificat auto-signé, nouvel avertissement navigateur |
+| Volume `server-data` : `keys/` + mot de passe du certificat Data Protection | Sans eux, tokens Google et mots de passe Restic stockés sont **illisibles** |
 | Base PostgreSQL (`pg_dump`) | Configuration, jobs, historique |
 | Mots de passe des dépôts Restic, **hors BackupHub** | Seule garantie de restauration si tout le serveur est perdu |
 
-Le serveur central doit donc être lui-même sauvegardé, idéalement par un mécanisme indépendant de BackupHub.
+Le serveur central doit donc être lui-même sauvegardé, idéalement par un mécanisme indépendant de BackupHub. Exemple pour le volume de données (serveur arrêté) :
+
+```bash
+docker run --rm -v backuphub_server-data:/data:ro -v "$PWD":/backup alpine tar czf /backup/server-data.tgz -C /data .
+```
 
 ## Agent Linux
 

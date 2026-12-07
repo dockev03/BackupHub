@@ -1,0 +1,52 @@
+# Server + PostgreSQL. Usage (from this folder):
+#   cp .env.example .env    # then set DB_PASSWORD
+#   docker compose up -d
+# Data lives in named volumes (no folder to prepare, no permission to fix): see docs/DEPLOYMENT.md
+# for backups. Build the image locally instead of pulling it: docker compose up -d --build
+
+name: backuphub
+
+services:
+  server:
+    image: ${BACKUPHUB_IMAGE:-ghcr.io/dockev03/backuphub/server}:${BACKUPHUB_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    restart: unless-stopped
+    environment:
+      ConnectionStrings__Default: "Host=db;Database=backuphub;Username=backuphub;Password=${DB_PASSWORD:?Set DB_PASSWORD in .env}"
+      BackupHub__PublicUrl: ${BACKUPHUB_PUBLIC_URL:-}
+      # Empty BACKUPHUB_HTTP_PORT disables the HTTP listener (no redirect either).
+      BackupHub__Ui__HttpPort: ${BACKUPHUB_HTTP_PORT-8080}
+      BackupHub__Ui__AllowInsecureHttp: ${BACKUPHUB_ALLOW_INSECURE_HTTP:-false}
+      BackupHub__Ui__Tls__SubjectAltNames: ${BACKUPHUB_TLS_NAMES:-}
+      BackupHub__TrustedProxies: ${BACKUPHUB_TRUSTED_PROXIES:-}
+    volumes:
+      - server-data:/app/data
+    ports:
+      # Host ports can change; if HTTPS is not published on 8443, set BACKUPHUB_PUBLIC_URL so the
+      # HTTP redirect targets the right port.
+      - "${BACKUPHUB_HTTPS_PUBLISHED_PORT:-8443}:8443"
+      - "${BACKUPHUB_HTTP_PUBLISHED_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  db:
+    image: postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: backuphub
+      POSTGRES_USER: backuphub
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+    volumes:
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U backuphub -d backuphub"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  server-data:
+  db-data:

@@ -38,7 +38,12 @@ jobs:
         if: runner.os == 'Linux'
         run: dotnet format BackupHub.sln --verify-no-changes --no-restore
       - name: Test
+        if: runner.os == 'Linux'
         run: dotnet test --solution BackupHub.sln --configuration Release --no-build
+      - name: Test (without Linux containers)
+        # Windows runners cannot run the PostgreSQL container (Testcontainers): those tests run on Linux only.
+        if: runner.os == 'Windows'
+        run: dotnet test --solution BackupHub.sln --configuration Release --no-build --filter-not-trait "Category=RequiresDocker"
 
   web:
     name: Web
@@ -62,6 +67,30 @@ jobs:
         run: npm test
       - name: Build
         run: npm run build
+
+  docker:
+    name: Server image
+    runs-on: ubuntu-latest
+    env:
+      # Same pinned scanner as security.yml (aquasec/trivy:0.76.2).
+      TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: docker build --file deploy/Dockerfile.server --tag backuphub-server:ci .
+      - name: Smoke test (docker compose)
+        run: deploy/smoke-test.sh
+        env:
+          BACKUPHUB_IMAGE: backuphub-server
+          BACKUPHUB_VERSION: ci
+      - name: Scan image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+            image backuphub-server:ci \
+            --scanners vuln \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --exit-code 1
 
   licenses:
     name: Dependency licenses

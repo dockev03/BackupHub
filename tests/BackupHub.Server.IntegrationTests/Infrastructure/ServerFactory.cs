@@ -1,0 +1,101 @@
+using System.Net;
+using System.Net.Sockets;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+
+namespace BackupHub.Server.IntegrationTests.Infrastructure;
+
+/// <summary>
+/// Test server with its own database, data folder and web root (a fake built front).
+/// In-memory by default; <see cref="StartKestrel"/> listens on real sockets for the HTTPS/HTTP tests.
+/// </summary>
+public sealed class ServerFactory : WebApplicationFactory<Program>
+{
+    private readonly Dictionary<string, string?> _settings;
+
+    private ServerFactory(string connectionString, string dataDirectory, IDictionary<string, string?> settings)
+    {
+        ConnectionString = connectionString;
+        DataDirectory = dataDirectory;
+        WebRoot = Directory.CreateTempSubdirectory("bh-wwwroot-").FullName;
+        File.WriteAllText(Path.Combine(WebRoot, "index.html"), IndexHtml);
+        Directory.CreateDirectory(Path.Combine(WebRoot, "assets"));
+        File.WriteAllText(Path.Combine(WebRoot, "assets", "index-abc123.js"), "console.log('app');");
+        File.WriteAllText(Path.Combine(WebRoot, "logo.svg"), "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
+
+        _settings = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ConnectionStrings:Default"] = connectionString,
+            ["BackupHub:DataDirectory"] = dataDirectory,
+            ["Logging:LogLevel:Default"] = "Warning",
+        };
+        foreach (var (key, value) in settings)
+        {
+            _settings[key] = value;
+        }
+
+        // TestServer requests are https://localhost: they are not redirected and count as HTTPS.
+        ClientOptions.BaseAddress = new Uri("https://localhost");
+        ClientOptions.AllowAutoRedirect = false;
+    }
+
+    public const string IndexHtml = "<!doctype html><html><body><div id=\"root\"></div></body></html>";
+
+    public string ConnectionString { get; }
+
+    public string DataDirectory { get; }
+
+    public string WebRoot { get; }
+
+    public int HttpsPort => int.Parse(_settings["BackupHub:Ui:HttpsPort"]!, System.Globalization.CultureInfo.InvariantCulture);
+
+    public int HttpPort => int.Parse(_settings["BackupHub:Ui:HttpPort"]!, System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Creates a server on a fresh database. Pass <paramref name="dataDirectory"/> to simulate a restart.</summary>
+    public static async Task<ServerFactory> CreateAsync(
+        PostgresFixture postgres,
+        IDictionary<string, string?>? settings = null,
+        string? dataDirectory = null,
+        string? connectionString = null)
+    {
+        connectionString ??= await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken);
+        dataDirectory ??= Directory.CreateTempSubdirectory("bh-data-").FullName;
+        var merged = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["BackupHub:Ui:HttpsPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Ui:HttpPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
+        {
+            merged[key] = value;
+        }
+
+        return new ServerFactory(connectionString, dataDirectory, merged);
+    }
+
+    /// <summary>Starts the real Kestrel listeners configured by the application.</summary>
+    public void StartKestrel()
+    {
+        UseKestrel();
+        StartServer();
+    }
+
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        // UseSetting (not ConfigureAppConfiguration): Program reads the connection string while building.
+        foreach (var (key, value) in _settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
+        builder.UseEnvironment("Production");
+        builder.UseWebRoot(WebRoot);
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+}
