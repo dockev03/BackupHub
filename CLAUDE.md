@@ -42,7 +42,7 @@ En cas de conflit : `SECURITY.md` > ADR > `ARCHITECTURE.md` > spécification de 
 - **i18n** : react-i18next côté front, ressources JSON côté serveur (e-mails, notifications). Français par défaut, anglais fourni.
 - **Modèles d'e-mails** : Fluid (syntaxe Liquid, rendu sans exécution de code).
 - **Moteur** : binaires `restic` et `rclone` pilotés par l'agent (jamais réimplémentés).
-- **Tests** : xUnit, FluentAssertions, Testcontainers (PostgreSQL), Vitest + Testing Library côté front, Playwright pour l'E2E.
+- **Tests** : xUnit v3 (Microsoft Testing Platform), AwesomeAssertions (fork Apache-2.0 de FluentAssertions, dont la v8 est sous licence commerciale : ne pas l'utiliser), Testcontainers (PostgreSQL), Vitest + Testing Library côté front, Playwright pour l'E2E.
 - **CI** : GitHub Actions, build + tests + scan Trivy des images.
 
 ## Structure cible du dépôt
@@ -79,6 +79,7 @@ En cas de conflit : `SECURITY.md` > ADR > `ARCHITECTURE.md` > spécification de 
 - **Langue** : code, identifiants, commits et commentaires en anglais. Documentation dans `docs/` en français.
 - **Typographie de la doc** : ne jamais utiliser de tiret cadratin.
 - **Commits** : Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `security:`).
+- **Branches** : noms parlants qui décrivent le contenu, préfixés par le type : `feat/phase-01-totp-enrollment`, `fix/agent-reconnect-backoff`, `docs/adr-0014-...`. Jamais de nom générique ou aléatoire (`dev`, `test2`, `patch-1`...). Une branche = un sujet.
 - **C#** : nullable activé, `TreatWarningsAsErrors`, analyzers .NET activés, `async` de bout en bout, `CancellationToken` propagé partout.
 - **Front** : TypeScript strict, pas de `any`, composants fonctionnels, appels API uniquement via TanStack Query.
 - **Configuration** : options typées (`IOptions<T>`) validées au démarrage (`ValidateOnStart`).
