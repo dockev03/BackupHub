@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/dockev03/BackupHub/actions/workflows/ci.yml/badge.svg)](https://github.com/dockev03/BackupHub/actions/workflows/ci.yml) [![Security](https://github.com/dockev03/BackupHub/actions/workflows/security.yml/badge.svg)](https://github.com/dockev03/BackupHub/actions/workflows/security.yml) [![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-> Logiciel libre distribué sous licence MIT, voir [LICENSE](LICENSE).
+> Copyright (c) 2026 GUILLOUD Kévin. Logiciel libre distribué sous licence MIT, voir [LICENSE](LICENSE).
 
 Plateforme de sauvegarde auto-hébergée, centralisée, multi-machines et **en marque blanche**. Open source sous licence MIT.
 
@@ -69,7 +69,7 @@ Contrôles exécutés par la CI : `npm run lint`, `npm run format:check`, `npm t
 
 1. Cloner le dépôt et ouvrir Claude Code à la racine.
 2. Claude Code lit automatiquement `CLAUDE.md`.
-3. Lancer la phase courante : `/phase 00` (voir `.claude/commands/phase.md`).
+3. Demander l'étape suivante de `docs/ROADMAP.md` : Claude propose un plan et attend l'accord avant de coder.
 
 ## Documentation
 

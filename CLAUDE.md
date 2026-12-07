@@ -76,15 +76,13 @@ En cas de conflit : `SECURITY.md` > ADR > `ARCHITECTURE.md` > spécification de 
 
 ## Conventions
 
-- **Langue** : code, identifiants, commits et commentaires en anglais. Documentation dans `docs/` en français.
+- **Langue** : code, identifiants et commentaires en anglais. Commits, titres et descriptions de PR en français. Documentation dans `docs/` en français.
 - **Typographie de la doc** : ne jamais utiliser de tiret cadratin.
-- **Commits** : Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `chore:`, `security:`).
-- **Branches** : noms parlants qui décrivent le contenu, préfixés par le type : `feat/phase-01-totp-enrollment`, `fix/agent-reconnect-backoff`, `docs/adr-0014-...`. Jamais de nom générique ou aléatoire (`dev`, `test2`, `patch-1`...). Une branche = un sujet.
 - **C#** : nullable activé, `TreatWarningsAsErrors`, analyzers .NET activés, `async` de bout en bout, `CancellationToken` propagé partout.
 - **Front** : TypeScript strict, pas de `any`, composants fonctionnels, appels API uniquement via TanStack Query.
 - **Configuration** : options typées (`IOptions<T>`) validées au démarrage (`ValidateOnStart`).
 - **Logs** : structurés (Serilog ou logging natif en JSON). **Jamais de secret dans un log**, y compris en Debug.
-- **Dépendances** : n'en ajouter une que si elle est justifiée ; le mentionner dans la PR/le résumé de session. Licences compatibles MIT uniquement (MIT, BSD, Apache-2.0, MS-PL...). Pas de GPL/AGPL dans les binaires distribués.
+- **Dépendances** : **aucun nouveau paquet (NuGet, npm, outil, image) sans accord explicite**, demandé dans le plan avec sa justification et sa licence. Licences compatibles MIT uniquement (MIT, BSD, Apache-2.0, MS-PL...). Pas de GPL/AGPL dans les binaires distribués.
 
 ## Règles marque blanche (voir `docs/WHITE-LABEL.md`)
 
@@ -113,13 +111,33 @@ Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi 
 
 ## Méthode de travail
 
-1. **Une phase à la fois**, dans l'ordre de `docs/ROADMAP.md`. Lire la spécification de la phase avant de commencer.
-2. **Planifier avant de coder** : proposer un plan (fichiers créés/modifiés, tests prévus) et attendre validation pour toute phase ou changement transverse.
+1. **Étape N = phase N** de `docs/ROADMAP.md`, commencée seulement après validation de la précédente. Lire la spécification de la phase avant de commencer. **6 fonctionnalités au plus par étape**, regroupées par code touché ; si la phase en compte plus, proposer un découpage.
+2. **Avant de coder** : plan court (fichiers créés ou modifiés, tests prévus, paquets demandés) et **attendre l'accord**.
 3. **Tests d'abord pour le domaine et le protocole**. Chaque critère d'acceptation de la phase doit être couvert par un test automatisé ou une vérification manuelle documentée.
-4. **Petits incréments** : commits atomiques, build vert à chaque commit.
-5. **Fin de phase** : `dotnet build`, `dotnet test`, `npm run build`, `npm test` verts ; cocher les critères dans le fichier de phase ; mettre à jour `docs/` si l'implémentation a fait évoluer une décision (nouvel ADR si besoin).
+4. **Petits incréments** : commits atomiques, build vert à chaque commit. **Pas de refactor hors du périmètre de l'étape.**
+5. **Fin d'étape** : `dotnet build`, `dotnet test`, `dotnet format --verify-no-changes`, `npm run lint`, `npm test`, `npm run build` verts ; critères cochés dans le fichier de phase ; `docs/` mis à jour si une décision a évolué (nouvel ADR si besoin) ; résumé **fait / reste**.
 6. **Ne pas anticiper** les phases suivantes au-delà de ce qui est nécessaire (pas d'abstraction spéculative).
 7. **Informations manquantes** : poser la question plutôt qu'inventer un comportement, un port, un chemin ou un paramètre d'infrastructure.
+8. **Licence ou API non conforme à la spec** : le signaler, ne pas le contourner.
+9. **Changement à risque** (droits, exposition réseau, suppression de données) : l'annoncer en une ligne en tête de réponse et attendre l'accord avant de l'appliquer.
+10. **Fin du workflow d'une étape** (PR fusionnée, tag posé) : s'arrêter, faire le bilan et donner le prompt à utiliser pour l'étape suivante.
+
+## Git et pull requests
+
+- **Branches** : `feature/etape-N-sujet` pour une étape, `feature/sujet`, `fix/sujet` ou `docs/sujet` sinon. Une branche par sujet, **jamais réutilisée** après fusion.
+- **Commits** : Conventional Commits, message en français (`feat: ajoute l'enrôlement TOTP`, `fix: ...`, `docs: ...`, `test: ...`, `refactor: ...`, `chore: ...`, `ci: ...`, `security: ...`).
+- **Aucun identifiant de modèle d'IA** dans les commits, les PR ou les fichiers : pas de ligne `Co-Authored-By` d'IA, pas de mention d'assistant ou de session.
+- **Pull requests** : Claude ouvre les PR lui-même vers `main`, avec un titre au format Conventional Commits et une description en français (contexte, changements, tests, reste à faire).
+- **Fusion** : Claude fusionne lui-même (squash) **dès que toutes les vérifications GitHub de la PR sont vertes**. Une vérification rouge ou en attente bloque la fusion ; jamais de contournement (pas de test désactivé, pas de fusion forcée).
+
+## Versions et publication
+
+- **SemVer**, tag annoté `vX.Y.Z` posé sur `main` **après fusion et CI verte** de `main`. Le push du tag publie l'image serveur sur GHCR (workflow `release.yml`).
+- **Étape N fusionnée** : `v0.N.0` (`v0.10.0` après `v0.9.0`).
+- **Correctif fusionné** (`fix/`) touchant l'application : version de correctif (`v0.N.1`, `v0.N.2`...).
+- **Docs ou CI seules** : pas de tag.
+- **`v1.0.0`** quand tous les lots (L0 à L6) sont terminés et validés. Ensuite : étape = version mineure ; rupture (migration irréversible, variable de configuration supprimée ou renommée) = version majeure.
+- Le tag fait partie du workflow : en fin d'étape ou de correctif fusionné, le poser sans attendre.
 
 ## Commandes utiles
 

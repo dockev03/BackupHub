@@ -13,7 +13,8 @@
     <Deterministic>true</Deterministic>
     <!-- Reproducible restores; lock files are also read by the Trivy dependency scan. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <Authors>BackupHub contributors</Authors>
+    <Authors>GUILLOUD Kévin</Authors>
+    <Copyright>Copyright (c) 2026 GUILLOUD Kévin</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
 </Project>
