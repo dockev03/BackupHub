@@ -1,7 +1,13 @@
 import type { Brand } from './brand'
 
-/** Base URL of brand assets. Served by the dev server today, by the API server from phase 01. */
+/** Base URL of brand assets, served by the API server (or by the dev server, see vite.config.ts). */
 export const brandAssetBase = '/branding/'
+
+/** URL of a brand image. The version changes with the brand, so a replaced logo or favicon is fetched again. */
+export function brandAssetUrl(brand: Brand, file: string): string {
+  const url = brandAssetBase + file
+  return brand.version === undefined ? url : `${url}?v=${brand.version}`
+}
 
 /** Injects the brand tokens on :root. Values are validated by parseBrand before reaching this point. */
 export function applyBrandTheme(brand: Brand, root: HTMLElement = document.documentElement): void {
@@ -24,5 +30,5 @@ export function applyBrandDocument(brand: Brand, doc: Document = document): void
     icon.rel = 'icon'
     doc.head.appendChild(icon)
   }
-  icon.href = brandAssetBase + brand.logos.favicon
+  icon.href = brandAssetUrl(brand, brand.logos.favicon)
 }

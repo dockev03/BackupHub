@@ -27,4 +27,19 @@ public enum AuditAction
 
     /// <summary>The server started in plain HTTP mode (S18).</summary>
     InsecureHttpStartup,
+
+    /// <summary>Brand texts were changed. <c>Details.fields</c>: the names of the settings now overridden (never values).</summary>
+    BrandUpdated,
+
+    /// <summary>A brand image was uploaded. <c>Details.slot</c>, <c>Details.type</c>, <c>Details.size</c>.</summary>
+    BrandAssetUploaded,
+
+    /// <summary>A brand image upload was refused (type or size). <c>Details.slot</c>.</summary>
+    BrandAssetRejected,
+
+    /// <summary>An uploaded brand image was removed. <c>Details.slot</c>.</summary>
+    BrandAssetRemoved,
+
+    /// <summary>Every brand override and uploaded image was dropped.</summary>
+    BrandReset,
 }

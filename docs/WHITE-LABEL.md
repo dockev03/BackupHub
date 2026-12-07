@@ -59,7 +59,7 @@ Les valeurs ci-dessus sont celles de la marque par défaut (`branding/default/`)
 ### Serveur
 - Ordre de résolution : surcharges enregistrées en base (écran Administration) > dossier monté `/app/branding` > marque par défaut embarquée.
 - Endpoint **public** `GET /api/v1/branding` (nécessaire pour la page de connexion), contenant uniquement des informations publiques.
-- Assets servis depuis `/branding/*` avec cache et ETag.
+- Assets servis depuis `/branding/*` avec ETag et revalidation (`no-cache`), uniquement ceux de la marque active. Le dossier monté se règle par `BackupHub:Branding:Directory` (défaut `/app/branding`), la taille maximale d'une image par `BackupHub:Branding:MaxAssetBytes` (défaut 512 Kio).
 - `IBrandProvider` injecté partout où un nom ou un lien de marque apparaît (e-mails, notifications, titres, en-têtes).
 
 ### Front

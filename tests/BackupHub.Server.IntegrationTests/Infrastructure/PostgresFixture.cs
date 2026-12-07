@@ -56,7 +56,9 @@ public sealed class PostgresFixture : IAsyncLifetime
         {
             if (_container is null)
             {
-                var container = new PostgreSqlBuilder("postgres:18-alpine").Build();
+                // Every test server has its own database and connection pool: the default limit of 100 connections is
+                // exhausted by the sheer number of test servers (the pools only release idle connections after minutes).
+                var container = new PostgreSqlBuilder("postgres:18-alpine").WithCommand("-c", "max_connections=1000").Build();
                 await container.StartAsync(cancellationToken);
                 _container = container;
             }

@@ -1,4 +1,5 @@
 using BackupHub.Domain.Audit;
+using BackupHub.Domain.Branding;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -19,6 +20,11 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     };
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+
+    // Global by design in v1 (ADR-0014): no TenantId, no tenant filter.
+    public DbSet<BrandSettings> BrandSettings => Set<BrandSettings>();
+
+    public DbSet<BrandAsset> BrandAssets => Set<BrandAsset>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -49,6 +55,25 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             audit.Property(e => e.Details).HasColumnType("jsonb");
             audit.HasIndex(e => e.Timestamp);
             audit.HasIndex(e => e.UserId);
+        });
+
+        builder.Entity<BrandSettings>(brand =>
+        {
+            brand.ToTable("BrandSettings");
+            brand.HasKey(b => b.Id);
+            brand.Property(b => b.Id).ValueGeneratedNever();
+            brand.Property(b => b.Overrides).HasColumnType("jsonb");
+        });
+
+        builder.Entity<BrandAsset>(asset =>
+        {
+            asset.ToTable("BrandAssets");
+            asset.HasKey(a => a.Slot);
+            asset.Property(a => a.Slot).HasConversion<string>().HasMaxLength(16).ValueGeneratedNever();
+            asset.Property(a => a.ContentType).HasMaxLength(64);
+            asset.Property(a => a.Extension).HasMaxLength(8);
+            asset.Property(a => a.Data).HasColumnType("bytea");
+            asset.Ignore(a => a.FileName);
         });
     }
 }

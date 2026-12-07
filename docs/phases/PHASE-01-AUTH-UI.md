@@ -57,8 +57,8 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - [ ] Mode HTTP pur : connexion et TOTP fonctionnels, bandeau visible ; mode HTTPS : cookie `Secure` présent (tests). _(1b : serveur couvert par `LoginTests.PlainHttpMode_SignInWorks_AndCookiesAreNotSecure` et `SessionCookie_IsSecureHttpOnlyStrict_OverHttps` ; reste le bandeau, en 1d.)_
 - [x] Derrière un reverse proxy de test, l'IP client réelle est journalisée uniquement si le proxy est déclaré de confiance. _(1b : `AuditTests.SourceIp_IsTheForwardedOne_OnlyBehindATrustedProxy`, Kestrel réel.)_
 - [ ] Le jeton de setup permet de dérouler l'assistant une seule fois ; `/api/v1/setup/*` renvoie 404 ensuite. _(1b : API couverte par `SetupAndEnrollmentTests` ; reste l'assistant, en 1d.)_
-- [ ] Une marque personnalisée (nom, logo, accent) s'applique à la page de connexion, au titre et au favicon sans redémarrage.
-- [ ] Un SVG contenant un script téléversé comme logo n'exécute rien (test).
+- [ ] Une marque personnalisée (nom, logo, accent) s'applique à la page de connexion, au titre et au favicon sans redémarrage. _(1c : titre, favicon et tokens suivent l'enregistrement sans rechargement, couvert par `BrandProvider.test.tsx`, `BrandAdminPage.test.tsx` et vérifié dans Chromium ; reste la page de connexion, en 1d.)_
+- [x] Un SVG contenant un script téléversé comme logo n'exécute rien (test). _(1c : `BrandingTests.AnUploadedSvgWithAScript_IsServedWithTheSandboxPolicy` (serveur) ; vérifié dans Chromium : « Blocked script execution », aucune boîte de dialogue.)_
 - [x] Un utilisateur authentifié par mot de passe sans TOTP ne peut appeler **aucun** endpoint hors enrôlement 2FA (test d'intégration parcourant tous les endpoints). _(1b : `AuthorizationPolicyTests`.)_
 - [x] Code TOTP invalide refusé, code valide accepté, fenêtre de tolérance par défaut d'Identity. _(1b : `LoginTests`.)_
 - [x] Code de récupération utilisable une seule fois. _(1b : `LoginTests.RecoveryCode_WorksOnlyOnce`, codes stockés hachés.)_
@@ -97,6 +97,20 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - **Audit** : table `AuditEntries` sans clé étrangère vers l'utilisateur (l'entrée survit au compte), `Details` en `jsonb`, identifiants UUID v7. Un trigger PostgreSQL refuse `UPDATE`, `DELETE` et `TRUNCATE`. Chaque écriture passe par son propre contexte EF. `GET /api/v1/audit` (politique `Reader`) : `page`, `pageSize` (max 200), `action`, `success`, `from`, `to`.
 - **Correctif de la 1a (S2)** : avec `TrustedProxies` vide, `ForwardedHeadersMiddleware` acceptait `X-Forwarded-For` de **n'importe quelle source** (comportement d'ASP.NET quand les deux listes sont vides). Les en-têtes transférés sont désormais désactivés quand aucun proxy n'est déclaré ; vérifié de bout en bout avec Kestrel.
 - **Reporté** : chiffrement de la clé TOTP en base et des clés Data Protection au repos (avertissement « No XML encryptor configured » dans les logs), en phase 10 avec le durcissement ; protection contre le rejeu d'un même code TOTP dans sa fenêtre de validité (non gérée par Identity).
+
+### 1c Marque (W01)
+
+- **Couches** : surcharges en base (table `BrandSettings`, une ligne) > dossier monté (`BackupHub:Branding:Directory`, défaut `branding` relatif à la racine du contenu, soit `/app/branding` dans l'image) > défaut embarqué (`branding/default` en `EmbeddedResource`, source unique partagée avec le front). La résolution est champ par champ ; une valeur invalide d'un `brand.json` monté est ignorée, jamais une erreur. Le cache est invalidé à chaque modification et expire après 30 s, donc le dossier monté se relit sans redémarrage.
+- **Surcharges minimales** : le serveur ne stocke que les valeurs qui diffèrent de ce que donnent le dossier et le défaut. Remettre une valeur identique à l'héritée la « réhérite », et un changement ultérieur du dossier s'applique.
+- **Images** : les logos téléversés sont en base (`BrandAssets`, `bytea`, 512 Kio par défaut, `BackupHub:Branding:MaxAssetBytes`). Le type est détecté **par le contenu** (signatures PNG, WebP, ICO ; SVG = XML bien formé sans DTD, racine `svg`), jamais par l'extension ni l'en-tête. Le nom servi est généré (`custom-<slot>.<ext>`). `/branding/{nom}` ne sert que les images référencées par la marque active (liste blanche), avec `nosniff`, `ETag`, `no-cache`, et `Content-Security-Policy: sandbox` pour tout SVG (S13). Le dossier monté n'est jamais navigable.
+- **Téléversement** : corps brut de la requête (`PUT /api/v1/admin/branding/assets/{slot}`), pas de multipart : plus simple, sans liaison de formulaire. Taille contrôlée sur `Content-Length` **et** pendant la lecture (un envoi fragmenté ne passe pas).
+- **API d'administration** (politique `Admin`, anti-forgery global) : `GET`/`PUT /api/v1/admin/branding`, `PUT`/`DELETE …/assets/{slot}`, `POST …/reset`. Audit : `BrandUpdated` (noms des champs, jamais les valeurs), `BrandAssetUploaded`, `BrandAssetRejected`, `BrandAssetRemoved`, `BrandReset`.
+- **Émetteur TOTP** : nom du produit de la marque (sans `:`), comme prévu en 1b.
+- **ADR-0014** : `BrandSettings` et `BrandAsset` restent globaux (pas de `TenantId`), commentaire sur l'entité.
+- **Front** : `GET /api/v1/branding` remplace `brand.json` statique ; `version` ajoutée aux URL d'images pour rafraîchir logos et favicon. Client API minimal (`src/api/client.ts`, jeton anti-forgery relu à chaque requête) que la 1d étendra (session expirée). L'écran est monté provisoirement sur `/admin/brand` par un test du chemin dans `App.tsx` : la 1d le rattache au layout et au routeur. L'aperçu pose les tokens résolus sur son propre conteneur (les tokens dérivés de `:root` ne suivent pas un `--brand-*` local) et n'affecte l'application qu'après enregistrement.
+- **Dev** : sans serveur, `npm run dev` répond `/api/v1/branding` et `/branding/*` depuis `branding/default` (ou `BRAND_DIR`) ; avec `DEV_API_URL`, `/api` et `/branding` sont relayés au vrai serveur. Le build du front n'embarque plus `dist/branding` (le serveur embarque le défaut).
+- **Tests** : la fixture PostgreSQL passe à `max_connections=1000` (une pool Npgsql par serveur de test saturait la limite de 100).
+- **Reporté** : la marque appliquée à la page de connexion et l'étape « marque » de l'assistant (1d, qui réutilisera l'API authentifiée).
 
 ### 1e Préparation multi-tenant (à réaliser)
 

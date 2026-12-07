@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { cpSync, existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
@@ -8,9 +8,12 @@ import { defineConfig, type Plugin } from 'vite'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 
-// Brand folder used until the server serves /api/v1/branding (phase 01).
-// Override with BRAND_DIR to preview another brand without touching the code.
+// Without a server (plain `npm run dev`), this folder stands in for the API's brand: /api/v1/branding answers with its
+// brand.json and /branding/* with its images. Override with BRAND_DIR to preview another brand.
+// With DEV_API_URL (for example https://localhost:8443), /api and /branding go to the real server instead.
 const brandDir = resolve(process.env.BRAND_DIR ?? resolve(root, '../../branding/default'))
+
+const devApiUrl = process.env.DEV_API_URL
 
 const brandMimeTypes: Partial<Record<string, string>> = {
   '.json': 'application/json',
@@ -20,11 +23,21 @@ const brandMimeTypes: Partial<Record<string, string>> = {
   '.ico': 'image/x-icon',
 }
 
-/** Serves the brand folder under /branding/* in dev and copies it to dist/branding on build. */
+/** Dev only: serves the brand folder as /api/v1/branding and /branding/*. The built front carries no brand files: the server embeds the default brand. */
 function brandAssets(): Plugin {
   return {
     name: 'backuphub-brand-assets',
+    apply: 'serve',
     configureServer(server) {
+      server.middlewares.use('/api/v1/branding', (req, res, next) => {
+        if (req.method !== 'GET' || (req.url ?? '/') !== '/') {
+          next()
+          return
+        }
+        res.setHeader('Content-Type', 'application/json')
+        res.setHeader('Cache-Control', 'no-cache')
+        res.end(readFileSync(join(brandDir, 'brand.json')))
+      })
       server.middlewares.use('/branding', (req, res, next) => {
         const relative = normalize(decodeURIComponent((req.url ?? '/').split('?')[0] ?? '/'))
         const file = join(brandDir, relative)
@@ -47,17 +60,21 @@ function brandAssets(): Plugin {
         res.end(readFileSync(file))
       })
     },
-    closeBundle() {
-      cpSync(brandDir, resolve(root, 'dist/branding'), { recursive: true })
-    },
   }
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), brandAssets()],
+  plugins: [react(), tailwindcss(), ...(devApiUrl === undefined ? [brandAssets()] : [])],
   server: {
     // The default brand is also bundled as a fallback (src/brand/defaultBrand.ts).
     fs: { allow: [root, brandDir] },
+    proxy:
+      devApiUrl === undefined
+        ? undefined
+        : {
+            '/api': { target: devApiUrl, secure: false },
+            '/branding': { target: devApiUrl, secure: false },
+          },
   },
   resolve: {
     alias: { '@': resolve(root, 'src') },

@@ -7,6 +7,10 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The default brand is embedded from its single source of truth, the repository's branding/default folder. -->
+    <EmbeddedResource Include="..\..\branding\default\*" LogicalName="branding/default/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="BackupHub.Server.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>

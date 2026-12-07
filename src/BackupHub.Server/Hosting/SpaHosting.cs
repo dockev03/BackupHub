@@ -1,3 +1,4 @@
+using BackupHub.Server.Branding;
 using Microsoft.AspNetCore.StaticFiles;
 
 namespace BackupHub.Server.Hosting;
@@ -45,7 +46,7 @@ internal static class SpaHosting
         if (fileName.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
         {
             // S13: an SVG opened directly can never run a script.
-            headers.ContentSecurityPolicy = "sandbox; default-src 'none'; style-src 'unsafe-inline'";
+            headers.ContentSecurityPolicy = BrandingEndpoints.SvgContentSecurityPolicy;
         }
     }
 }

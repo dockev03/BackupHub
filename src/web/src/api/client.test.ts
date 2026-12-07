@@ -1,0 +1,107 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, apiRequest } from './client'
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function initOf(call: readonly unknown[] | undefined): RequestInit {
+  return call?.[1] ?? {}
+}
+
+function headersOf(call: readonly unknown[] | undefined): Headers {
+  return new Headers(initOf(call).headers)
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  document.cookie = 'XSRF-TOKEN=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+})
+
+describe('apiRequest', () => {
+  it('reads JSON and sends no anti-forgery header on a GET', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(json({ ok: true })))
+    vi.stubGlobal('fetch', fetchMock)
+    document.cookie = 'XSRF-TOKEN=abc; path=/'
+
+    await expect(apiRequest('/api/v1/x')).resolves.toEqual({ ok: true })
+
+    expect(headersOf(fetchMock.mock.calls[0]).has('X-XSRF-TOKEN')).toBe(false)
+  })
+
+  it('echoes the XSRF-TOKEN cookie in the header of a state-changing request', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(json({})))
+    vi.stubGlobal('fetch', fetchMock)
+    document.cookie = `XSRF-TOKEN=${encodeURIComponent('a+b/c=')}; path=/`
+
+    await apiRequest('/api/v1/x', { method: 'PUT', json: { a: 1 } })
+
+    const call = fetchMock.mock.calls[0]
+    expect(headersOf(call).get('X-XSRF-TOKEN')).toBe('a+b/c=')
+    expect(headersOf(call).get('Content-Type')).toBe('application/json')
+    expect(initOf(call).body).toBe('{"a":1}')
+  })
+
+  it('asks for a token first when the cookie is absent', async () => {
+    const fetchMock = vi.fn<typeof fetch>((url) => {
+      if (url === '/api/v1/auth/antiforgery') {
+        document.cookie = 'XSRF-TOKEN=fresh; path=/'
+        return Promise.resolve(new Response(null, { status: 204 }))
+      }
+      return Promise.resolve(json({}))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await apiRequest('/api/v1/x', { method: 'POST' })
+
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/v1/auth/antiforgery', '/api/v1/x'])
+    expect(headersOf(fetchMock.mock.calls[1]).get('X-XSRF-TOKEN')).toBe('fresh')
+  })
+
+  it('sends a file as is', async () => {
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(json({})))
+    vi.stubGlobal('fetch', fetchMock)
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const file = new File(['png'], 'logo.png', { type: 'image/png' })
+
+    await apiRequest('/api/v1/x', { method: 'PUT', body: file })
+
+    const init = initOf(fetchMock.mock.calls[0])
+    expect(init.body).toBe(file)
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false)
+  })
+
+  it('throws an ApiError carrying the status and the field errors', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(json({ title: 'Invalid', errors: { accent: ['Must be a color'] } }, 400))),
+    )
+
+    const error = await apiRequest('/api/v1/x').catch((e: unknown) => e)
+
+    expect(error).toBeInstanceOf(ApiError)
+    expect((error as ApiError).status).toBe(400)
+    expect((error as ApiError).errors).toEqual({ accent: ['Must be a color'] })
+  })
+
+  it('tolerates an error answer that is not JSON', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response('<html>', { status: 502 }))),
+    )
+
+    const error = await apiRequest('/api/v1/x').catch((e: unknown) => e)
+
+    expect((error as ApiError).status).toBe(502)
+  })
+
+  it('returns undefined for 204', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))),
+    )
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+
+    await expect(apiRequest('/api/v1/x', { method: 'DELETE' })).resolves.toBeUndefined()
+  })
+})

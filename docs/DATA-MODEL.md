@@ -148,7 +148,8 @@ Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis u
 | Entité | Phase | Champs principaux |
 |---|---|---|
 | `AgentGroup` / `AgentTag` | 02 | Nom, couleur ; relation n-n avec `Agent` (F44) |
-| `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base, assets (W01, W02) |
+| `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base : une seule ligne, `Overrides` jsonb (clés plates, seulement les valeurs qui diffèrent de l'hérité), globale en v1 (ADR-0014) (W01, W02) |
+| `BrandAsset` | 01 | Image téléversée : `Slot` (`Light`, `Dark`, `Icon`, `Favicon`, clé), type détecté, extension, `Data` bytea, date. Globale en v1 (ADR-0014) |
 | `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
 | `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
 | `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
