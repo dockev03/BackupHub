@@ -1,8 +1,12 @@
 using System.Net;
+using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Infrastructure.Tls;
+using BackupHub.Server.Audit;
+using BackupHub.Server.Auth;
 using BackupHub.Server.Configuration;
+using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.HttpsPolicy;
@@ -32,6 +36,12 @@ internal static class ServerSetup
 
         services.AddBackupHubPersistence(connectionString);
         services.AddHealthChecks().AddDbContextCheck<BackupHubDbContext>(tags: [ReadyTag]);
+        services.AddBackupHubAuth();
+        services.AddSingleton<SetupTokenService>();
+        // Hosted after the migrator (which runs in StartingAsync): both read the database.
+        services.AddHostedService(sp => sp.GetRequiredService<SetupTokenService>());
+        services.AddHostedService<InsecureHttpAuditor>();
+        services.ConfigureHttpJsonOptions(json => json.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
         services.AddSingleton(sp =>
         {
@@ -43,11 +53,15 @@ internal static class ServerSetup
 
         services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<ServerOptions>>((forwarded, server) =>
         {
-            forwarded.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
             // Explicit list only (S2, S18): the framework defaults (loopback) are removed too.
             forwarded.KnownProxies.Clear();
             forwarded.KnownIPNetworks.Clear();
-            foreach (var entry in ConfigurationLists.Split(server.Value.TrustedProxies))
+            var proxies = ConfigurationLists.Split(server.Value.TrustedProxies).ToList();
+            // With both lists empty the middleware trusts every sender: no proxy declared means no header honoured.
+            forwarded.ForwardedHeaders = proxies.Count == 0
+                ? ForwardedHeaders.None
+                : ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            foreach (var entry in proxies)
             {
                 if (IPAddress.TryParse(entry, out var address))
                 {
@@ -98,9 +112,15 @@ internal static class ServerSetup
         }
 
         app.UseSpaStaticFiles();
+        app.UseRouting();
+        app.UseBackupHubAuth();
 
-        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false });
-        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) });
+        app.MapHealthChecks("/health/live", new HealthCheckOptions { Predicate = _ => false }).AllowAnonymous();
+        app.MapHealthChecks("/health/ready", new HealthCheckOptions { Predicate = check => check.Tags.Contains(ReadyTag) }).AllowAnonymous();
+
+        app.MapAuthEndpoints();
+        app.MapSetupEndpoints();
+        app.MapAuditEndpoints();
 
         app.MapSpaFallback();
         return app;

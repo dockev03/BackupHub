@@ -112,6 +112,7 @@
         "type": "Project",
         "dependencies": {
           "BackupHub.Application": "[1.0.0, )",
+          "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.15, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )"
         }
       },
@@ -135,6 +136,15 @@
         "requested": "[2.86.0, )",
         "resolved": "2.86.0",
         "contentHash": "JkqBry18MoDq1aycMNT6VVDl4QXZHvmqqVM2OCxrBIuEiglrPmnJekcL6NWTlpfllzXjxzzFBNvpyqH2PrWzyQ=="
+      },
+      "Microsoft.AspNetCore.Identity.EntityFrameworkCore": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "vazYMsviWu/+efWfWiD95ZHZZ/SUf10MAfWeJ8ADK8oa5SjLO41NE7ii0eVQhHqWBBXh4s0zMQor2F8J25Oh5g==",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Relational": "10.0.15"
+        }
       },
       "Npgsql.EntityFrameworkCore.PostgreSQL": {
         "type": "CentralTransitive",

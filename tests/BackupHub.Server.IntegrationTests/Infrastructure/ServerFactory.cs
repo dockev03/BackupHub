@@ -2,6 +2,9 @@ using System.Net;
 using System.Net.Sockets;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 
 namespace BackupHub.Server.IntegrationTests.Infrastructure;
 
@@ -47,6 +50,9 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
 
     public string WebRoot { get; }
 
+    /// <summary>Warnings and above written by the server (the setup token among them).</summary>
+    public TestLogSink Logs { get; } = new();
+
     public int HttpsPort => int.Parse(_settings["BackupHub:Ui:HttpsPort"]!, System.Globalization.CultureInfo.InvariantCulture);
 
     public int HttpPort => int.Parse(_settings["BackupHub:Ui:HttpPort"]!, System.Globalization.CultureInfo.InvariantCulture);
@@ -64,6 +70,8 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         {
             ["BackupHub:Ui:HttpsPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BackupHub:Ui:HttpPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            // Tests sign in many times from the same address; RateLimitingTests lowers it again.
+            ["BackupHub:Auth:RateLimitPermitLimit"] = "100000",
         };
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
@@ -90,6 +98,7 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
 
         builder.UseEnvironment("Production");
         builder.UseWebRoot(WebRoot);
+        builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(Logs));
     }
 
     private static int FreePort()

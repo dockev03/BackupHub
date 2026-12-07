@@ -5,7 +5,7 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | Phase | Objectif | Fonctionnalités | Spécification | Statut |
 |---|---|---|---|---|
 | 00 | Fondations : solution, CI, spike gRPC mTLS, socle marque et i18n | W01, W02, F46 | [PHASE-00](phases/PHASE-00-FONDATIONS.md) | Terminée (PR de test à ouvrir) |
-| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | En cours (sous-étape 1a) |
+| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | En cours (sous-étape 1c) |
 | 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | À faire |
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | À faire |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | À faire |

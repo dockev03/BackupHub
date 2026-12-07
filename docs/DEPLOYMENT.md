@@ -32,7 +32,7 @@ Le fichier de référence est **`deploy/docker-compose.yml`** (serveur + Postgre
 
 | Volume | Monté sur | Contenu |
 |---|---|---|
-| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), puis `keys/` (trousseau Data Protection, phase 01b) et `ca/` (CA interne, phase 02) |
+| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session et jetons anti-forgery, dossier `0700`), puis `ca/` (CA interne, phase 02) |
 | `db-data` | `/var/lib/postgresql` | Base PostgreSQL (chemin attendu par l'image `postgres:18`) |
 
 Image : `ghcr.io/dockev03/backuphub/server:<version>` (amd64 et arm64), publiée par le workflow `release.yml` au push d'un tag `vX.Y.Z`. Les préversions (`-alpha.N`) ne déplacent pas le tag `latest`.
@@ -49,13 +49,19 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | `BACKUPHUB_ALLOW_INSECURE_HTTP` | `BackupHub__Ui__AllowInsecureHttp` | `false` | Mode HTTP pur |
 | `BACKUPHUB_TRUSTED_PROXIES` | `BackupHub__TrustedProxies` | vide | IP ou réseaux CIDR des reverse proxies, séparés par des virgules |
 | `BACKUPHUB_HTTPS_PUBLISHED_PORT` / `BACKUPHUB_HTTP_PUBLISHED_PORT` | | `8443` / `8080` | Ports publiés sur l'hôte (les ports du conteneur restent 8443 et 8080) |
+| `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
+| `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP ou code de récupération) avant verrouillage du compte |
+| `BACKUPHUB_LOCKOUT_DURATION` | `BackupHub__Auth__LockoutDuration` | `00:15:00` | Durée du verrouillage |
+| `BACKUPHUB_AUTH_RATE_LIMIT` | `BackupHub__Auth__RateLimitPermitLimit` | `10` | Requêtes de connexion et d'initialisation autorisées par IP et par fenêtre |
+| | `BackupHub__Auth__RateLimitWindow` | `00:01:00` | Fenêtre du rate limiting |
+| | `BackupHub__Auth__PasswordMinLength` | `12` | Longueur minimale des mots de passe (aucune règle de composition, NIST SP 800-63B) |
 
 Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `--health-probe`, qui appelle `/health/live` en épinglant le certificat du serveur. `/health/ready` vérifie en plus la base.
 
 ### Première installation
 
 1. Dans `deploy/` : `cp .env.example .env`, renseigner `DB_PASSWORD` (et de préférence `BACKUPHUB_PUBLIC_URL`), puis `docker compose up -d`. Les migrations de la base sont appliquées automatiquement au démarrage.
-2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "Setup token|TLS fingerprint"`.
+2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "setup token|TLS fingerprint"`. Tant qu'aucun compte n'existe, un nouveau jeton est généré à chaque démarrage ; il disparaît dès que l'administrateur est créé.
 3. Ouvrir `https://<IP-du-serveur>:8443`, vérifier l'empreinte affichée par le navigateur, puis l'UI : l'assistant de premier démarrage (langue, compte Admin, TOTP, URL publiques, marque, première destination) s'ouvre avec ce jeton.
 
 ### Ce qu'il faut sauvegarder du serveur lui-même
@@ -64,7 +70,7 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 |---|---|
 | Volume `server-data` : `ca/` | Sans la CA, tous les agents doivent être ré-enrôlés |
 | Volume `server-data` : `tls/` | Sinon nouveau certificat auto-signé, nouvel avertissement navigateur |
-| Volume `server-data` : `keys/` + mot de passe du certificat Data Protection | Sans eux, tokens Google et mots de passe Restic stockés sont **illisibles** |
+| Volume `server-data` : `keys/` + mot de passe du certificat Data Protection | Sans eux, les sessions ouvertes sont perdues et, à partir de la phase 04, tokens Google et mots de passe Restic stockés sont **illisibles** |
 | Base PostgreSQL (`pg_dump`) | Configuration, jobs, historique |
 | Mots de passe des dépôts Restic, **hors BackupHub** | Seule garantie de restauration si tout le serveur est perdu |
 

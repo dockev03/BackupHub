@@ -49,3 +49,31 @@ public sealed class UiTlsOptions
     /// <summary>Comma-separated IP addresses and DNS names of the generated certificate. Default: the host of <c>PublicUrl</c>, or the local names.</summary>
     public string SubjectAltNames { get; set; } = string.Empty;
 }
+
+/// <summary>Section <c>BackupHub:Auth</c>: sessions, lockout and rate limiting of the UI sign-in (S1).</summary>
+public sealed class AuthOptions
+{
+    public const string SectionName = "BackupHub:Auth";
+
+    /// <summary>Sliding lifetime of the session cookie.</summary>
+    [Range(typeof(TimeSpan), "00:05:00", "7.00:00:00")]
+    public TimeSpan SessionLifetime { get; set; } = TimeSpan.FromHours(8);
+
+    /// <summary>Failed password or second-factor attempts before the account is locked out.</summary>
+    [Range(1, 100)]
+    public int LockoutMaxFailedAttempts { get; set; } = 5;
+
+    [Range(typeof(TimeSpan), "00:01:00", "1.00:00:00")]
+    public TimeSpan LockoutDuration { get; set; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Sign-in and setup requests allowed per client IP address and window.</summary>
+    [Range(1, 100_000)]
+    public int RateLimitPermitLimit { get; set; } = 10;
+
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan RateLimitWindow { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Minimum password length; no composition rule (NIST SP 800-63B).</summary>
+    [Range(8, 128)]
+    public int PasswordMinLength { get; set; } = 12;
+}
