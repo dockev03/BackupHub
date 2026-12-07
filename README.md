@@ -1,5 +1,9 @@
 # BackupHub
 
+[![CI](https://github.com/dockev03/BackupHub/actions/workflows/ci.yml/badge.svg)](https://github.com/dockev03/BackupHub/actions/workflows/ci.yml) [![Security](https://github.com/dockev03/BackupHub/actions/workflows/security.yml/badge.svg)](https://github.com/dockev03/BackupHub/actions/workflows/security.yml) [![Licence : MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+
+> Copyright (c) 2026 GUILLOUD Kévin. Logiciel libre distribué sous licence MIT, voir [LICENSE](LICENSE).
+
 Plateforme de sauvegarde auto-hébergée, centralisée, multi-machines et **en marque blanche**. Open source sous licence MIT.
 
 - Un **serveur central** (image Docker amd64/arm64) : interface web avec double authentification, API, planification, historique, notifications.
@@ -42,11 +46,30 @@ Plateforme de sauvegarde auto-hébergée, centralisée, multi-machines et **en m
 - Il n'exécute pas de commandes arbitraires sur les machines.
 - Il ne gère pas plusieurs clients isolés sur une même instance (pas de multi-tenant en v1).
 
+## Développement
+
+Prérequis : SDK .NET 10 (voir `global.json`), Node.js 22.
+
+```bash
+dotnet build
+dotnet test
+```
+
+```bash
+cd src/web
+npm ci
+npm run dev
+```
+
+Le front de la phase 00 affiche la page de démonstration du design system. La marque est lue dans `branding/default/` (ou dans le dossier indiqué par la variable `BRAND_DIR`).
+
+Contrôles exécutés par la CI : `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run licenses`, `dotnet nuget-license` (outil local, `dotnet tool restore`) et un scan Trivy.
+
 ## Démarrer avec Claude Code
 
 1. Cloner le dépôt et ouvrir Claude Code à la racine.
 2. Claude Code lit automatiquement `CLAUDE.md`.
-3. Lancer la phase courante : `/phase 00` (voir `.claude/commands/phase.md`).
+3. Demander l'étape suivante de `docs/ROADMAP.md` : Claude propose un plan et attend l'accord avant de coder.
 
 ## Documentation
 

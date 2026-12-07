@@ -1,0 +1,31 @@
+name: Security
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  schedule:
+    # Weekly scan of the default branch for newly disclosed vulnerabilities.
+    - cron: '17 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  trivy-fs:
+    name: Trivy (filesystem)
+    runs-on: ubuntu-latest
+    env:
+      # Pinned by digest (aquasec/trivy:0.76.2): no floating tag in the supply chain.
+      TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    steps:
+      - uses: actions/checkout@v5
+      - name: Scan dependencies, secrets and misconfigurations
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+            fs /src \
+            --scanners vuln,secret,misconfig \
+            --severity HIGH,CRITICAL \
+            --ignore-unfixed \
+            --skip-dirs /src/src/web/node_modules \
+            --exit-code 1
