@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Server image: built front + ASP.NET Core server, non-root, no shell (chiseled).
 # Build from the repository root: docker build -f deploy/Dockerfile.server .
-# Base images are pinned by digest (SECURITY.md S8); Dependabot keeps them up to date.
+# Base images are pinned by digest (SECURITY.md S8).
 
 # --- Front (runs on the build machine only, never shipped) -------------------------------------
 FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:4e5e4d771c83a7427bf92fa7706b43a3bb0e0374ff2583319a4af2e46e05e694 AS web
