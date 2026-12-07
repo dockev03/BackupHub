@@ -33,7 +33,9 @@ public sealed partial class TlsCertificateProvider(TlsCertificateSettings settin
             if (_certificate is null)
             {
                 _certificate = IsProvided ? LoadProvided() : LoadOrCreateSelfSigned();
-                LogFingerprint(logger, IsProvided ? "provided" : "self-signed", FormatFingerprint(_certificate));
+                // Computed once at startup: the operator compares it with what the browser shows.
+                var fingerprint = FormatFingerprint(_certificate);
+                LogFingerprint(logger, IsProvided ? "provided" : "self-signed", fingerprint);
             }
 
             return _certificate;
@@ -158,7 +160,8 @@ public sealed partial class TlsCertificateProvider(TlsCertificateSettings settin
         WritePrivateFile(keyPath, key.ExportPkcs8PrivateKeyPem());
         File.WriteAllText(certPath, created.ExportCertificatePem());
 
-        LogGenerated(logger, string.Join(", ", names));
+        var nameList = string.Join(", ", names);
+        LogGenerated(logger, nameList);
         return LoadPem(certPath, keyPath);
     }
 
