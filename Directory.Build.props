@@ -11,6 +11,8 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <InvariantGlobalization>true</InvariantGlobalization>
     <Deterministic>true</Deterministic>
+    <!-- Reproducible restores; lock files are also read by the Trivy dependency scan. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <Authors>BackupHub contributors</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
   </PropertyGroup>
