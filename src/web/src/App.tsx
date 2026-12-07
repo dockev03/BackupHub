@@ -13,6 +13,7 @@ import { DesignSystemDemoPage } from '@/pages/DesignSystemDemoPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PlaceholderPage } from '@/pages/PlaceholderPage'
 import { SettingsPage } from '@/pages/SettingsPage'
+import { SetupPage } from '@/pages/setup/SetupPage'
 import { ThemeProvider } from '@/theme/ThemeProvider'
 
 export function AppProviders({ children, client }: { children: ReactNode; client?: QueryClient }) {
@@ -62,6 +63,7 @@ export function AppRoutes() {
             </RedirectIfSignedIn>
           }
         />
+        <Route path="/setup" element={<SetupPage />} />
         <Route
           path="/enroll"
           element={

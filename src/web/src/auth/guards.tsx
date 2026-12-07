@@ -3,6 +3,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Navigate, Outlet, useLocation } from 'react-router'
 import { setUnauthorizedHandler } from '@/api/client'
+import { usePendingRecoveryCodes } from './recoveryCodes'
 import { defaultReturnTo, safeReturnTo } from './returnTo'
 import { meQueryKey, useMe } from './session'
 
@@ -68,6 +69,8 @@ export function RequireAuth({ children }: { children?: ReactNode }) {
 /** The enrolment screen: a password-only session. A fully signed-in one has nothing to enrol. */
 export function RequireEnrollment({ children }: { children: ReactNode }) {
   const me = useMe()
+  // Just enrolled: the session is complete but the recovery codes are still on screen, once.
+  const codesPending = usePendingRecoveryCodes().length > 0
   if (me.isPending) {
     return <Loading />
   }
@@ -77,7 +80,7 @@ export function RequireEnrollment({ children }: { children: ReactNode }) {
   if (me.data === null) {
     return <Navigate to="/login" replace />
   }
-  if (me.data.secondFactorVerified) {
+  if (me.data.secondFactorVerified && !codesPending) {
     return <Navigate to={defaultReturnTo} replace />
   }
   return children

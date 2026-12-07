@@ -3,7 +3,9 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Branding;
 using BackupHub.Domain.Audit;
 using BackupHub.Infrastructure.Identity;
+using BackupHub.Server.Configuration;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace BackupHub.Server.Auth;
 
@@ -50,7 +52,7 @@ internal static class AuthEndpoints
     /// <summary><c>twoFactorRequired</c>, <c>twoFactorEnrollmentRequired</c> or <c>signedIn</c>.</summary>
     public sealed record LoginResponse(string Status);
 
-    public sealed record MeResponse(Guid Id, string UserName, string? DisplayName, IReadOnlyList<string> Roles, bool TwoFactorEnabled, bool SecondFactorVerified);
+    public sealed record MeResponse(Guid Id, string UserName, string? DisplayName, IReadOnlyList<string> Roles, bool TwoFactorEnabled, bool SecondFactorVerified, bool InsecureHttp);
 
     public sealed record TwoFactorSetupResponse(string SharedKey, string AuthenticatorUri);
 
@@ -237,7 +239,7 @@ internal static class AuthEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult> MeAsync(HttpContext context, UserManager<ApplicationUser> userManager)
+    private static async Task<IResult> MeAsync(HttpContext context, UserManager<ApplicationUser> userManager, IOptions<UiOptions> ui)
     {
         var user = await userManager.GetUserAsync(context.User);
         if (user is null)
@@ -252,7 +254,9 @@ internal static class AuthEndpoints
             user.DisplayName,
             roles.Order(StringComparer.Ordinal).ToList(),
             user.TwoFactorEnabled,
-            context.User.HasClaim(AuthSetup.MfaClaimType, AuthSetup.MfaClaimValue)));
+            context.User.HasClaim(AuthSetup.MfaClaimType, AuthSetup.MfaClaimValue),
+            // Plain HTTP mode (S18): the front shows a warning banner.
+            ui.Value.AllowInsecureHttp));
     }
 
     private static async Task<IResult> SetupTwoFactorAsync(

@@ -236,7 +236,18 @@
     },
     "enroll": {
       "title": "Turn on two-factor authentication",
-      "pending": "Enrolling the second factor is mandatory. This screen arrives in the next sub-step."
+      "intro": "A second factor is required to access the application.",
+      "scan": "Scan this QR code with your authenticator app, then enter the 6-digit code it shows.",
+      "qrLabel": "Authenticator app enrolment QR code",
+      "manualKey": "Or type this key by hand",
+      "code": "6-digit code",
+      "submit": "Turn on",
+      "setupFailed": "Enrolment could not be started.",
+      "errors": {
+        "invalidCode": "Wrong code. Check your device clock and try again.",
+        "tooMany": "Too many attempts. Wait a moment before trying again.",
+        "generic": "Something went wrong. Try again."
+      }
     },
     "errors": {
       "invalid": "Wrong user name or password.",
@@ -244,6 +255,76 @@
       "locked": "Account temporarily locked. Try again later.",
       "tooMany": "Too many attempts. Wait a moment before trying again.",
       "generic": "Something went wrong. Try again."
+    },
+    "codes": {
+      "help": "Here are your recovery codes. Each one replaces the app code, once, if you lose your device.",
+      "once": "These codes will never be shown again. Keep them somewhere safe, apart from your password.",
+      "list": "Recovery codes",
+      "copy": "Copy",
+      "copied": "Copied",
+      "download": "Download",
+      "kept": "I have kept these codes.",
+      "continue": "Continue"
+    }
+  },
+  "banner": {
+    "insecureHttp": {
+      "title": "Unencrypted connection (HTTP).",
+      "text": "Passwords and codes travel in clear text on the network. Use HTTPS as soon as possible."
+    }
+  },
+  "setup": {
+    "title": "First start",
+    "progress": "Progress",
+    "next": "Next",
+    "steps": {
+      "language": "Language",
+      "admin": "Administrator",
+      "totp": "Two-factor authentication",
+      "url": "Public address",
+      "brand": "Brand"
+    },
+    "language": {
+      "help": "Choose the interface language. You can change it at any time."
+    },
+    "admin": {
+      "help": "Enter the start token shown in the server logs, then create the administrator account.",
+      "token": "Start token",
+      "displayName": "Display name (optional)",
+      "confirm": "Confirm password",
+      "mismatch": "The passwords do not match.",
+      "submit": "Create account",
+      "errors": {
+        "token": "Invalid start token.",
+        "closed": "First start is already over.",
+        "codes": {
+          "PasswordTooShort": "Password too short.",
+          "PasswordRequiresDigit": "The password needs a digit.",
+          "PasswordRequiresLower": "The password needs a lowercase letter.",
+          "PasswordRequiresUpper": "The password needs an uppercase letter.",
+          "PasswordRequiresNonAlphanumeric": "The password needs a special character.",
+          "PasswordRequiresUniqueChars": "The password does not have enough different characters.",
+          "InvalidUserName": "Invalid user name.",
+          "DuplicateUserName": "This user name already exists."
+        }
+      }
+    },
+    "url": {
+      "help": "The public address is used for links and the certificate. It is set in the server configuration, not here.",
+      "configured": "Configured address",
+      "current": "Address used in this browser",
+      "none": "None",
+      "failed": "The server configuration could not be read.",
+      "state": {
+        "unset": "No public address is configured. Set {{variable}} in the server configuration if you use a domain name or a proxy.",
+        "same": "The configured address matches this browser.",
+        "different": "The configured address differs from this browser. Check {{variable}} in the server configuration."
+      }
+    },
+    "brand": {
+      "help": "Customize the name, color and logo. Everything can be changed later in Settings > Brand.",
+      "save": "Save and finish",
+      "skip": "Skip"
     }
   }
 }

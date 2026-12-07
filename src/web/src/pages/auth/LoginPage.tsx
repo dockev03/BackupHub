@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useState, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Navigate, useNavigate, useSearchParams } from 'react-router'
 import { safeReturnTo } from '@/auth/returnTo'
 import { refreshMe, useLogin } from '@/auth/session'
+import { useSetupStatus } from '@/pages/setup/setupApi'
 import { AuthShell } from './AuthShell'
 import { signInErrorKey, carryReturnTo } from './signIn'
 import { Field, FormMessage, PrimaryButton } from './fields'
@@ -15,6 +16,8 @@ export function LoginPage() {
   const client = useQueryClient()
   const [params] = useSearchParams()
   const login = useLogin()
+  // A server with no account yet sends the visitor to the first-run wizard (404 once an account exists).
+  const setup = useSetupStatus()
   const [userName, setUserName] = useState('')
   const [password, setPassword] = useState('')
 
@@ -35,6 +38,10 @@ export function LoginPage() {
         },
       },
     )
+  }
+
+  if (setup.isSuccess) {
+    return <Navigate to="/setup" replace />
   }
 
   return (
