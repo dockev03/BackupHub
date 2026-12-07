@@ -1,0 +1,34 @@
+// Throwaway contract for the phase 00 gRPC + mTLS spike. Not part of the product.
+syntax = "proto3";
+
+package backuphub.spike;
+
+option csharp_namespace = "BackupHub.Spike";
+
+service SpikeGateway {
+  // Reachable without a client certificate (models the enrollment endpoint).
+  rpc PublicPing (PingRequest) returns (PingReply);
+  // Requires a client certificate issued by the internal CA.
+  rpc SecurePing (PingRequest) returns (PingReply);
+  // Long-lived bidirectional stream opened by the agent. Requires a client certificate.
+  rpc Connect (stream AgentFrame) returns (stream ServerFrame);
+}
+
+message PingRequest {
+  string nonce = 1;
+}
+
+message PingReply {
+  string nonce = 1;
+  // Subject CN of the authenticated client certificate, empty for anonymous calls.
+  string client_identity = 2;
+}
+
+message AgentFrame {
+  int64 sequence = 1;
+}
+
+message ServerFrame {
+  int64 sequence = 1;
+  string client_identity = 2;
+}
