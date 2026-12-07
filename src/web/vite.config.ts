@@ -1,10 +1,10 @@
-/// <reference types="vitest/config" />
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, normalize, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
+import { configDefaults } from 'vitest/config'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 
@@ -87,6 +87,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // End-to-end specs belong to Playwright (npm run e2e).
+    exclude: [...configDefaults.exclude, 'e2e/**'],
     restoreMocks: true,
   },
 })

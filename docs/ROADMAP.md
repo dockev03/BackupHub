@@ -5,7 +5,7 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | Phase | Objectif | Fonctionnalités | Spécification | Statut |
 |---|---|---|---|---|
 | 00 | Fondations : solution, CI, spike gRPC mTLS, socle marque et i18n | W01, W02, F46 | [PHASE-00](phases/PHASE-00-FONDATIONS.md) | Terminée (PR de test à ouvrir) |
-| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | En cours (sous-étape 1c) |
+| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | En cours (sous-étape 1e) |
 | 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | À faire |
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | À faire |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | À faire |
@@ -25,10 +25,10 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 
 | Sous-étape | Contenu | Taille | Statut |
 |---|---|---|---|
-| 01a | Serveur : EF Core + PostgreSQL, Identity, connexion + 2FA TOTP + codes de récupération, politique 2FA globale, lockout, rate limiting, anti-forgery, en-têtes, audit | L | À faire |
-| 01b | Serveur : initialisation par jeton de setup, `IBrandProvider` + `/api/v1/branding`, accès direct HTTPS auto-signé (NET1), health checks, Dockerfile + compose | M | À faire |
-| 01c | Front : thème et tokens, pages connexion / TOTP / récupération / enrôlement TOTP, layout et pages vides, session expirée, page Audit | M | À faire |
-| 01d | Front : assistant de premier démarrage (W06), Administration > Marque avec aperçu (W01, W02) | M | À faire |
+| 01a | Serveur : socle et déploiement (hébergement `/api/v1` et front, EF Core + PostgreSQL, NET1 HTTPS auto-signé, `TrustedProxies`, en-têtes, Dockerfile, compose, `release.yml`) | L | Fait |
+| 01b | Serveur : Identity, 2FA TOTP et codes de récupération, politique 2FA globale, lockout, rate limiting, anti-forgery, jeton de setup, audit | L | Fait |
+| 01c | Marque (W01) : `IBrandProvider`, `GET /api/v1/branding`, assets `/branding/*`, API d'administration, écran Administration > Marque | M | Fait |
+| 01d | Front : client API et session expirée, connexion / TOTP / récupération, layout (1d-1) ; enrôlement TOTP, assistant W06, bandeau HTTP pur (1d-2) ; page Audit et E2E (1d-3) | M | Fait |
 | 01e | Préparation multi-tenant (ADR-0014) : entité `Tenant` et tenant par défaut, `TenantId` sur les utilisateurs et l'audit, `ITenantContext`, filtres globaux, tests d'isolation | M | À faire |
 | 02a | CA interne, jetons d'enrôlement, service `Enrollment`, enrôlement agent avec épinglage de l'empreinte CA | L | À faire |
 | 02b | `AgentGateway` mTLS : `Connect`, heartbeats, reconnexion, renouvellement, révocation, registre, temps réel vers le front | L | À faire |
