@@ -147,3 +147,75 @@ describe('session expiry', () => {
     expect(handler).not.toHaveBeenCalled()
   })
 })
+
+describe('stale anti-forgery token', () => {
+  const problem = (status: number, type?: string) =>
+    new Response(JSON.stringify({ title: 'x', ...(type === undefined ? {} : { type }) }), {
+      status,
+      headers: { 'Content-Type': 'application/problem+json' },
+    })
+
+  it('asks for a fresh token and repeats the request once; a live session goes through', async () => {
+    document.cookie = 'XSRF-TOKEN=stale; path=/'
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(problem(400, 'antiforgery'))
+      .mockImplementationOnce(() => {
+        document.cookie = 'XSRF-TOKEN=fresh; path=/'
+        return Promise.resolve(new Response(null, { status: 204 }))
+      })
+      .mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiRequest('/api/v1/x', { method: 'PUT', json: { a: 1 } })).resolves.toEqual({ ok: true })
+
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(fetchMock.mock.calls[1]?.[0]).toBe('/api/v1/auth/antiforgery')
+    const retry = initOf(fetchMock.mock.calls[2])
+    expect(new Headers(retry.headers).get('X-XSRF-TOKEN')).toBe('fresh')
+    expect(retry.body).toBe('{"a":1}')
+  })
+
+  it('reports an expired session when the repeated request is answered with 401', async () => {
+    document.cookie = 'XSRF-TOKEN=stale; path=/'
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(problem(400, 'antiforgery'))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(problem(401)),
+    )
+    const handler = vi.fn()
+    const remove = setUnauthorizedHandler(handler)
+
+    await expect(apiRequest('/api/v1/admin/branding', { method: 'PUT', json: {} })).rejects.toMatchObject({
+      status: 401,
+    })
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    remove()
+  })
+
+  it('does not loop: a second refusal is thrown as is', async () => {
+    document.cookie = 'XSRF-TOKEN=stale; path=/'
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(problem(400, 'antiforgery'))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(problem(400, 'antiforgery'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiRequest('/api/v1/x', { method: 'POST' })).rejects.toMatchObject({ status: 400 })
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
+
+  it('leaves other 400 answers alone', async () => {
+    document.cookie = 'XSRF-TOKEN=t; path=/'
+    const fetchMock = vi.fn().mockResolvedValue(problem(400))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(apiRequest('/api/v1/x', { method: 'PUT', json: {} })).rejects.toMatchObject({ status: 400 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+})

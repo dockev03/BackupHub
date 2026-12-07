@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatcher } from '@/auth/guards'
 import { BrandProvider } from '@/brand/BrandProvider'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { AuditPage } from '@/pages/AuditPage'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
 import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
@@ -79,7 +80,7 @@ export function AppRoutes() {
             <Route path="jobs" element={<PlaceholderPage id="jobs" />} />
             <Route path="runs" element={<PlaceholderPage id="runs" />} />
             <Route path="destinations" element={<PlaceholderPage id="destinations" />} />
-            <Route path="audit" element={<PlaceholderPage id="audit" />} />
+            <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<Navigate to="/settings" replace />} />
             <Route path="admin/brand" element={<BrandAdminPage />} />

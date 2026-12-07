@@ -326,5 +326,56 @@
       "save": "Save and finish",
       "skip": "Skip"
     }
+  },
+  "audit": {
+    "title": "Audit",
+    "loading": "Loading…",
+    "empty": "No event for these filters.",
+    "failed": "The audit log could not be loaded.",
+    "denied": "You do not have access to the audit log.",
+    "noUser": "Anonymous",
+    "pagination": "Pagination",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{page}} of {{pages}}",
+    "total_other": "{{count}} events",
+    "columns": {
+      "time": "Date",
+      "action": "Event",
+      "user": "User",
+      "result": "Result",
+      "ip": "IP address",
+      "details": "Details"
+    },
+    "result": {
+      "success": "Succeeded",
+      "failure": "Failed"
+    },
+    "filters": {
+      "label": "Log filters",
+      "action": "Event",
+      "allActions": "All events",
+      "result": "Result",
+      "allResults": "All results",
+      "from": "From",
+      "to": "To"
+    },
+    "actions": {
+      "LoginSucceeded": "Sign-in succeeded",
+      "LoginFailed": "Sign-in failed",
+      "LoginLockedOut": "Account locked out",
+      "Logout": "Sign-out",
+      "TwoFactorEnabled": "Two-factor authentication turned on",
+      "RecoveryCodesRegenerated": "Recovery codes regenerated",
+      "SetupTokenRejected": "Start token rejected",
+      "SetupCompleted": "First start completed",
+      "InsecureHttpStartup": "Started in unencrypted HTTP",
+      "BrandUpdated": "Brand changed",
+      "BrandAssetUploaded": "Brand image uploaded",
+      "BrandAssetRejected": "Brand image rejected",
+      "BrandAssetRemoved": "Brand image removed",
+      "BrandReset": "Brand reset"
+    },
+    "total_one": "{{count}} event"
   }
 }

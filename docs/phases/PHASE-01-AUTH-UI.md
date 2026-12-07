@@ -65,8 +65,8 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - [x] Lockout déclenché après le nombre d'échecs configuré. _(1b : `LoginTests.Lockout_*`, mot de passe, TOTP et codes de récupération.)_
 - [x] Requête mutante sans jeton anti-forgery refusée. _(1b : `AntiforgeryAndRateLimitingTests`.)_
 - [x] En-têtes de sécurité présents (test d'intégration). _(1a : `SecurityHeadersTests`.)_
-- [ ] Événements de connexion visibles dans la page Audit. _(1b : événements et `GET /api/v1/audit` couverts par `AuditTests` ; reste la page, en 1d.)_
-- [ ] Rendu soigné en sombre et clair, utilisable sur mobile pour la connexion.
+- [x] Événements de connexion visibles dans la page Audit. _(1b : événements et `GET /api/v1/audit` couverts par `AuditTests`. 1d-3 : `AuditPage.test.tsx` (libellés, filtres, pagination) et E2E `audit page: sign-in, setup and brand events...` contre un vrai serveur.)_
+- [x] Rendu soigné en sombre et clair, utilisable sur mobile pour la connexion. _(1d-3 : E2E `sign-in page is usable on a phone (light|dark)` (375 px, sans défilement horizontal, captures dans `test-results/`) ; vérifié visuellement dans Chromium en clair et en sombre, sur mobile et bureau.)_
 - [ ] Un tenant par défaut existe dès le premier démarrage ; l'admin créé par le setup et toutes les entrées d'audit existantes y sont rattachés après migration (test).
 - [ ] Avec deux tenants créés en test, un utilisateur d'un tenant ne voit ni n'écrit aucune donnée de l'autre (utilisateurs, audit), y compris via `GET /api/v1/audit` (test d'isolation).
 - [ ] Un accès aux données sans tenant résolu lève une exception (test) ; une entité enregistrée avec le `TenantId` d'un autre tenant est refusée (test).
@@ -133,6 +133,14 @@ Passkeys/WebAuthn (prévu phase 10), gestion multi-utilisateurs (seul l'admin in
 - **Étape « marque »** : nom du produit, accent et logo clair par `PUT /api/v1/admin/branding` et `PUT .../assets/light`, les mêmes hooks que Administration > Marque. Aucun endpoint de setup spécifique.
 - **Bandeau HTTP pur** : dans le layout et dans les écrans d'authentification dès que `me` répond (enrôlement, assistant). Avant connexion (`me` répond 401) il n'apparaît pas : l'information n'est pas exposée anonymement, choix assumé.
 - **Reste** : page Audit, E2E contre un vrai serveur (1d-3) ; écran de régénération des codes de récupération et réglage modifiable de l'URL publique, hors périmètre de la phase.
+
+### 1d-3 Page Audit et E2E
+
+- **Page Audit** : liste paginée (25 par page), plus récent d'abord, filtres de l'API : événement, résultat, période. Les filtres et la page vivent dans l'URL (lien partageable, bouton retour, et conservés par `returnTo` quand la session expire). Un jour « Au » compte en entier : le front envoie la borne exclusive du lendemain. Les 14 actions ont un libellé fr et en ; `auditApi.test.ts` compare la liste du front à l'énumération `AuditAction` du serveur (lecture du fichier C#), donc une action ajoutée côté serveur sans libellé fait échouer le test. Une action inconnue (serveur plus récent) s'affiche sous son nom brut.
+- **Paquet ajouté** : `@playwright/test` 1.63.0 (Apache-2.0, version exacte pour correspondre à Chromium préinstallé dans l'environnement). `npm run e2e` : voir ci-dessous.
+- **E2E contre un vrai serveur** (`src/web/e2e/`) : `global-setup.ts` démarre PostgreSQL (`postgres:18-alpine` via Docker), lance le vrai serveur (`dotnet run`, front buildé servi par `ASPNETCORE_WEBROOT`, HTTPS auto-signé), lit le jeton de setup dans les journaux et le transmet aux tests ; le démontage supprime conteneur, serveur et dossier de données. Les codes TOTP sont calculés en RFC 6238 avec `node:crypto` depuis la clé affichée par l'enrôlement. Scénarios : assistant complet avec jeton refusé puis accepté, enrôlement, codes de récupération, `/setup/status` en 404 ensuite ; page Audit ; marque sur la connexion ; code TOTP faux puis juste ; code de récupération utilisable une seule fois ; session expirée avec retour à la page et brouillon conservé ; connexion sur téléphone en clair et en sombre. Prérequis : Docker, SDK .NET, `npm run build` ; `E2E_NO_BUILD=1` évite de recompiler le serveur, `E2E_CHROMIUM_PATH` désigne un autre Chromium. Un job `e2e` de la CI exécute la suite.
+- **Défaut trouvé par l'E2E, corrigé dans le client** : après la fin de session, une requête qui modifie quelque chose n'est pas refusée en 401 mais en 400 (`type: antiforgery`), car le jeton anti-forgery est lié à l'identité et refusé avant tout. Le client ne pouvait donc pas voir l'expiration. Il demande maintenant un jeton neuf et renvoie la requête une seule fois : avec une session vivante elle passe ; sans session le serveur répond 401, la vraie raison. Rien n'avait été exécuté par la première tentative, la répéter ne peut pas faire une action deux fois. Couvert par `client.test.ts` et l'E2E de session expirée.
+- **Reste de la phase** : 1e (multi-tenant) uniquement.
 
 ### 1e Préparation multi-tenant (à réaliser)
 

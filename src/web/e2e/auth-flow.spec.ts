@@ -1,0 +1,215 @@
+import { expect, test, type Page } from '@playwright/test'
+import { freshTotpCode } from './totp.ts'
+
+// A real server, a real database, the built front. The scenarios build on each other (one account, created once by
+// the first-run wizard) and run in order.
+test.describe.configure({ mode: 'serial' })
+
+const userName = 'e2e-admin'
+const password = 'E2e-Passw0rd!long'
+const productName = 'Acme Safe'
+
+/** What the first scenario learns and the others reuse: the authenticator key and the recovery codes. */
+const account = { sharedKey: '', recoveryCodes: [] as string[] }
+
+async function signInWithPassword(page: Page) {
+  await page.goto('/login')
+  await page.getByLabel('Identifiant').fill(userName)
+  await page.getByLabel('Mot de passe').fill(password)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+}
+
+async function signIn(page: Page) {
+  await signInWithPassword(page)
+  await page.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(account.sharedKey))
+  await page.getByRole('button', { name: 'Valider' }).click()
+  await expect(page.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
+}
+
+test('first start: wizard with the setup token, enrolment, recovery codes, public URL and brand', async ({
+  page,
+  request,
+}) => {
+  const token = process.env.E2E_SETUP_TOKEN
+  expect(token, 'the server logged a setup token').toBeTruthy()
+
+  // Nothing is reachable before sign-in: the application sends the visitor to the wizard, since no account exists.
+  await page.goto('/agents')
+  await expect(page).toHaveURL(/\/setup$/)
+
+  await page.getByRole('button', { name: 'Suivant' }).click()
+  await page.getByLabel('Jeton de démarrage').fill('not-the-token')
+  await page.getByLabel('Identifiant').fill(userName)
+  await page.getByLabel('Mot de passe', { exact: true }).fill(password)
+  await page.getByLabel('Confirmer le mot de passe').fill(password)
+  await page.getByRole('button', { name: 'Créer le compte' }).click()
+  await expect(page.getByRole('alert')).toContainText('Jeton de démarrage invalide.')
+
+  await page.getByLabel('Jeton de démarrage').fill(token ?? '')
+  await page.getByRole('button', { name: 'Créer le compte' }).click()
+
+  // Second factor: the QR code is drawn in the browser, the key is shown for manual entry.
+  await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible()
+  account.sharedKey = (await page.getByTestId('shared-key').innerText()).replace(/\s+/g, '')
+  expect(account.sharedKey).toMatch(/^[A-Z2-7]{16,}$/)
+
+  await page.getByLabel('Code à 6 chiffres').fill('000000')
+  await page.getByRole('button', { name: 'Activer' }).click()
+  await expect(page.getByRole('alert')).toContainText('Code incorrect')
+
+  await page.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(account.sharedKey))
+  await page.getByRole('button', { name: 'Activer' }).click()
+
+  // Recovery codes: shown once.
+  const list = page.getByRole('list', { name: 'Codes de récupération' })
+  await expect(list.getByRole('listitem')).toHaveCount(10)
+  account.recoveryCodes = (await list.getByRole('listitem').allInnerTexts()).map((code) => code.trim())
+  await expect(page.getByRole('button', { name: 'Continuer' })).toBeDisabled()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Continuer' }).click()
+
+  // Public URL: read only (none configured here).
+  await expect(page.getByTestId('configured-url')).toHaveText('Aucune')
+  await page.getByRole('button', { name: 'Suivant' }).click()
+
+  // Brand, through the authenticated administration API.
+  await page.getByLabel('Nom du produit').fill(productName)
+  await page.getByRole('button', { name: 'Enregistrer et terminer' }).click()
+  await expect(page).toHaveURL(/\/$/)
+  await expect(page.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
+  await expect(page.getByTestId('brand-name')).toHaveText(productName)
+
+  // Setup is closed for good, and HTTPS means no plain HTTP banner.
+  const status = await request.get('/api/v1/setup/status')
+  expect(status.status()).toBe(404)
+  await expect(page.getByText('Connexion non chiffrée')).toHaveCount(0)
+})
+
+test('audit page: sign-in, setup and brand events, filters and deep links', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('link', { name: 'Audit' }).click()
+  await expect(page).toHaveURL(/\/audit$/)
+
+  const table = page.getByRole('table')
+  await expect(table.getByText('Premier démarrage terminé')).toBeVisible()
+  await expect(table.getByText('Double authentification activée')).toBeVisible()
+  await expect(table.getByText('Marque modifiée')).toBeVisible()
+  await expect(table.getByText('Connexion réussie')).toBeVisible()
+  // The wrong setup token and the wrong first code are audited too.
+  await expect(table.getByText('Jeton de démarrage refusé')).toBeVisible()
+
+  await page.getByLabel('Événement').selectOption('SetupTokenRejected')
+  await expect(page).toHaveURL(/action=SetupTokenRejected/)
+  const rows = table.getByRole('row')
+  await expect(rows).toHaveCount(2)
+  await expect(table.getByText('Échec', { exact: true })).toBeVisible()
+
+  await page.getByLabel('Événement').selectOption('')
+  await page.getByLabel('Résultat').selectOption('false')
+  await expect(table.getByText('Connexion réussie')).toHaveCount(0)
+  await expect(table.getByText('Jeton de démarrage refusé')).toBeVisible()
+
+  // The filters live in the URL: a reload keeps them.
+  await page.reload()
+  await expect(page.getByLabel('Résultat')).toHaveValue('false')
+  await expect(table.getByText('Jeton de démarrage refusé')).toBeVisible()
+})
+
+test('sign-in page shows the custom brand; wrong code refused; password + TOTP signs in', async ({
+  page,
+}) => {
+  await page.goto('/login')
+
+  // Custom brand applied to the sign-in page, the title and the favicon, without any rebuild.
+  await expect(page.getByTestId('brand-logo')).toHaveAttribute('alt', productName)
+  await expect(page).toHaveTitle(new RegExp(productName))
+  await expect(page.getByText('BackupHub')).toHaveCount(0)
+
+  await signInWithPassword(page)
+  await page.getByLabel('Code à 6 chiffres').fill('000000')
+  await page.getByRole('button', { name: 'Valider' }).click()
+  await expect(page.getByRole('alert')).toContainText('Code incorrect')
+  await expect(page).toHaveURL(/\/login\/2fa/)
+
+  await page.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(account.sharedKey))
+  await page.getByRole('button', { name: 'Valider' }).click()
+  await expect(page.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
+})
+
+test('a recovery code signs in once, then is refused', async ({ page }) => {
+  const code = account.recoveryCodes[0] ?? ''
+  expect(code).not.toBe('')
+
+  async function tryRecoveryCode() {
+    await signInWithPassword(page)
+    await page.getByRole('link', { name: 'Utiliser un code de récupération' }).click()
+    await page.getByLabel('Code de récupération').fill(code)
+    await page.getByRole('button', { name: 'Valider' }).click()
+  }
+
+  await tryRecoveryCode()
+  await expect(page.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
+  await page.getByRole('button', { name: 'Se déconnecter' }).click()
+  await expect(page).toHaveURL(/\/login/)
+
+  await tryRecoveryCode()
+  await expect(page.getByRole('alert')).toContainText('Code incorrect')
+})
+
+test('expired session: redirect to sign-in, return to the page, draft of the form kept', async ({
+  page,
+  context,
+}) => {
+  await signIn(page)
+  await page.goto('/settings')
+  await page.getByRole('link', { name: 'Marque' }).click()
+  await expect(page).toHaveURL(/\/admin\/brand$/)
+
+  // A draft is typed, then the session dies (here: the session cookie disappears).
+  const name = page.getByLabel('Nom du produit')
+  await name.fill('Nom en cours de saisie')
+  // No request in flight: a late response would renew the session cookie (sliding expiration) right after it is removed.
+  await page.waitForLoadState('networkidle')
+  await context.clearCookies({ name: '__Host-session' })
+
+  // The next authenticated call is answered with 401.
+  await page.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page).toHaveURL(/\/login\?expired=1&returnTo=%2Fadmin%2Fbrand/)
+  await expect(page.getByRole('status')).toContainText('Votre session a expiré')
+
+  // Signing in again brings the person back to the page, with the draft.
+  await page.getByLabel('Identifiant').fill(userName)
+  await page.getByLabel('Mot de passe').fill(password)
+  await page.getByRole('button', { name: 'Se connecter' }).click()
+  await page.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(account.sharedKey))
+  await page.getByRole('button', { name: 'Valider' }).click()
+  await expect(page).toHaveURL(/\/admin\/brand$/)
+  await expect(page.getByLabel('Nom du produit')).toHaveValue('Nom en cours de saisie')
+
+  // An expired session also stops plain navigation: the audit page redirects, remembering where to come back.
+  // No request in flight: a late response would renew the session cookie (sliding expiration) right after it is removed.
+  await page.waitForLoadState('networkidle')
+  await context.clearCookies({ name: '__Host-session' })
+  await page.getByRole('link', { name: 'Audit' }).click()
+  await expect(page).toHaveURL(/\/login\?expired=1&returnTo=%2Faudit/)
+})
+
+for (const scheme of ['light', 'dark'] as const) {
+  test(`sign-in page is usable on a phone (${scheme})`, async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 375, height: 740 },
+      colorScheme: scheme,
+      ignoreHTTPSErrors: true,
+      locale: 'fr-FR',
+    })
+    const page = await context.newPage()
+    await page.goto('/login')
+
+    await expect(page.getByLabel('Identifiant')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Se connecter' })).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(0)
+    await page.screenshot({ path: `test-results/login-mobile-${scheme}.png` })
+    await context.close()
+  })
+}

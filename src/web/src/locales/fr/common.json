@@ -326,5 +326,56 @@
       "save": "Enregistrer et terminer",
       "skip": "Passer"
     }
+  },
+  "audit": {
+    "title": "Audit",
+    "loading": "Chargement…",
+    "empty": "Aucun événement pour ces filtres.",
+    "failed": "Impossible de charger le journal d’audit.",
+    "denied": "Vous n’avez pas accès au journal d’audit.",
+    "noUser": "Anonyme",
+    "pagination": "Pagination",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "page": "Page {{page}} sur {{pages}}",
+    "total_other": "{{count}} événements",
+    "columns": {
+      "time": "Date",
+      "action": "Événement",
+      "user": "Utilisateur",
+      "result": "Résultat",
+      "ip": "Adresse IP",
+      "details": "Détails"
+    },
+    "result": {
+      "success": "Réussi",
+      "failure": "Échec"
+    },
+    "filters": {
+      "label": "Filtres du journal",
+      "action": "Événement",
+      "allActions": "Tous les événements",
+      "result": "Résultat",
+      "allResults": "Tous les résultats",
+      "from": "Du",
+      "to": "Au"
+    },
+    "actions": {
+      "LoginSucceeded": "Connexion réussie",
+      "LoginFailed": "Échec de connexion",
+      "LoginLockedOut": "Compte verrouillé",
+      "Logout": "Déconnexion",
+      "TwoFactorEnabled": "Double authentification activée",
+      "RecoveryCodesRegenerated": "Codes de récupération régénérés",
+      "SetupTokenRejected": "Jeton de démarrage refusé",
+      "SetupCompleted": "Premier démarrage terminé",
+      "InsecureHttpStartup": "Démarrage en HTTP non chiffré",
+      "BrandUpdated": "Marque modifiée",
+      "BrandAssetUploaded": "Image de marque téléversée",
+      "BrandAssetRejected": "Image de marque refusée",
+      "BrandAssetRemoved": "Image de marque supprimée",
+      "BrandReset": "Marque réinitialisée"
+    },
+    "total_one": "{{count}} événement"
   }
 }

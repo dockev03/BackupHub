@@ -1,11 +1,7 @@
 import { useTranslation } from 'react-i18next'
 
 /** Empty page of the shell: title and a line saying it comes later. The content arrives with its phase. */
-export function PlaceholderPage({
-  id,
-}: {
-  id: 'dashboard' | 'agents' | 'jobs' | 'runs' | 'destinations' | 'audit'
-}) {
+export function PlaceholderPage({ id }: { id: 'dashboard' | 'agents' | 'jobs' | 'runs' | 'destinations' }) {
   const { t } = useTranslation()
   return (
     <main className="flex flex-col gap-2">

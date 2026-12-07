@@ -6,12 +6,20 @@ const antiforgeryPath = '/api/v1/auth/antiforgery'
 export class ApiError extends Error {
   readonly status: number
   readonly errors: Readonly<Record<string, readonly string[]>>
+  /** The `type` of the problem document, when the server gave one (for example `antiforgery`). */
+  readonly problemType: string | undefined
 
-  constructor(status: number, message: string, errors: Record<string, readonly string[]> = {}) {
+  constructor(
+    status: number,
+    message: string,
+    errors: Record<string, readonly string[]> = {},
+    problemType?: string,
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.errors = errors
+    this.problemType = problemType
   }
 }
 
@@ -65,9 +73,9 @@ function readXsrfToken(): string | undefined {
  * The server wants the readable XSRF-TOKEN cookie echoed in a header on every state-changing request. The cookie is
  * read again for each request, so a token reissued by a sign-in or sign-out response is picked up automatically.
  */
-async function xsrfToken(signal?: AbortSignal): Promise<string | undefined> {
+async function xsrfToken(signal?: AbortSignal, fresh = false): Promise<string | undefined> {
   const existing = readXsrfToken()
-  if (existing !== undefined) {
+  if (existing !== undefined && !fresh) {
     return existing
   }
   await fetch(antiforgeryPath, { signal: signal ?? null, credentials: 'same-origin' })
@@ -77,10 +85,14 @@ async function xsrfToken(signal?: AbortSignal): Promise<string | undefined> {
 async function toError(response: Response): Promise<ApiError> {
   let message = response.statusText
   let errors: Record<string, readonly string[]> = {}
+  let problemType: string | undefined
   try {
-    const problem = (await response.json()) as { title?: unknown; errors?: unknown }
+    const problem = (await response.json()) as { title?: unknown; errors?: unknown; type?: unknown }
     if (typeof problem.title === 'string') {
       message = problem.title
+    }
+    if (typeof problem.type === 'string') {
+      problemType = problem.type
     }
     if (typeof problem.errors === 'object' && problem.errors !== null) {
       errors = problem.errors as Record<string, readonly string[]>
@@ -88,40 +100,51 @@ async function toError(response: Response): Promise<ApiError> {
   } catch {
     // Not a JSON problem document: the status is enough.
   }
-  return new ApiError(response.status, message, errors)
+  return new ApiError(response.status, message, errors, problemType)
 }
 
 /** Calls the API (same origin, session cookie). Throws an ApiError for a non-success status. */
 export async function apiRequest<T>(path: string, request: ApiRequest = {}): Promise<T> {
   const method = request.method ?? 'GET'
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  if (method !== 'GET') {
-    const token = await xsrfToken(request.signal)
-    if (token !== undefined) {
-      headers[xsrfHeaderName] = token
-    }
-  }
-
   let body: BodyInit | null = null
   if (request.json !== undefined) {
-    headers['Content-Type'] = 'application/json'
     body = JSON.stringify(request.json)
   } else if (request.body !== undefined) {
     body = request.body
   }
 
-  const response = await fetch(path, {
-    method,
-    headers,
-    body,
-    signal: request.signal ?? null,
-    credentials: 'same-origin',
-  })
+  const send = async (freshToken: boolean): Promise<Response> => {
+    const headers: Record<string, string> = { Accept: 'application/json' }
+    if (method !== 'GET') {
+      const token = await xsrfToken(request.signal, freshToken)
+      if (token !== undefined) {
+        headers[xsrfHeaderName] = token
+      }
+    }
+    if (request.json !== undefined) {
+      headers['Content-Type'] = 'application/json'
+    }
+    return fetch(path, { method, headers, body, signal: request.signal ?? null, credentials: 'same-origin' })
+  }
+
+  let response = await send(false)
+  let failure: ApiError | undefined
   if (!response.ok) {
-    if (response.status === 401 && !unauthorizedIsExpected.some((prefix) => path.startsWith(prefix))) {
+    failure = await toError(response)
+    // The anti-forgery token is bound to the identity: after a session ended (or changed elsewhere) the token held by
+    // the page is refused with a 400 before anything runs. Asking for a fresh token and sending the request once more
+    // settles it: with a live session it goes through; without one the server answers 401, the real reason. Nothing
+    // was executed by the first attempt, so repeating it cannot do an action twice.
+    if (failure.status === 400 && failure.problemType === 'antiforgery' && method !== 'GET') {
+      response = await send(true)
+      failure = response.ok ? undefined : await toError(response)
+    }
+  }
+  if (failure !== undefined) {
+    if (failure.status === 401 && !unauthorizedIsExpected.some((prefix) => path.startsWith(prefix))) {
       unauthorizedHandler?.()
     }
-    throw await toError(response)
+    throw failure
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
 }
