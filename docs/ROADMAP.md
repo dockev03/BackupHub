@@ -19,6 +19,44 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 12 | Application Android | AND | [PHASE-12](phases/PHASE-12-ANDROID.md) | À faire |
 | 13 | Application iOS | IOS | [PHASE-13](phases/PHASE-13-IOS.md) | À faire |
 
+## Découpage en sous-étapes
+
+Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. Le tag `v0.N.0` est posé à la fusion de la dernière sous-étape de la phase N. Taille : S (moins d'une demi-journée de budget), M (environ une journée), L (une à deux journées).
+
+| Sous-étape | Contenu | Taille | Statut |
+|---|---|---|---|
+| 01a | Serveur : EF Core + PostgreSQL, Identity, connexion + 2FA TOTP + codes de récupération, politique 2FA globale, lockout, rate limiting, anti-forgery, en-têtes, audit | L | À faire |
+| 01b | Serveur : initialisation par jeton de setup, `IBrandProvider` + `/api/v1/branding`, accès direct HTTPS auto-signé (NET1), health checks, Dockerfile + compose | M | À faire |
+| 01c | Front : thème et tokens, pages connexion / TOTP / récupération / enrôlement TOTP, layout et pages vides, session expirée, page Audit | M | À faire |
+| 01d | Front : assistant de premier démarrage (W06), Administration > Marque avec aperçu (W01, W02) | M | À faire |
+| 02a | CA interne, jetons d'enrôlement, service `Enrollment`, enrôlement agent avec épinglage de l'empreinte CA | L | À faire |
+| 02b | `AgentGateway` mTLS : `Connect`, heartbeats, reconnexion, renouvellement, révocation, registre, temps réel vers le front | L | À faire |
+| 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | À faire |
+| 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | À faire |
+| 03 | Navigateur de fichiers distant (phase complète) | M | À faire |
+| 04a | Destination Google Drive : OAuth, repli `rclone authorize`, `TestDestination` | L | À faire |
+| 04b | Dépôts et secrets, `GetJobSecrets`, exécuteur restic (progression, annulation, file), bande passante (F12) | L | À faire |
+| 04c | Jobs et exécutions côté serveur et front, étape « première destination » de l'assistant | M | À faire |
+| 05a | Planification, rétention, exécution hors ligne | L | À faire |
+| 05b | Hooks, quotas et espace (F13) | M | À faire |
+| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | À faire |
+| 06a | Sources typées, dumps de bases (F01, F03) | L | À faire |
+| 06b | Restauration de base (F22) | M | À faire |
+| 06c | Intégration Docker (F02), cohérence (F04), configuration des stacks (F05), front | L | À faire |
+| 07a | Snapshots et restauration de fichiers (F21, F24, F25) | L | À faire |
+| 07b | Intégrité (F20), test de restauration automatique (F23), protection contre la suppression (F26) | M | À faire |
+| 08a | Canaux (F30, F31), règles, reprise des alertes e-mail par tâche | M | À faire |
+| 08b | Modèles (W03), rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
+| 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | À faire |
+| 09b | Client de barre des tâches Avalonia | L | À faire |
+| 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | À faire |
+| 10a | Modèles de jobs (F40), export/import de configuration (F45) | M | À faire |
+| 10b | Mises à jour signées des agents (F41) | L | À faire |
+| 10c | Authentification et utilisateurs, durcissement | L | À faire |
+| 10d | Release et documentation, `v1.0.0` | M | À faire |
+
+Les phases 11 à 13 seront découpées de la même façon au moment de les aborder.
+
 ## Jalons
 
 - **Utilisable pour soi** : fin de la phase 05 (fichiers sauvegardés automatiquement vers Google Drive, restaurables avec `restic`, alerte e-mail en cas d'échec).
