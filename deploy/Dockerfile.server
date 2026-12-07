@@ -9,7 +9,7 @@ WORKDIR /src/src/web
 COPY src/web/package.json src/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY src/web/ ./
-# The default brand is bundled into dist/branding by the Vite build.
+# The front bundles the default brand as its fallback (src/brand/defaultBrand.ts); the server embeds it as well.
 COPY branding/ /src/branding/
 RUN npm run build
 
@@ -23,6 +23,8 @@ COPY src/BackupHub.Application/ src/BackupHub.Application/
 COPY src/BackupHub.Infrastructure/ src/BackupHub.Infrastructure/
 COPY src/BackupHub.Contracts/ src/BackupHub.Contracts/
 COPY src/BackupHub.Server/ src/BackupHub.Server/
+# Embedded as the server's default brand (BackupHub.Infrastructure.csproj).
+COPY branding/default/ branding/default/
 RUN dotnet restore src/BackupHub.Server/BackupHub.Server.csproj --locked-mode
 RUN dotnet publish src/BackupHub.Server/BackupHub.Server.csproj --configuration Release --no-restore \
       --output /out/app -p:UseAppHost=false

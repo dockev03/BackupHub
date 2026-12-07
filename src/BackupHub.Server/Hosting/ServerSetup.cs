@@ -1,10 +1,12 @@
 using System.Net;
 using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
+using BackupHub.Infrastructure.Branding;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Infrastructure.Tls;
 using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
+using BackupHub.Server.Branding;
 using BackupHub.Server.Configuration;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -36,6 +38,7 @@ internal static class ServerSetup
 
         services.AddBackupHubPersistence(connectionString);
         services.AddHealthChecks().AddDbContextCheck<BackupHubDbContext>(tags: [ReadyTag]);
+        services.AddBackupHubBranding();
         services.AddBackupHubAuth();
         services.AddSingleton<SetupTokenService>();
         // Hosted after the migrator (which runs in StartingAsync): both read the database.
@@ -121,6 +124,7 @@ internal static class ServerSetup
         app.MapAuthEndpoints();
         app.MapSetupEndpoints();
         app.MapAuditEndpoints();
+        app.MapBrandingEndpoints();
 
         app.MapSpaFallback();
         return app;

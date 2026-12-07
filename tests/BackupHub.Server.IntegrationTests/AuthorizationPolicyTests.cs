@@ -24,6 +24,8 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         "POST /api/v1/auth/login/2fa",
         "POST /api/v1/auth/login/recovery",
         "POST /api/v1/auth/logout",
+        // The sign-in page needs the brand; it holds nothing private (BrandingTests).
+        "GET /api/v1/branding",
         // Setup endpoints answer 404 as soon as an account exists (SetupAndEnrollmentTests).
         "GET /api/v1/setup/status",
         "POST /api/v1/setup/token",
@@ -134,7 +136,8 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         var source = factory.Services.GetRequiredService<EndpointDataSource>();
         foreach (var endpoint in source.Endpoints.OfType<RouteEndpoint>())
         {
-            var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/');
+            // {slot} (brand images) is the only route parameter: a real value keeps the endpoint reachable here.
+            var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{slot}", "light", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

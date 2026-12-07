@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using BackupHub.Application.Audit;
+using BackupHub.Application.Branding;
 using BackupHub.Domain.Audit;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -256,7 +257,9 @@ internal static class AuthEndpoints
 
     private static async Task<IResult> SetupTwoFactorAsync(
         HttpContext context,
-        SignInManager<ApplicationUser> signInManager)
+        SignInManager<ApplicationUser> signInManager,
+        IBrandProvider brand,
+        CancellationToken cancellationToken)
     {
         var userManager = signInManager.UserManager;
         var user = await userManager.GetUserAsync(context.User);
@@ -277,8 +280,14 @@ internal static class AuthEndpoints
         var key = await userManager.GetAuthenticatorKeyAsync(user)
             ?? throw new InvalidOperationException("Authenticator key was not generated.");
 
-        // Issuer: the host name until the brand (step 1c) provides the product name.
-        var issuer = context.Request.Host.Host;
+        // Issuer shown in the authenticator app: the product name of the brand. A colon separates issuer and account
+        // in an otpauth label, so it is dropped.
+        var issuer = (await brand.GetAsync(cancellationToken)).Brand.ProductName.Replace(":", string.Empty, StringComparison.Ordinal).Trim();
+        if (issuer.Length == 0)
+        {
+            issuer = context.Request.Host.Host;
+        }
+
         var label = Uri.EscapeDataString($"{issuer}:{user.UserName}");
         var uri = $"otpauth://totp/{label}?secret={key}&issuer={Uri.EscapeDataString(issuer)}&digits=6&period=30";
         return Results.Ok(new TwoFactorSetupResponse(key, uri));
