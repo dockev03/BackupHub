@@ -1,6 +1,6 @@
 # ADR-0009 : Marque blanche mono-propriétaire et licence MIT
 
-- **Statut** : Accepté
+- **Statut** : Accepté, amendé par ADR-0014 (préparation au multi-tenant)
 - **Date** : 2026-12-07
 
 ## Contexte
@@ -9,7 +9,7 @@ L'outil doit pouvoir être installé n'importe où, sous la marque de celui qui 
 
 ## Décision
 
-- **Modèle A** : une instance = un propriétaire = une marque. Pas de multi-tenant en v1 (F50 à F52 reportés).
+- **Modèle A** : une instance = un propriétaire = une marque. Pas de multi-tenant exposé en v1 (F50 à F52 reportés) ; le modèle de données y est préparé (ADR-0014).
 - Personnalisation à l'exécution (nom, logos, couleurs, textes, modèles d'e-mails) et à la construction (agent, client Windows, MSI).
 - Nom par défaut : **BackupHub**, utilisé aussi pour les namespaces de code.
 - Licence **MIT**. Dépendances distribuées limitées aux licences compatibles (MIT, BSD, Apache-2.0, MS-PL, MS-RL pour l'outillage WiX), contrôle automatique en CI.

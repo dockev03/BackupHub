@@ -12,6 +12,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 | Clés de la CA interne | Volume serveur | Usurpation d'agents |
 | Clés privées des agents | Disque de chaque agent | Usurpation de cet agent |
 | Comptes UI | Base serveur | Contrôle total de la plateforme |
+| Cloisonnement entre tenants | Base serveur, couche d'accès aux données | Fuite ou altération des données d'un autre tenant |
 
 ## Menaces considérées
 
@@ -21,6 +22,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 4. Agent compromis cherchant à usurper un autre agent ou accéder à ses secrets.
 5. Accès en lecture au compte Google Drive (fuite du token ou compte Google compromis).
 6. Fuite de secrets via logs, messages d'erreur, dumps ou dépôt Git.
+7. Utilisateur ou agent d'un tenant cherchant à accéder aux données d'un autre tenant.
 
 ## Exigences
 
@@ -155,6 +157,16 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - `X-Forwarded-*` pris en compte **uniquement** depuis les adresses listées dans `TrustedProxies` ; liste vide par défaut.
 - HSTS envoyé seulement en HTTPS et seulement si un certificat non auto-signé est configuré (éviter de bloquer un accès par IP).
 
+### S19. Isolation entre tenants (ADR-0014)
+
+- Chaque entité appartenant à un tenant porte `TenantId` et est couverte par un **filtre de requête global** EF Core. Aucune requête sans ce filtre, sauf dans un service de plateforme identifié, listé et couvert par un test.
+- **Fermeture par défaut** : sans tenant résolu, tout accès aux données d'un tenant lève une exception.
+- Le tenant est déduit de la session (claim posée à la connexion) ou du **certificat** de l'agent, jamais d'un paramètre de requête ou d'un champ de message.
+- À l'enregistrement, `TenantId` est imposé par le serveur ; une entité d'un autre tenant ou un changement de `TenantId` est refusé.
+- Les secrets sont chiffrés avec une sous-clé Data Protection propre au tenant (purpose incluant le `TenantId`).
+- Un jeton d'enrôlement appartient à un tenant ; l'agent enrôlé en hérite et ne peut jamais en changer.
+- Tests d'isolation obligatoires : un utilisateur ou un agent d'un tenant ne lit, ne modifie ni ne référence aucune donnée d'un autre tenant.
+
 ## Checklist de revue sécurité (à appliquer à chaque phase)
 
 - [ ] Aucun nouveau chemin d'exécution de commande déclenchable par le serveur.
@@ -164,3 +176,4 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - [ ] Les actions sensibles ajoutées sont auditées.
 - [ ] Tout sous-processus est lancé sans shell, avec `ArgumentList`, et un environnement construit explicitement.
 - [ ] Aucun texte de marque ni texte visible en dur (règles marque blanche).
+- [ ] Toute nouvelle entité d'un tenant porte `TenantId`, est filtrée globalement et couverte par un test d'isolation (S19).

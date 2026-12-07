@@ -29,6 +29,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 01b | Serveur : initialisation par jeton de setup, `IBrandProvider` + `/api/v1/branding`, accès direct HTTPS auto-signé (NET1), health checks, Dockerfile + compose | M | À faire |
 | 01c | Front : thème et tokens, pages connexion / TOTP / récupération / enrôlement TOTP, layout et pages vides, session expirée, page Audit | M | À faire |
 | 01d | Front : assistant de premier démarrage (W06), Administration > Marque avec aperçu (W01, W02) | M | À faire |
+| 01e | Préparation multi-tenant (ADR-0014) : entité `Tenant` et tenant par défaut, `TenantId` sur les utilisateurs et l'audit, `ITenantContext`, filtres globaux, tests d'isolation | M | À faire |
 | 02a | CA interne, jetons d'enrôlement, service `Enrollment`, enrôlement agent avec épinglage de l'empreinte CA | L | À faire |
 | 02b | `AgentGateway` mTLS : `Connect`, heartbeats, reconnexion, renouvellement, révocation, registre, temps réel vers le front | L | À faire |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | À faire |
@@ -66,4 +67,4 @@ Les phases 11 à 13 seront découpées de la même façon au moment de les abord
 
 ## Après la v1
 
-Voir la section « Plus tard » de `FEATURES.md` : destinations supplémentaires (F10), seconde destination (F11), Home Assistant (F32), Prometheus (F34), API publique (F42), OIDC (F43), multi-tenant (F50 à F52).
+Voir la section « Plus tard » de `FEATURES.md` : destinations supplémentaires (F10), seconde destination (F11), Home Assistant (F32), Prometheus (F34), API publique (F42), OIDC (F43), gestion multi-tenant (F50 à F52, modèle de données préparé par ADR-0014).

@@ -125,10 +125,11 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 | Mise à jour des agents | Paquets signés, vérifiés par l'agent | ADR-0011 |
 | Accès à l'interface | Direct sur IP:port en HTTPS (auto-signé) ou HTTP, reverse proxy optionnel | ADR-0012 |
 | Clients mobiles | .NET MAUI, synchronisation par réveils, hors store | ADR-0013 |
+| Multi-tenant | `TenantId` et filtres globaux dès la v1, un seul tenant exposé | ADR-0014 |
 
 ## Hors périmètre (v1)
 
-- Multi-tenant / organisations (F50 à F52, voir ADR-0009).
+- Gestion multi-tenant / organisations (F50 à F52) : le modèle de données est préparé (ADR-0014), mais la v1 n'expose qu'un tenant.
 - Destinations autres que Google Drive (F10) et copie vers une seconde destination (F11) : prévues plus tard, l'architecture via rclone ne doit pas les empêcher.
 - API publique, OIDC, Prometheus, intégration Home Assistant dédiée (voir `FEATURES.md`).
 - Sauvegarde d'images disque complètes.
