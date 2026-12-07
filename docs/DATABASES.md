@@ -1,0 +1,97 @@
+# Sauvegarde des bases de données
+
+Couvre F01, F02, F03, F04, F05 et F22.
+
+## Principe
+
+Une base n'est jamais copiée au niveau fichiers pendant qu'elle tourne. L'agent lance l'outil de dump officiel du moteur et **envoie sa sortie en flux directement dans Restic** :
+
+```
+restic backup --stdin-from-command --stdin-filename <moteur>/<instance>/<base>.sql -- <commande de dump>
+```
+
+- Aucun fichier temporaire sur disque.
+- Le flux est chiffré et dédupliqué par Restic comme le reste.
+- Restic considère la sauvegarde en échec si la commande de dump sort avec un code non nul.
+- Fonction disponible depuis Restic 0.17 : la version épinglée doit être ≥ 0.17.
+
+## Types de source d'un job
+
+Un job contient une liste de sources typées :
+
+| Type | Contenu |
+|---|---|
+| `Path` | Chemins de fichiers/dossiers (existant) |
+| `Database` | Référence à une instance de base + liste de bases (ou « toutes ») |
+| `ComposeProject` | Configuration d'un projet Docker Compose (F05) |
+
+Les sources `Database` produisent un snapshot par base, tagué `bh-job:<jobId>`, `bh-db:<instance>/<base>`, ce qui simplifie la restauration ciblée.
+
+## Instances de bases
+
+Une `DatabaseInstance` appartient à un agent et décrit **comment joindre** le moteur :
+
+| Mode | Description | Outils nécessaires |
+|---|---|---|
+| `DockerContainer` | Le dump s'exécute **dans** le conteneur via `docker exec` | Aucun sur l'hôte, ceux de l'image |
+| `Local` | Moteur installé sur l'hôte, socket ou localhost | Client du moteur sur l'hôte |
+| `Remote` | Moteur joignable par le réseau depuis l'agent | Client du moteur sur l'hôte |
+
+### Identifiants
+
+Deux options, au choix par instance :
+
+1. **Depuis le conteneur** (mode Docker, recommandé) : l'agent lit lui-même les variables d'environnement du conteneur (`MARIADB_ROOT_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD`...). **Le secret ne quitte jamais la machine** et n'est jamais stocké côté serveur.
+2. **Stockés côté serveur** : utilisateur/mot de passe chiffrés comme les autres secrets, transmis via `GetJobSecrets`, passés au processus de dump par variable d'environnement (`MYSQL_PWD`, `PGPASSWORD`) ou fichier temporaire `0600` supprimé après usage, **jamais en argument**.
+
+Recommandation affichée dans l'UI : utiliser un compte dédié en lecture seule pour les dumps.
+
+## Commandes par moteur (construites par l'agent)
+
+Le serveur n'envoie que des **paramètres validés** (moteur, mode, hôte, port, utilisateur, noms de bases conformes à une expression régulière stricte). L'agent assemble la commande à partir de modèles internes, non modifiables à distance.
+
+| Moteur | Dump | Options clés |
+|---|---|---|
+| MariaDB | `mariadb-dump` | `--single-transaction --routines --triggers --events` |
+| MySQL | `mysqldump` | `--single-transaction --routines --triggers --events` |
+| PostgreSQL | `pg_dump` (une base) / `pg_dumpall --globals-only` (rôles) | format custom `-Fc` pour restauration sélective |
+| MongoDB (F03) | `mongodump --archive` | `--gzip` désactivé (déduplication Restic) |
+| Redis (F03) | `redis-cli --rdb -` | |
+| SQLite (F03) | `sqlite3 <db> ".backup <tmp>"` puis lecture | copie cohérente via l'API de backup SQLite |
+| SQL Server (F03) | `sqlcmd` + `BACKUP DATABASE ... TO URL`/fichier puis flux | à valider en phase 06, potentiellement Windows uniquement |
+
+L'ordre d'implémentation : MariaDB, MySQL, PostgreSQL d'abord ; F03 en fin de phase 06.
+
+## Découverte automatique (F02)
+
+Si `docker.enabled = true` dans `agent.json`, l'agent :
+
+1. liste les conteneurs en cours d'exécution ;
+2. identifie les moteurs par l'image (`mariadb`, `mysql`, `postgres`, `mongo`, `redis`...) et le port exposé interne ;
+3. remonte au serveur : nom du conteneur, projet Compose (label `com.docker.compose.project`), moteur, version, présence de variables d'identifiants exploitables (oui/non, jamais leur valeur).
+
+L'UI propose alors « Sauvegarder cette base » en un clic.
+
+## Mode cohérence Docker (F04)
+
+Option d'un job portant sur les volumes d'un projet Compose : arrêter les conteneurs du projet (`docker compose stop` via le label `working_dir` ou `docker stop` des conteneurs du projet), sauvegarder, redémarrer **dans tous les cas**, y compris en cas d'échec ou d'annulation.
+
+- Disponible uniquement si `docker.allowStopContainers = true` localement.
+- Durée maximale d'arrêt configurable ; au-delà, redémarrage forcé et run en échec.
+- Une sauvegarde de base en flux est toujours préférable quand elle suffit ; l'UI le rappelle.
+
+## Configuration des stacks (F05)
+
+Pour chaque projet Compose découvert : sauvegarde du dossier `working_dir` (compose, fichiers de config). Les fichiers `.env` sont **inclus par défaut** (les données sont chiffrées par Restic) avec une option pour les exclure.
+
+## Restauration d'une base (F22)
+
+1. Choix du snapshot (filtré par tag `bh-db:`).
+2. Choix de la **cible** : même instance avec **nouveau nom de base** (défaut), autre instance du même agent, ou instance d'un autre agent (F25).
+3. L'agent exécute `restic dump <snapshot> <fichier>` et envoie le flux vers `mariadb`, `mysql`, `pg_restore` ou l'outil équivalent.
+4. L'écrasement d'une base existante exige une confirmation explicite avec saisie du nom de la base et ré-authentification 2FA.
+
+## Critères de qualité
+
+- Test d'intégration par moteur avec Testcontainers : création d'un jeu de données, sauvegarde, restauration vers une nouvelle base, comparaison.
+- Aucun mot de passe dans `ps`, les logs ou les messages d'erreur (tests sur la sortie capturée).

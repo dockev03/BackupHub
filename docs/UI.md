@@ -1,0 +1,98 @@
+# Interface utilisateur
+
+## Direction visuelle
+
+Style **bento clair et chaleureux** : grandes cartes blanches très arrondies sur fond gris perle, une couleur d'accent orange franche, une carte « héros » pleine couleur, des chiffres larges et des animations douces. Le système complet (tokens, composants, animations) est dans **`docs/DESIGN-SYSTEM.md`** et la maquette de référence exécutable dans **`docs/design/dashboard-reference.html`** (à ouvrir dans un navigateur).
+
+- **Thème clair par défaut**, thème sombre complet, bascule dans l'en-tête, suit le système au premier lancement.
+- Accent issu de la marque (défaut orange `#F26A2E`). Couleurs d'état réservées aux statuts.
+- Typographie : Plus Jakarta Sans pour l'interface, JetBrains Mono pour chemins, tailles, durées, identifiants.
+- Composants : **shadcn/ui** restylé selon les tokens, icônes **lucide-react**, graphiques **Recharts**, animations **framer-motion**.
+- Responsive : bento sur 12 colonnes, 6 sous 1100 px, une colonne sous 720 px.
+- Accessibilité : contrastes AA, navigation clavier, libellés ARIA, `prefers-reduced-motion` respecté.
+
+## Structure
+
+- **Barre supérieure** (pas de barre latérale) : logo de marque dans une pastille à gauche, **navigation en pilule centrée** (élément actif en pilule sombre), à droite bascule clair/sombre, notifications, paramètres, avatar.
+- Sous la barre : à gauche le champ **« Rechercher... » en grand** (ouvre aussi la palette de commandes Ctrl+K), à droite les **KPI** en gros chiffres avec badge d'évolution.
+- Contenu en **grille bento** de cartes.
+- Sur mobile : navigation dans un menu déroulant depuis le logo, KPI sur deux lignes.
+
+## Pages
+
+### Connexion
+1. Identifiant + mot de passe.
+2. Code TOTP (ou passkey si configurée), option « utiliser un code de récupération ».
+3. Premier login sans 2FA : écran obligatoire d'enrôlement TOTP (QR code + clé manuelle + vérification d'un code + affichage unique des codes de récupération).
+
+### Tableau de bord
+Disposition de référence : `docs/design/dashboard-reference.html`.
+- KPI en tête : agents en ligne / total, sauvegardes 24 h, échecs 24 h, volume protégé, avec badges d'évolution.
+- **Santé des sauvegardes** : taux de réussite 7 jours, jauge semi-circulaire, pastilles par plateforme (Linux, Windows, bases) avec compteurs, dernier échec en toast.
+- **Carte héros orange « Sauvegardes en cours »** : nombre de jobs actifs, bouton « Lancer un job ».
+- **À surveiller** : cartes empilées (jobs en retard ou en échec, agents hors ligne, certificats, quotas), qui se déploient au survol.
+- **Espace de la destination** : anneau de remplissage, répartition par agent.
+- **Volume ajouté** : histogramme hachuré sur 14 jours, barre du jour pleine en orange avec infobulle.
+- **Prochaines exécutions** : bandeau de jours en pilules, grille heures x jours en pastilles dont l'intensité reflète le volume attendu, popover sombre sur la prochaine exécution, légende Fichiers / Bases.
+- **Exécutions récentes** : tableau avec statuts en pilules, progression des runs en cours en temps réel.
+
+### Agents
+- Tableau : nom, statut (en ligne / hors ligne / révoqué), OS, version agent, dernière activité, nombre de jobs, dernier run.
+- Bouton « Ajouter un agent » : génère un jeton d'enrôlement et affiche les commandes d'installation Linux et Windows prêtes à copier.
+- Détail d'un agent : informations système, disques, racines autorisées, hooks disponibles, jobs, historique, certificat (expiration), actions (renommer, révoquer).
+
+### Navigateur de fichiers (onglet du détail agent)
+- Arborescence à gauche (chargement paresseux par niveau), contenu du dossier à droite : nom, type, taille, date.
+- Fil d'Ariane, pagination ou défilement infini, indicateur « hors racine autorisée » grisé.
+- Sélection multiple de dossiers/fichiers -> « Créer un job avec cette sélection » ou « Ajouter à un job existant ».
+- Rappel visible : métadonnées uniquement, aucun contenu de fichier n'est lu.
+
+### Jobs
+- Liste : nom, agent, destination, planification en clair (« Tous les jours à 03:00 »), prochaine exécution, dernier statut, activé.
+- Éditeur : sources (avec sélecteur basé sur le navigateur), exclusions, planification (préréglages + cron avancé avec aperçu des 5 prochaines exécutions), rétention (préréglages + valeurs fines), hooks (liste déroulante limitée aux hooks de l'agent), destination.
+- Actions : exécuter maintenant, activer/désactiver, dupliquer, supprimer.
+
+### Exécutions
+- Historique filtrable (agent, job, statut, période).
+- Détail : chronologie, statistiques Restic, snapshot, extrait de log, erreur.
+
+### Destinations
+- Liste et création d'une destination Google Drive : client OAuth, procédure guidée pour obtenir le token (voir phase 4), dossier racine, test de connexion.
+- Dépôts associés par agent, avec action « Révéler le mot de passe du dépôt » (réauthentification 2FA requise, auditée).
+
+### Audit
+- Journal filtrable, export CSV.
+
+### Paramètres
+- Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération).
+- Utilisateurs et rôles (Admin).
+- Paramètres globaux : fuseau par défaut, seuils d'alerte.
+
+## Pages et écrans ajoutés par les fonctionnalités retenues
+
+- **Assistant de premier démarrage** (W06) : parcours en étapes, voir `WHITE-LABEL.md`.
+- **Agents** : groupes et étiquettes (F44), filtres par groupe ; onglet « Docker » listant conteneurs de bases et projets Compose découverts (F02), avec « Sauvegarder cette base ».
+- **Éditeur de job, section « Alertes e-mail »** (F36) : cases « En cas d'échec » (cochée par défaut), « En cas de succès » (décochée), « En cas de retard » (cochée : aucune sauvegarde réussie dans le délai attendu), destinataires (défaut : e-mail de l'administrateur), bouton « Envoyer un e-mail de test ». Si le SMTP n'est pas configuré, lien direct vers Administration > E-mail.
+- **Administration > E-mail** : serveur SMTP, port, chiffrement, identifiants, expéditeur, test d'envoi.
+- **Assistant « Ajouter un agent »** : choix de la plateforme (Linux, Windows, macOS, Android, iOS) ; commande d'installation prête à copier pour les postes, **QR code** pour les mobiles (URL, jeton, empreinte CA), lien de téléchargement de l'APK.
+- **Agents** : icône de plateforme ; pour les mobiles, dernière synchronisation, batterie et réseau, préférences locales affichées en lecture seule, pas d'onglet Fichiers.
+- Bandeau d'avertissement permanent si l'interface est servie en HTTP pur.
+- **Éditeur de job** : sources typées (Fichiers, Base de données, Projet Compose), option de cohérence Docker (F04), limite de bande passante avec plages horaires (F12), création depuis un modèle (F40).
+- **Snapshots** (détail d'un job) : liste chronologique, navigation dans un snapshot, comparaison de deux snapshots avec vue ajouts / modifications / suppressions (F24), restauration de fichiers vers le même agent ou un autre (F21, F25), restauration de base vers une cible (F22).
+- **Intégrité** : historique des vérifications et des tests de restauration automatiques, rapport téléchargeable (F20, F23).
+- **Suppressions en attente** : demandes de suppression différées, annulation (F26).
+- **Destinations** : espace utilisé et quota, tendance (F13).
+- **Notifications** : canaux, règles, envoi de test, modèles avec aperçu (F30, F31, F33, W03).
+- **Tableau de bord** : section « Anomalies » (F35).
+- **Administration > Marque** : nom, logos, couleurs avec aperçu en direct, liens, pied de page (W01, W02).
+- **Administration > Configuration** : export chiffré et import (F45).
+- **Administration > Mises à jour agents** : versions disponibles, déploiement par agent ou groupe, état (F41).
+- Sélecteur de langue FR/EN dans le profil (F46).
+
+## Règles d'implémentation
+
+- Toutes les données serveur via TanStack Query (cache, invalidation, états de chargement/erreur homogènes).
+- Formulaires : react-hook-form + zod, mêmes règles de validation que le serveur.
+- Formatage des tailles (Kio/Mio/Gio), durées et dates relatives centralisé dans un module utilitaire.
+- Aucun secret affiché par défaut ; tout affichage de secret est une action explicite, temporaire, auditée.
+- Aucun texte en dur : clés i18n uniquement. Aucun nom de marque en dur : `useBrand()`. Aucune couleur en dur : variables CSS des tokens.

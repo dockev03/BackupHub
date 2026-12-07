@@ -1,0 +1,159 @@
+# Modèle de données
+
+PostgreSQL via EF Core. Identifiants en UUID v7 (triables chronologiquement). Horodatages en UTC (`timestamptz`).
+
+## Diagramme
+
+```
+User ─────────────┐
+                  │ 1..n
+                  ▼
+             AuditEntry
+
+EnrollmentToken ──(consommé par)──> Agent ──1..n──> AgentCertificate
+                                      │
+                                      │ 1..n
+                                      ▼
+Destination ──1..n──> BackupJob ──1..n──> JobRun
+                          ▲
+                          │ (repository par agent+destination)
+                     Repository
+```
+
+## Entités
+
+### User (Identity)
+
+Champs Identity standards + `DisplayName`, `CreatedAt`, `LastLoginAt`. `TwoFactorEnabled` doit être vrai pour tout accès hors enrôlement 2FA. Rôles : `Admin`, `Viewer`.
+
+### EnrollmentToken
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | |
+| TokenHash | text | SHA-256 du jeton, le jeton clair n'est affiché qu'une fois |
+| Label | text | ex. « VPS stacks » |
+| CreatedBy | uuid -> User | |
+| CreatedAt / ExpiresAt | timestamptz | |
+| ConsumedAt | timestamptz? | |
+| ConsumedByAgentId | uuid? | |
+
+### Agent
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | attribué à l'enrôlement |
+| Name | text | modifiable dans l'UI, défaut = hostname |
+| Hostname, Os, OsVersion, Arch | text | |
+| AgentVersion, ResticVersion, RcloneVersion | text | mis à jour à chaque `Hello` |
+| AllowedRoots | text[] | reçu de l'agent, lecture seule |
+| AvailableHooks | text[] | reçu de l'agent, lecture seule |
+| Status | enum | `Active`, `Revoked` |
+| LastSeenAt | timestamptz? | dernier heartbeat |
+| EnrolledAt | timestamptz | |
+
+L'état **en ligne / hors ligne** n'est pas stocké : il est calculé depuis le registre des connexions en mémoire et `LastSeenAt`.
+
+### AgentCertificate
+
+`Id`, `AgentId`, `Thumbprint` (SHA-256), `SerialNumber`, `NotBefore`, `NotAfter`, `RevokedAt?`. Plusieurs certificats par agent (renouvellements).
+
+### Destination
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | |
+| Name | text | |
+| Type | enum | `GoogleDrive` (seul type v1) |
+| RootFolder | text | dossier racine dans le Drive, ex. `BackupHub` |
+| EncryptedRcloneConfig | bytea | client_id, client_secret, token JSON, chiffrés (Data Protection) |
+| CreatedAt / UpdatedAt | timestamptz | |
+
+### Repository
+
+Un dépôt Restic par couple (Agent, Destination).
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | |
+| AgentId / DestinationId | uuid | unique ensemble |
+| Path | text | ex. `BackupHub/<agentId>` |
+| EncryptedPassword | bytea | généré aléatoirement à la création |
+| PasswordRevealedAt | timestamptz? | traçabilité de l'affichage |
+| InitializedAt | timestamptz? | `restic init` réussi |
+
+### BackupJob
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | |
+| AgentId / DestinationId | uuid | |
+| Name | text | |
+| Enabled | bool | |
+| Sources | text[] | chemins absolus |
+| Excludes | text[] | motifs restic |
+| Cron | text | 5 champs, validé côté serveur (Cronos) |
+| TimeZone | text | IANA, défaut `Europe/Paris` |
+| KeepLast/Daily/Weekly/Monthly/Yearly | int | rétention |
+| PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` |
+| Revision | int | incrémenté à chaque modification |
+| CreatedAt / UpdatedAt | timestamptz | |
+
+### JobRun
+
+| Champ | Type | Note |
+|---|---|---|
+| Id | uuid | `run_id` généré par l'agent |
+| JobId / AgentId | uuid | |
+| Trigger | enum | `Scheduled`, `Manual` |
+| Status | enum | `Running`, `Succeeded`, `Failed`, `Cancelled`, `Lost` |
+| StartedAt / FinishedAt | timestamptz | |
+| SnapshotId | text? | id Restic |
+| FilesNew / FilesChanged / FilesUnmodified | bigint | |
+| DataAddedBytes / TotalBytesProcessed | bigint | |
+| DurationMs | bigint | |
+| ErrorMessage | text? | sans secret |
+| LogExcerpt | text? | dernières lignes, tronqué |
+
+Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis un délai configurable.
+
+### AuditEntry
+
+`Id`, `Timestamp`, `UserId?`, `AgentId?`, `Action` (enum texte), `Target`, `SourceIp`, `Success`, `Details` (jsonb, sans secret). Aucune mise à jour ni suppression via l'application.
+
+## Règles métier clés
+
+- Un job ne peut référencer que des sources situées dans `Agent.AllowedRoots` (vérifié côté serveur **et** côté agent).
+- `PreHook`/`PostHook` doivent exister dans `Agent.AvailableHooks`.
+- Un agent `Revoked` ne peut plus se connecter ; ses jobs sont désactivés, ses runs historiques conservés.
+- Supprimer une destination est interdit tant qu'un job l'utilise.
+
+## Entités ajoutées par les phases suivantes
+
+| Entité | Phase | Champs principaux |
+|---|---|---|
+| `AgentGroup` / `AgentTag` | 02 | Nom, couleur ; relation n-n avec `Agent` (F44) |
+| `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base, assets (W01, W02) |
+| `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
+| `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
+| `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
+| `BandwidthRule` | 04 | `JobId`, limite Kio/s, plage horaire optionnelle (F12) |
+| `RepositoryStats` | 05 | `RepositoryId`, taille, nombre de snapshots, quota destination, date (F13) |
+| `IntegrityCheck` | 07 | `RepositoryId`, statut, sous-ensemble lu, erreurs, date (F20) |
+| `RestoreOperation` | 07 | Snapshot, sélection, agent source, agent cible, dossier/base cible, statut (F21, F22, F25) |
+| `RestoreTest` | 07 | Planning, échantillon, résultat, rapport (F23) |
+| `DeletionRequest` | 07 | Snapshots visés, demandeur, date effective, annulation (F26) |
+| `NotificationChannel` | 08 | Type, nom, configuration chiffrée, actif |
+| `NotificationRule` | 08 | Événement, filtre (agent, groupe, job), canal, seuil |
+| `MessageTemplate` | 08 | Type d'événement, langue, canal, contenu Fluid (W03) |
+| `AnomalyBaseline` | 08 | `JobId`, médiane et dispersion de volume et de durée sur N runs (F35) |
+| `JobTemplate` | 10 | Définition de job paramétrable (F40) |
+| `AgentRelease` | 10 | Version, OS/arch, URL, signature, somme, statut de déploiement (F41) |
+
+| `SmtpSettings` | 05 | Hôte, port, mode TLS (aucun, STARTTLS, TLS implicite), utilisateur, mot de passe chiffré, expéditeur, nom affiché (marque) |
+| `JobEmailAlert` | 05 | `JobId`, `OnFailure` (défaut vrai), `OnSuccess` (défaut faux), `OnLate` (défaut vrai), `Recipients` (text[], défaut : e-mail de l'admin) |
+| `MobileState` | 12 | Dernier état remonté par un mobile : batterie, charge, réseau, préférences locales |
+
+`Agent` gagne `Platform` (`Linux`, `Windows`, `MacOS`, `Android`, `IOS`) et `Kind` (`Connected` pour les agents à flux permanent, `Mobile` pour les agents à synchronisation par réveils).
+
+`JobRun.Trigger` : ajouter `LocalTray`, `RestoreTest`, `IntegrityCheck`, `MobileOpportunistic`.

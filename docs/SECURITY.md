@@ -1,0 +1,166 @@
+# Sécurité
+
+BackupHub donne au serveur central un pouvoir important sur chaque machine : lire son arborescence et déclencher des sauvegardes avec des droits élevés. **La compromission du serveur ne doit pas se transformer en compromission totale des machines.** Ce document est prioritaire sur tous les autres.
+
+## Actifs à protéger
+
+| Actif | Où | Impact si compromis |
+|---|---|---|
+| Accès aux machines (via agents) | Serveur, canal gRPC | Fuite d'informations, déclenchement d'actions |
+| Token OAuth Google Drive | Base serveur (chiffré), mémoire agent | Lecture/suppression des sauvegardes |
+| Mots de passe des dépôts Restic | Base serveur (chiffré), cache agent | Déchiffrement des sauvegardes |
+| Clés de la CA interne | Volume serveur | Usurpation d'agents |
+| Clés privées des agents | Disque de chaque agent | Usurpation de cet agent |
+| Comptes UI | Base serveur | Contrôle total de la plateforme |
+
+## Menaces considérées
+
+1. Attaquant Internet sur l'UI (brute force, vol de session, CSRF, XSS).
+2. Attaquant Internet sur l'endpoint gRPC (agent non enrôlé, rejeu de jeton, DoS).
+3. Serveur central compromis cherchant à exécuter du code ou lire des fichiers sur les agents.
+4. Agent compromis cherchant à usurper un autre agent ou accéder à ses secrets.
+5. Accès en lecture au compte Google Drive (fuite du token ou compte Google compromis).
+6. Fuite de secrets via logs, messages d'erreur, dumps ou dépôt Git.
+
+## Exigences
+
+### S1. Authentification de l'interface
+
+- ASP.NET Core Identity, mots de passe hachés (algorithme par défaut d'Identity, PBKDF2 avec itérations élevées ou supérieur).
+- **Second facteur obligatoire** pour tous les comptes : TOTP (RFC 6238) au minimum, passkeys/WebAuthn en option. Un compte sans 2FA configurée ne peut accéder qu'à la page d'enrôlement 2FA.
+- Codes de récupération à usage unique, générés à l'activation, stockés hachés.
+- Verrouillage progressif après échecs (Identity lockout) et limitation de débit sur `/api/auth/*`.
+- Cookie de session : `HttpOnly`, `Secure`, `SameSite=Strict`, durée glissante courte (ex. 8 h), invalidation à la déconnexion et au changement de mot de passe/2FA. Le flag `Secure` n'est retiré **que** si le mode HTTP pur est explicitement activé (S18).
+- Protection CSRF sur toutes les requêtes mutantes (anti-forgery token).
+- Pas d'inscription publique : premier compte créé par commande CLI ou assistant de première installation protégé par un jeton d'initialisation affiché dans les logs au premier démarrage.
+- Rôles v1 : `Admin` (tout) et `Viewer` (lecture seule). Contrôle d'autorisation côté serveur sur chaque endpoint.
+
+### S2. En-têtes et durcissement web
+
+- CSP stricte (`default-src 'self'`, pas de `unsafe-inline` pour les scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, HSTS.
+- Le front n'utilise jamais `dangerouslySetInnerHTML`.
+- `ForwardedHeaders` configuré uniquement pour le proxy de confiance (liste explicite, pas `KnownProxies` vide avec acceptation globale).
+
+### S3. Canal agents
+
+- Endpoint gRPC sur port Kestrel dédié, **TLS 1.2 minimum, idéalement 1.3**.
+- **Pas de confiance aveugle à la première connexion** : le certificat TLS du canal agents est émis par la CA interne (avec SAN IP et/ou DNS configurés) ; l'empreinte SHA-256 de la CA est fournie à l'agent avec le jeton (commande d'installation, QR code mobile) et vérifiée avant tout envoi.
+- RPC `Enroll` : seul RPC accessible sans certificat client. Jeton d'enrôlement aléatoire (≥ 128 bits), **usage unique**, TTL court (défaut 60 min), stocké haché, limitation de débit.
+- Après enrôlement : **mTLS obligatoire**. L'identité de l'agent est déduite du certificat (empreinte ou CN = `agentId`), jamais d'un champ du message.
+- Certificats agents à durée limitée (défaut 90 jours), renouvellement automatique via RPC dédié avant expiration, **révocation** depuis l'UI (liste de révocation vérifiée à chaque connexion).
+- Clé privée de la CA stockée sur un volume dédié, fichiers en `0600`, jamais dans la base ni dans le dépôt Git.
+- Taille maximale des messages gRPC bornée ; timeout sur chaque requête serveur -> agent.
+
+### S4. Ce que l'agent accepte (principe du moindre privilège)
+
+- **Jeu de commandes fermé** (voir `PROTOCOL.md`). Toute commande inconnue est rejetée et journalisée.
+- **Aucune exécution de commande arbitraire**, aucun champ « script » ou « commande » envoyé par le serveur.
+- **Racines navigables** définies dans `agent.json` local. Chaque chemin demandé est normalisé (`Path.GetFullPath`), les liens symboliques/jonctions sont résolus, puis vérifiés contre les racines. Rejet de tout chemin hors racine.
+- **Exclusions de navigation par défaut** non désactivables à distance : par exemple `/etc/shadow`, `/root/.ssh`, `/home/*/.ssh`, `C:\Windows\System32\config`, dossier de données de l'agent lui-même.
+- **Sources de sauvegarde** également contraintes aux racines autorisées.
+- **Hooks** : déclarés localement par nom (`"dump-mariadb": { "command": "...", "timeoutSeconds": 300 }`). Le serveur ne peut que référencer un nom existant. Le contenu d'un hook n'est jamais transmis par le serveur.
+- Le navigateur de fichiers ne renvoie **que des métadonnées** (nom, type, taille, date de modification). Pas de lecture de contenu, pas de téléchargement de fichier via le canal.
+- La restauration se fait **uniquement vers un dossier de restauration** déclaré localement, jamais en écrasement d'un chemin arbitraire en v1.
+
+### S5. Secrets
+
+- Chiffrement au repos côté serveur avec **ASP.NET Core Data Protection** ; le trousseau de clés est persisté sur un volume dédié et lui-même protégé par un certificat ou une clé fournie via secret Docker / variable d'environnement. Perte de cette clé = secrets illisibles (documenté dans `DEPLOYMENT.md`).
+- Secrets transmis à l'agent uniquement via `GetJobSecrets`, en mTLS, au moment de l'exécution ; passés à `restic`/`rclone` **par variables d'environnement du sous-processus**, jamais en argument de ligne de commande (visible dans `ps`).
+- Cache local agent (exécution hors ligne) : chiffré avec **DPAPI (machine)** sous Windows ; sous Linux, fichier `0600` appartenant à root, chiffré avec une clé locale propre à l'agent. Risque résiduel accepté dans ADR-0005.
+- Le mot de passe de chaque dépôt Restic est **affichable une fois** dans l'UI à la création, avec invitation à le conserver hors BackupHub (gestionnaire de mots de passe). Sans lui, les sauvegardes sont irrécupérables si le serveur est perdu.
+- Redaction systématique : un type `Secret` (ou équivalent) dont `ToString()` renvoie `***`, utilisé partout ; tests vérifiant qu'aucun secret n'apparaît dans les logs.
+- `.gitignore` couvre tout fichier de clé, certificat, `.env`, `agent.json` local.
+
+### S6. Google Drive
+
+- Utiliser **un client OAuth Google dédié** (créé par l'utilisateur dans Google Cloud Console), pas l'identifiant partagé par défaut de rclone.
+- Portée la plus restreinte compatible avec rclone (`drive.file` si utilisable, sinon `drive`) : à valider en phase 4 et documenter.
+- Les données sont **chiffrées par Restic avant envoi** : un accès en lecture au Drive ne révèle pas le contenu sans le mot de passe du dépôt.
+- Risque résiduel : un token Drive volé permet de **supprimer** les sauvegardes. Atténuation documentée : seconde destination future, ou copie hors ligne périodique.
+
+### S7. Audit et journalisation
+
+- Événements audités : connexion (succès/échec), activation/désactivation 2FA, création/révocation d'agent, création de jeton d'enrôlement, création/modification/suppression de job ou de destination, exécution manuelle, restauration, consultation du mot de passe d'un dépôt, navigation de fichiers (agent + chemin).
+- Audit append-only (pas d'endpoint de suppression), avec utilisateur, IP source, horodatage UTC, cible, résultat.
+- Les logs applicatifs ne contiennent aucun secret, aucun token, aucun mot de passe.
+
+### S8. Chaîne d'approvisionnement
+
+- Versions de `restic` et `rclone` **épinglées** avec vérification de somme SHA-256 au téléchargement/packaging.
+- Images Docker basées sur des images officielles Microsoft, utilisateur non root pour le serveur.
+- Scan Trivy en CI, échec sur vulnérabilités critiques corrigeables.
+- Dependabot (ou Renovate) activé.
+
+### S9. Bases de données
+
+- Le serveur transmet des **paramètres**, jamais une commande : moteur (énumération), mode, hôte, port, utilisateur, noms de bases validés par expression régulière stricte (`^[A-Za-z0-9_$-]{1,64}$`, à ajuster par moteur).
+- L'agent construit la commande depuis des modèles internes et la lance **sans shell** (`ProcessStartInfo.ArgumentList`), pour empêcher toute injection.
+- Mots de passe par variable d'environnement du sous-processus (`MYSQL_PWD`, `PGPASSWORD`) ou fichier temporaire `0600` supprimé dans un `finally`, jamais en argument.
+- Mode « identifiants du conteneur » : l'agent lit lui-même les variables du conteneur ; la valeur ne quitte jamais la machine et n'est jamais remontée.
+- Restauration en écrasement : confirmation par saisie du nom + ré-authentification 2FA + audit.
+
+### S10. Intégration Docker de l'agent
+
+- Désactivée par défaut. Activation locale uniquement : `docker.enabled`, `docker.allowExec`, `docker.allowStopContainers`.
+- Le serveur ne peut cibler qu'un conteneur **découvert** par l'agent, référencé par son identifiant ; jamais de commande `docker` libre.
+- `docker exec` limité aux binaires de dump des moteurs connus.
+- Arrêt de stack : redémarrage garanti dans un `finally`, durée d'arrêt maximale bornée.
+
+### S11. Mise à jour des agents
+
+- Paquets signés (signature Ed25519 ou minisign) par une **clé hors ligne** du propriétaire de la marque ; clé publique embarquée dans l'agent à la construction.
+- L'agent vérifie signature, version (pas de retour arrière sauf autorisation locale) et somme avant installation.
+- Mise à jour déclenchée uniquement par un Admin (ré-authentification 2FA), auditée ; retour automatique à la version précédente si l'agent ne se reconnecte pas.
+
+### S12. Notifications
+
+- Secrets des canaux (SMTP, tokens Telegram/Discord, URL de webhook) chiffrés comme les autres secrets.
+- Webhooks : délai, taille de réponse et redirections bornés. Les destinations en adresses privées sont autorisées (usage homelab) mais l'option `notifications.blockPrivateNetworks` permet de les interdire.
+- Aucune donnée sensible dans les messages : pas de chemin complet de secret, pas d'identifiant, pas de message d'erreur brut non filtré.
+
+### S13. Éléments de marque
+
+- SVG affichés uniquement via `<img>` et servis avec `Content-Security-Policy: sandbox` ; taille bornée.
+- Textes de marque et modèles d'e-mails échappés ; moteur Fluid sans accès hors du modèle fourni.
+
+### S14. Client Windows
+
+- ACL du named pipe restreinte, vérification de l'identité de l'appelant pour les requêtes privilégiées (voir `WINDOWS-CLIENT.md`).
+- Le client n'a accès à aucun secret ni certificat.
+- `ENROLL_TOKEN` déclaré caché dans le MSI (jamais journalisé).
+
+### S15. Protection contre la suppression (F26)
+
+- Le serveur refuse toute politique de rétention ou suppression qui supprimerait des snapshots plus récents qu'un **seuil minimal** (défaut 7 jours), sauf déverrouillage explicite.
+- Suppression manuelle de snapshots : ré-authentification 2FA, délai de grâce configurable (suppression effective différée, annulable), audit.
+- Limite assumée : Google Drive n'offre pas d'immuabilité ; un token volé permet toujours la suppression. Une destination à verrouillage objet (S3 Object Lock, F10/F11) sera la vraie réponse.
+
+### S16. Clients mobiles
+
+- Clé privée générée dans le **Keystore Android** (StrongBox/TEE si disponible) ou la **Keychain iOS** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), non exportable quand la plateforme le permet.
+- Mot de passe du dépôt et tokens stockés dans le même coffre, jamais dans les préférences ni en clair.
+- Le QR code d'enrôlement contient URL, jeton à usage unique et empreinte CA ; il expire avec le jeton et s'affiche une seule fois.
+- Le serveur ne peut pas modifier les préférences réseau/énergie du téléphone.
+- APK signé par la clé de la marque ; mise à jour proposée uniquement si la signature correspond.
+
+### S17. macOS
+
+- LaunchDaemon root ; socket IPC `0660` root:staff, identité de l'appelant vérifiée par `getpeereid`.
+- L'« Accès complet au disque » est accordé par l'utilisateur ; l'agent ne tente aucun contournement de TCC.
+
+### S18. Accès direct à l'interface (IP:port)
+
+- HTTPS par défaut avec certificat auto-signé généré au premier démarrage (clé `0600` dans `data/tls`), empreinte affichée dans les logs pour vérification.
+- Port HTTP : redirection vers HTTPS par défaut. Mode HTTP pur uniquement via `AllowInsecureHttp=true`, avec bandeau d'avertissement permanent dans l'UI et entrée d'audit au démarrage.
+- `X-Forwarded-*` pris en compte **uniquement** depuis les adresses listées dans `TrustedProxies` ; liste vide par défaut.
+- HSTS envoyé seulement en HTTPS et seulement si un certificat non auto-signé est configuré (éviter de bloquer un accès par IP).
+
+## Checklist de revue sécurité (à appliquer à chaque phase)
+
+- [ ] Aucun nouveau chemin d'exécution de commande déclenchable par le serveur.
+- [ ] Tout nouvel endpoint REST a une politique d'autorisation explicite et un test qui vérifie le refus en anonyme et en `Viewer` si mutant.
+- [ ] Toute nouvelle commande agent valide ses entrées et est couverte par un test de rejet.
+- [ ] Aucun secret dans les logs, les exceptions, les réponses API ou le dépôt.
+- [ ] Les actions sensibles ajoutées sont auditées.
+- [ ] Tout sous-processus est lancé sans shell, avec `ArgumentList`, et un environnement construit explicitement.
+- [ ] Aucun texte de marque ni texte visible en dur (règles marque blanche).

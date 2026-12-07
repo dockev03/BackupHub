@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BackupHub Dashboard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* Maquette de référence BackupHub : bento clair, accent orange.
+   Les valeurs de ce fichier sont des données fictives. Les tokens ci-dessous
+   sont la source de vérité reprise dans docs/DESIGN-SYSTEM.md. */
+:root{
+  --bg:#ECEDEF; --surface:#FFFFFF; --surface-2:#F5F5F7; --border:#E4E5E8;
+  --text:#111214; --muted:#7B7F87; --subtle:#B3B6BC;
+  --accent:#F26A2E; --accent-2:#FF8A4C; --accent-soft:#FFE4D6; --accent-fg:#FFFFFF;
+  --ink:#16171A; --ink-fg:#FFFFFF;
+  --success:#22C55E; --success-soft:#DCFCE7; --danger:#EF4444; --danger-soft:#FEE2E2;
+  --warning:#F59E0B; --hatch:#D9DBDF;
+  --radius-card:26px; --radius-pill:999px;
+  --shadow:0 1px 2px rgba(16,17,20,.04),0 8px 24px rgba(16,17,20,.05);
+  --shadow-hover:0 2px 4px rgba(16,17,20,.06),0 18px 40px rgba(16,17,20,.10);
+  --font-sans:'Plus Jakarta Sans',system-ui,sans-serif; --font-mono:'JetBrains Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#0E0F11; --surface:#17181B; --surface-2:#1F2024; --border:#26282D;
+  --text:#F3F4F6; --muted:#9097A1; --subtle:#5B616B; --accent-soft:#3A2116;
+  --ink:#F3F4F6; --ink-fg:#111214; --success-soft:#12301F; --danger-soft:#3A1717; --hatch:#2C2F35;
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-hover:0 18px 40px rgba(0,0,0,.45);}}
+:root[data-theme="dark"]{
+  --bg:#0E0F11; --surface:#17181B; --surface-2:#1F2024; --border:#26282D;
+  --text:#F3F4F6; --muted:#9097A1; --subtle:#5B616B; --accent-soft:#3A2116;
+  --ink:#F3F4F6; --ink-fg:#111214; --success-soft:#12301F; --danger-soft:#3A1717; --hatch:#2C2F35;
+  --shadow:0 1px 2px rgba(0,0,0,.3); --shadow-hover:0 18px 40px rgba(0,0,0,.45);}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font-family:var(--font-sans);-webkit-font-smoothing:antialiased;padding:20px 24px 40px;transition:background .3s,color .3s}
+.wrap{max-width:1320px;margin:0 auto}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+
+/* Barre supérieure */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+.brand{display:flex;align-items:center;gap:10px;background:var(--surface);padding:10px 18px 10px 12px;border-radius:var(--radius-pill);font-weight:700;box-shadow:var(--shadow)}
+.brand-mark{width:28px;height:28px;border-radius:9px;background:var(--accent);display:grid;place-items:center;color:#fff}
+.nav{display:flex;gap:4px;background:var(--surface);padding:6px;border-radius:var(--radius-pill);box-shadow:var(--shadow);overflow-x:auto}
+.nav a{padding:9px 16px;border-radius:var(--radius-pill);font-size:13.5px;font-weight:500;color:var(--muted);text-decoration:none;white-space:nowrap;transition:.2s}
+.nav a:hover{color:var(--text)}
+.nav a.active{background:var(--ink);color:var(--ink-fg)}
+.actions{display:flex;align-items:center;gap:8px}
+.seg{display:flex;background:var(--surface);border-radius:var(--radius-pill);padding:4px;box-shadow:var(--shadow)}
+.seg button{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.seg button.on{background:var(--ink);color:var(--ink-fg)}
+.iconbtn{width:42px;height:42px;border-radius:50%;background:var(--surface);display:grid;place-items:center;box-shadow:var(--shadow);position:relative;transition:.2s}
+.iconbtn:hover{transform:translateY(-2px)}
+.dot{position:absolute;top:10px;right:11px;width:8px;height:8px;border-radius:50%;background:var(--accent);border:2px solid var(--surface)}
+.avatar{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#7C3AED);display:grid;place-items:center;color:#fff;font-weight:700;font-size:14px}
+
+/* Ligne titre + KPI */
+.headrow{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;margin-bottom:20px}
+.search{display:flex;align-items:center;justify-content:space-between;max-width:440px;border-bottom:1px solid var(--border);padding-bottom:10px}
+.search input{border:0;background:transparent;font:500 32px/1.1 var(--font-sans);color:var(--text);letter-spacing:-.02em;width:100%;outline:none}
+.search input::placeholder{color:var(--text)}
+.kpis{display:flex;gap:44px}
+.kpi small{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+.kpi .v{display:flex;align-items:center;gap:8px;font-size:34px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:var(--radius-pill);letter-spacing:0}
+.badge.up{background:var(--success);color:#fff}.badge.down{background:var(--danger);color:#fff}
+.badge.soft{background:var(--success-soft);color:var(--success)}
+
+/* Grille bento */
+.grid{display:grid;grid-template-columns:repeat(12,1fr);gap:16px}
+.card{background:var(--surface);border-radius:var(--radius-card);padding:22px;box-shadow:var(--shadow);transition:transform .25s cubic-bezier(.2,.8,.2,1),box-shadow .25s;position:relative;overflow:hidden;opacity:0;transform:translateY(14px);animation:rise .6s cubic-bezier(.2,.8,.2,1) forwards}
+.card:hover{transform:translateY(-5px);box-shadow:var(--shadow-hover)}
+@keyframes rise{to{opacity:1;transform:translateY(0)}}
+.c-health{grid-column:span 4}.c-hero{grid-column:span 2}.c-watch{grid-column:span 3}.c-storage{grid-column:span 3}
+.c-volume{grid-column:span 5;display:flex;flex-direction:column}.c-schedule{grid-column:span 7}.c-runs{grid-column:span 12}
+.card h3{font-size:16px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+.chead{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:14px}
+.plus{width:32px;height:32px;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;color:var(--muted);flex:none;transition:.2s}
+.plus:hover{background:var(--ink);color:var(--ink-fg);border-color:var(--ink)}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:var(--radius-pill);padding:7px 12px;font-size:12px;color:var(--muted);background:var(--surface)}
+
+/* Santé */
+.health{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:center}
+.metric small{font-size:12px;color:var(--muted)}
+.metric .big{font-size:40px;font-weight:600;letter-spacing:-.03em;display:flex;align-items:center;gap:8px;margin:4px 0 2px}
+.gauge{width:100%;max-width:230px;justify-self:end}
+.gauge-needle{transform-origin:110px 110px;transition:transform 1.4s cubic-bezier(.2,.8,.2,1)}
+.platforms{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
+.plat{width:46px;height:46px;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;position:relative;color:var(--text)}
+.plat .count{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--danger);color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px}
+.plat .count.ok{background:var(--success)}
+.toast{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:var(--radius-pill);padding:6px 14px 6px 6px;font-size:12px}
+.toast i{width:32px;height:32px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-style:normal}
+.toast b{display:block;font-weight:600;font-size:12px}.toast span{color:var(--muted);font-size:11px}
+
+/* Carte héros orange */
+.c-hero{background:linear-gradient(160deg,var(--accent-2),var(--accent));color:var(--accent-fg);display:flex;flex-direction:column}
+.c-hero h3{color:#fff}
+.c-hero .plus{border-color:rgba(255,255,255,.35);color:#fff}
+.c-hero .cta{margin-top:12px;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;background:#fff;color:var(--accent);border-radius:var(--radius-pill);padding:8px 14px;font-size:12.5px;font-weight:600;transition:.2s}
+.c-hero .cta:hover{transform:scale(1.04)}
+.c-hero .bottom{margin-top:auto;display:flex;align-items:flex-end;gap:8px}
+.c-hero .huge{font-size:54px;font-weight:500;letter-spacing:-.04em;line-height:1}
+.c-hero .bottom small{font-size:11px;opacity:.85;line-height:1.3;padding-bottom:6px}
+.c-hero::after{content:"";position:absolute;right:-40px;bottom:-60px;width:180px;height:180px;border-radius:50%;background:rgba(255,255,255,.12)}
+
+/* À surveiller */
+.stack{position:relative;height:150px;margin-top:6px}
+.note{position:absolute;left:0;right:0;background:var(--surface);border:1px solid var(--border);border-radius:18px;padding:12px 14px;box-shadow:var(--shadow);transition:.3s}
+.note.back{transform:translateY(-10px) scale(.92);opacity:.6;top:22px}
+.note.mid{transform:translateY(-5px) scale(.96);opacity:.85;top:30px}
+.note.front{top:40px}
+.note.back b,.note.mid b{opacity:0;transition:opacity .3s}
+.stack:hover .note.back b,.stack:hover .note.mid b{opacity:1}
+.stack:hover .note.back{transform:translateY(-62px) scale(.92)}
+.stack:hover .note.mid{transform:translateY(-32px) scale(.96)}
+.note .when{display:inline-flex;gap:5px;align-items:center;font-size:10.5px;color:var(--muted);border:1px solid var(--border);border-radius:var(--radius-pill);padding:2px 8px}
+.note b{display:block;font-size:13px;margin:8px 0 4px;line-height:1.3}
+.note .tag{font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.note .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--warning)}
+
+/* Stockage */
+.ring{display:flex;align-items:center;gap:16px;margin-top:6px}
+.ring svg{flex:none}
+.ring .pct{font-size:30px;font-weight:600;letter-spacing:-.03em}
+.ring small{color:var(--muted);font-size:12px;display:block}
+.bars-mini{margin-top:16px;display:grid;gap:8px}
+.bm{display:grid;grid-template-columns:90px 1fr auto;gap:10px;align-items:center;font-size:12px}
+.bm .track{height:8px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.bm .fill{height:100%;border-radius:4px;background:var(--ink);width:0;transition:width 1.2s cubic-bezier(.2,.8,.2,1)}
+.bm .fill.acc{background:var(--accent)}
+.mono{font-family:var(--font-mono);font-size:11.5px;color:var(--muted)}
+
+/* Volume ajouté */
+.chart{display:grid;grid-template-columns:34px 1fr;gap:8px;flex:1;min-height:210px;margin-top:6px}
+.yaxis{display:flex;flex-direction:column;justify-content:space-between;font-size:11px;color:var(--muted);padding-bottom:22px}
+.plot{display:flex;align-items:flex-end;gap:8px;position:relative;padding-bottom:22px}
+.bar{flex:1;border-radius:12px 12px 6px 6px;background:repeating-linear-gradient(135deg,var(--hatch) 0 3px,transparent 3px 8px);height:0;transition:height 1s cubic-bezier(.2,.8,.2,1);position:relative}
+.bar.today{background:linear-gradient(180deg,var(--accent-2),var(--accent))}
+.bar.today .tip{left:auto;right:-4px;transform:none}
+.bar.today::before{content:"";position:absolute;top:8px;left:50%;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;border:3px solid var(--ink)}
+.bar .tip{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);background:var(--ink);color:var(--ink-fg);font-size:11px;font-weight:600;padding:5px 9px;border-radius:9px;white-space:nowrap}
+.bar span{position:absolute;bottom:-20px;left:50%;transform:translateX(-50%);font-size:10px;color:var(--muted)}
+
+/* Planning */
+.days{display:flex;align-items:center;gap:6px;margin:4px 0 14px;overflow-x:auto}
+.days .arrow{width:30px;height:30px;border-radius:50%;border:1px solid var(--border);display:grid;place-items:center;color:var(--muted);flex:none}
+.day{padding:7px 12px;border-radius:var(--radius-pill);font-size:12px;color:var(--muted);white-space:nowrap}
+.day.on{background:var(--ink);color:var(--ink-fg)}
+.slots{display:grid;grid-template-columns:44px repeat(7,1fr);gap:8px;align-items:center;position:relative}
+.slots .h{font-size:11px;color:var(--muted)}
+.slot{aspect-ratio:1;max-width:52px;border-radius:50%;border:1px solid var(--border);justify-self:center;width:100%;transition:.25s;cursor:pointer}
+.slot.l1{background:var(--accent-soft);border-color:transparent}
+.slot.l2{background:#FDBA94;border-color:transparent}
+.slot.l3{background:var(--accent);border-color:transparent}
+.slot:hover{transform:scale(1.12)}
+.popover{position:absolute;right:12px;top:-10px;width:250px;background:var(--ink);color:var(--ink-fg);border-radius:20px;padding:14px 16px;box-shadow:var(--shadow-hover)}
+.popover b{font-size:15px;font-weight:600;display:block;line-height:1.25;margin-bottom:10px;padding-right:24px}
+.popover .x{position:absolute;right:12px;top:12px;width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.12);display:grid;place-items:center;font-size:12px}
+.popover .chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11px;padding:4px 9px;border-radius:var(--radius-pill);background:rgba(255,255,255,.12)}
+.chip.acc{background:var(--accent);color:#fff}
+:root[data-theme="dark"] .popover .x,:root[data-theme="dark"] .chip:not(.acc){background:rgba(0,0,0,.08)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .popover .x,:root:not([data-theme="light"]) .chip:not(.acc){background:rgba(0,0,0,.08)}}
+.legend{display:inline-flex;gap:4px;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-pill);padding:4px;margin-top:14px}
+.legend span{display:flex;align-items:center;gap:6px;font-size:11.5px;padding:5px 10px;border-radius:var(--radius-pill);color:var(--muted)}
+.legend span.on{background:var(--surface-2);color:var(--text);font-weight:600}
+.legend i{width:8px;height:8px;border-radius:50%;background:var(--ink)}
+.legend span.on i{background:var(--accent)}
+
+/* Exécutions récentes */
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--muted);font-size:12px;padding:0 12px 10px}
+td{padding:12px;border-top:1px solid var(--border)}
+tr{transition:background .2s}tbody tr:hover{background:var(--surface-2)}
+.st{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:4px 10px;border-radius:var(--radius-pill)}
+.st.ok{background:var(--success-soft);color:var(--success)}
+.st.ko{background:var(--danger-soft);color:var(--danger)}
+.st.run{background:var(--accent-soft);color:var(--accent)}
+.st.run::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--accent);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.25}}
+.agent{display:flex;align-items:center;gap:10px;font-weight:600}
+.agent i{width:30px;height:30px;border-radius:10px;background:var(--surface-2);display:grid;place-items:center;font-style:normal;font-size:12px;color:var(--muted)}
+
+@media (max-width:1100px){
+  .c-health,.c-watch,.c-storage{grid-column:span 6}.c-hero{grid-column:span 6}
+  .c-volume,.c-schedule{grid-column:span 12}
+  .headrow{grid-template-columns:1fr}.kpis{gap:28px}
+}
+@media (max-width:720px){
+  body{padding:14px 16px 32px}
+  .nav,.seg{display:none}
+  .grid>*{grid-column:span 12 !important}
+  .kpis{flex-wrap:wrap;gap:18px}.kpi .v{font-size:28px}
+  .search input{font-size:26px}
+  .popover{position:static;width:auto;margin-top:12px}
+  .runs-wrap{overflow-x:auto}
+}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.card{opacity:1;transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="brand"><div class="brand-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg></div>BackupHub</div>
+  <nav class="nav">
+    <a class="active" href="#">Tableau de bord</a><a href="#">Agents</a><a href="#">Jobs</a><a href="#">Exécutions</a><a href="#">Destinations</a><a href="#">Audit</a>
+  </nav>
+  <div class="actions">
+    <div class="seg" id="seg">
+      <button data-t="light" aria-label="Thème clair"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      <button data-t="dark" aria-label="Thème sombre"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg></button>
+    </div>
+    <button class="iconbtn" aria-label="Notifications"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span class="dot"></span></button>
+    <button class="iconbtn" aria-label="Paramètres"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <div class="avatar">KG</div>
+  </div>
+</header>
+
+<section class="headrow">
+  <label class="search"><input placeholder="Rechercher..." aria-label="Rechercher"><span class="iconbtn" style="width:38px;height:38px;box-shadow:none;background:var(--surface)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span></label>
+  <div class="kpis">
+    <div class="kpi"><small>Agents en ligne</small><div class="v"><span data-count="12">0</span><span style="color:var(--subtle);font-weight:500">/14</span><span class="badge up">+2</span></div></div>
+    <div class="kpi"><small>Sauvegardes 24 h</small><div class="v"><span data-count="47">0</span><span class="badge up">+8%</span></div></div>
+    <div class="kpi"><small>Échecs 24 h</small><div class="v"><span data-count="2">0</span><span class="badge down">+1</span></div></div>
+    <div class="kpi"><small>Volume protégé</small><div class="v"><span data-count="1.28" data-dec="2">0</span><span style="font-size:20px;color:var(--muted);font-weight:500">To</span></div></div>
+  </div>
+</section>
+
+<main class="grid">
+
+  <article class="card c-health" style="animation-delay:.05s">
+    <div class="chead"><h3>Santé des sauvegardes</h3><button class="plus" aria-label="Ajouter">+</button></div>
+    <div class="health">
+      <div class="metric"><small>Taux de réussite 7 jours</small><div class="big"><span data-count="98.6" data-dec="1">0</span>%<span class="badge soft">Sain</span></div><small>sur 312 exécutions</small></div>
+      <svg class="gauge" viewBox="0 0 220 125" aria-hidden="true">
+        <defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="var(--accent-2)"/><stop offset="1" stop-color="var(--accent)"/></linearGradient></defs>
+        <path d="M20 110a90 90 0 0 1 180 0" fill="none" stroke="var(--surface-2)" stroke-width="30"/>
+        <path id="arc" d="M20 110a90 90 0 0 1 180 0" fill="none" stroke="url(#g)" stroke-width="30" stroke-dasharray="283" stroke-dashoffset="283" style="transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)"/>
+        <g class="gauge-needle" id="needle" style="transform:rotate(-90deg)"><path d="M105 110 110 44 115 110Z" fill="var(--ink)"/></g><circle cx="110" cy="110" r="9" fill="var(--ink)"/><circle cx="110" cy="110" r="3.5" fill="var(--surface)"/>
+      </svg>
+    </div>
+    <div class="platforms">
+      <div class="plat" title="Agents Linux"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg><span class="count ok">9</span></div>
+      <div class="plat" title="Agents Windows"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/></svg><span class="count ok">3</span></div>
+      <div class="plat" title="Bases de données"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg><span class="count">1</span></div>
+      <div class="toast"><i>!</i><div><b>mariadb-nextcloud</b><span>Échec il y a 2 h</span></div></div>
+    </div>
+  </article>
+
+  <article class="card c-hero" style="animation-delay:.1s">
+    <div class="chead"><h3>Sauvegardes en cours</h3><button class="plus" aria-label="Ouvrir">↗</button></div>
+    <button class="cta">⊕ Lancer un job</button>
+    <div class="bottom"><span class="huge" data-count="3">0</span><small>jobs actifs<br>maintenant</small></div>
+  </article>
+
+  <article class="card c-watch" style="animation-delay:.15s">
+    <div class="chead"><h3>À surveiller</h3><button class="plus" aria-label="Tout voir">+</button></div>
+    <div class="stack">
+      <div class="note back"><b>Certificat agent bientôt expiré</b></div>
+      <div class="note mid"><b>Quota Drive au-dessus de 80 %</b></div>
+      <div class="note front"><span class="when">◷ il y a 26 h</span><b>Volumes Docker : aucun succès depuis 26 h</b><span class="tag">vps-stacks</span></div>
+    </div>
+  </article>
+
+  <article class="card c-storage" style="animation-delay:.2s">
+    <div class="chead"><h3>Espace Google Drive</h3><button class="plus" aria-label="Détails">↗</button></div>
+    <div class="ring">
+      <svg width="86" height="86" viewBox="0 0 86 86" aria-hidden="true"><circle cx="43" cy="43" r="34" fill="none" stroke="var(--surface-2)" stroke-width="12"/><circle id="ringArc" cx="43" cy="43" r="34" fill="none" stroke="var(--accent)" stroke-width="12" stroke-linecap="round" stroke-dasharray="213.6" stroke-dashoffset="213.6" transform="rotate(-90 43 43)" style="transition:stroke-dashoffset 1.4s cubic-bezier(.2,.8,.2,1)"/></svg>
+      <div><span class="pct"><span data-count="68">0</span>%</span><small>1,36 To sur 2 To</small></div>
+    </div>
+    <div class="bars-mini">
+      <div class="bm"><span>vps-stacks</span><div class="track"><div class="fill acc" data-w="72"></div></div><span class="mono">812 Go</span></div>
+      <div class="bm"><span>nas-home</span><div class="track"><div class="fill" data-w="41"></div></div><span class="mono">398 Go</span></div>
+      <div class="bm"><span>pc-bureau</span><div class="track"><div class="fill" data-w="16"></div></div><span class="mono">150 Go</span></div>
+    </div>
+  </article>
+
+  <article class="card c-volume" style="animation-delay:.25s">
+    <div class="chead"><h3>Volume ajouté</h3><span class="pill">14 derniers jours ⌄</span></div>
+    <div class="chart">
+      <div class="yaxis"><span>4 Go</span><span>3 Go</span><span>2 Go</span><span>1 Go</span><span>0</span></div>
+      <div class="plot" id="plot"></div>
+    </div>
+  </article>
+
+  <article class="card c-schedule" style="animation-delay:.3s">
+    <div class="chead"><h3>Prochaines exécutions</h3><div style="display:flex;gap:8px"><span class="pill">Décembre 2026 ⌄</span><button class="plus" aria-label="Nouveau job">+</button></div></div>
+    <div class="days"><span class="arrow">‹</span><span class="day">Lun. 7</span><span class="day on">Mar. 8</span><span class="day">Mer. 9</span><span class="day">Jeu. 10</span><span class="day">Ven. 11</span><span class="day">Sam. 12</span><span class="day">Dim. 13</span><span class="arrow">›</span></div>
+    <div class="slots" id="slots">
+      <div class="popover"><span class="x">✕</span><b>Volumes Docker, vps-stacks</b><div class="chips"><span class="chip acc">03:00</span><span class="chip">≈ 1,8 Go</span><span class="chip">Google Drive</span></div></div>
+    </div>
+    <div class="legend"><span><i></i>Fichiers</span><span class="on"><i></i>Bases de données</span></div>
+  </article>
+
+  <article class="card c-runs" style="animation-delay:.35s">
+    <div class="chead"><h3>Exécutions récentes</h3><span class="pill">Tous les statuts ⌄</span></div>
+    <div class="runs-wrap"><table>
+      <thead><tr><th>Agent</th><th>Job</th><th>Statut</th><th>Ajouté</th><th>Durée</th><th>Fin</th></tr></thead>
+      <tbody>
+        <tr><td><span class="agent"><i>L</i>vps-stacks</span></td><td>Volumes Docker</td><td><span class="st run">En cours 64 %</span></td><td class="mono">1,1 Go</td><td class="mono">06:12</td><td class="mono">-</td></tr>
+        <tr><td><span class="agent"><i>L</i>vps-stacks</span></td><td>mariadb-nextcloud</td><td><span class="st ko">Échec</span></td><td class="mono">0 o</td><td class="mono">00:04</td><td class="mono">11:02</td></tr>
+        <tr><td><span class="agent"><i>W</i>pc-bureau</span></td><td>Profil utilisateur</td><td><span class="st ok">Réussi</span></td><td class="mono">214 Mo</td><td class="mono">03:41</td><td class="mono">10:30</td></tr>
+        <tr><td><span class="agent"><i>L</i>raspberry-ha</span></td><td>Home Assistant + Z2M</td><td><span class="st ok">Réussi</span></td><td class="mono">38 Mo</td><td class="mono">00:52</td><td class="mono">04:00</td></tr>
+      </tbody>
+    </table></div>
+  </article>
+
+</main>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement, seg=document.getElementById('seg');
+  function setTheme(t){root.setAttribute('data-theme',t);seg.querySelectorAll('button').forEach(function(b){b.classList.toggle('on',b.dataset.t===t)});try{localStorage.setItem('bh-theme',t)}catch(e){}}
+  var saved=null;try{saved=localStorage.getItem('bh-theme')}catch(e){}
+  setTheme(saved||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'));
+  seg.addEventListener('click',function(e){var b=e.target.closest('button');if(b)setTheme(b.dataset.t)});
+
+  // Compteurs animés (équivalent du count-up framer-motion)
+  document.querySelectorAll('[data-count]').forEach(function(el){
+    var to=parseFloat(el.dataset.count),dec=+(el.dataset.dec||0),t0=null;
+    function f(ts){if(!t0)t0=ts;var p=Math.min((ts-t0)/1200,1),e=1-Math.pow(1-p,3);
+      el.textContent=(to*e).toFixed(dec).replace('.',',');if(p<1)requestAnimationFrame(f)}
+    requestAnimationFrame(f);
+  });
+
+  // Histogramme hachuré
+  var data=[1.2,2.1,1.6,2.8,1.9,1.4,3.1,2.2,1.7,2.5,1.3,2.9,2.0,3.4],max=4,plot=document.getElementById('plot');
+  var labels=['24','25','26','27','28','29','30','1','2','3','4','5','6','7'];
+  data.forEach(function(v,i){var b=document.createElement('div');b.className='bar'+(i===data.length-1?' today':'');
+    b.innerHTML=(i===data.length-1?'<div class="tip">'+String(v).replace('.',',')+' Go</div>':'')+'<span>'+labels[i]+'</span>';
+    plot.appendChild(b);setTimeout(function(){b.style.height=(v/max*100)+'%'},250+i*45)});
+
+  // Grille planning
+  var slots=document.getElementById('slots'),hours=['00h','03h','06h'],lv=[[0,1,0,0,2,0,1],[3,2,3,3,2,1,3],[0,0,1,0,0,0,0]];
+  hours.forEach(function(h,r){var l=document.createElement('span');l.className='h';l.textContent=h;slots.appendChild(l);
+    lv[r].forEach(function(x){var s=document.createElement('div');s.className='slot'+(x?' l'+x:'');slots.appendChild(s)})});
+
+  // Jauge, anneau, barres
+  setTimeout(function(){
+    document.getElementById('arc').style.strokeDashoffset=283*(1-.986);
+    document.getElementById('needle').style.transform='rotate('+(-90+180*.986)+'deg)';
+    document.getElementById('ringArc').style.strokeDashoffset=213.6*(1-.68);
+    document.querySelectorAll('.fill').forEach(function(f){f.style.width=f.dataset.w+'%'});
+  },300);
+})();
+</script>
+</body>
+</html>

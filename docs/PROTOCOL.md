@@ -1,0 +1,294 @@
+# Protocole serveur <-> agent
+
+Contrat de référence pour `src/BackupHub.Contracts/*.proto`. Toute évolution du protocole met à jour ce document dans le même commit.
+
+## Principes
+
+- **gRPC sur HTTP/2**, port dédié, TLS.
+- L'agent **initie toutes les connexions**. Le serveur n'appelle jamais l'agent directement : il lui envoie des requêtes sur le flux bidirectionnel ouvert par l'agent.
+- Chaque requête serveur -> agent porte un `correlation_id` ; l'agent répond avec le même identifiant. Le serveur applique un timeout par type de requête.
+- **Versionnement** : `protocol_version` envoyé dans `Hello`. Le serveur refuse une version majeure incompatible avec un message explicite.
+- **Jeu de commandes fermé** : l'agent rejette tout type de message inconnu (`oneof` non reconnu) avec `ERROR_UNSUPPORTED`.
+
+## Services
+
+```proto
+syntax = "proto3";
+package backuphub.v1;
+
+// Accessible SANS certificat client. Seul point d'entrée non mTLS.
+service Enrollment {
+  rpc Enroll (EnrollRequest) returns (EnrollResponse);
+}
+
+// mTLS obligatoire. Identité de l'agent = certificat client.
+service AgentGateway {
+  // Flux principal, ouvert en permanence par l'agent.
+  rpc Connect (stream AgentMessage) returns (stream ServerMessage);
+
+  // Récupération des secrets d'un job au moment de l'exécution.
+  rpc GetJobSecrets (GetJobSecretsRequest) returns (GetJobSecretsResponse);
+
+  // Renouvellement du certificat avant expiration.
+  rpc RenewCertificate (RenewCertificateRequest) returns (RenewCertificateResponse);
+}
+```
+
+## Enrôlement
+
+```proto
+message EnrollRequest {
+  string enrollment_token = 1;  // jeton à usage unique fourni à l'installation
+  bytes  csr_der = 2;           // CSR PKCS#10 généré localement par l'agent
+  AgentInfo info = 3;
+}
+
+message EnrollResponse {
+  string agent_id = 1;          // UUID attribué par le serveur
+  bytes  certificate_der = 2;   // certificat signé par la CA interne
+  bytes  ca_certificate_der = 3;// pour épingler la CA côté agent
+}
+
+message AgentInfo {
+  string hostname = 1;
+  string os = 2;                // "linux" | "windows"
+  string os_version = 3;
+  string arch = 4;              // "x64" | "arm64"
+  string agent_version = 5;
+  string restic_version = 6;
+  string rclone_version = 7;
+}
+```
+
+Erreurs : jeton inconnu, expiré ou déjà consommé -> `PERMISSION_DENIED` avec message générique (ne pas révéler lequel des trois).
+
+## Flux principal `Connect`
+
+### Messages agent -> serveur
+
+```proto
+message AgentMessage {
+  oneof payload {
+    Hello            hello = 1;            // premier message obligatoire
+    Heartbeat        heartbeat = 2;        // toutes les 30 s par défaut
+    CommandResponse  response = 3;         // réponse à une requête serveur
+    JobEvent         job_event = 4;        // progression / fin d'un run
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  AgentInfo info = 2;
+  repeated string allowed_roots = 3;       // racines locales, pour affichage UI
+  repeated string available_hooks = 4;     // noms des hooks déclarés localement
+  string schedule_revision = 5;            // révision du planning local connu
+}
+
+message Heartbeat {
+  int64 timestamp_unix_ms = 1;
+  repeated DiskUsage disks = 2;
+  string running_run_id = 3;               // vide si aucun run en cours
+}
+
+message JobEvent {
+  string run_id = 1;                       // généré par l'agent (UUID v7)
+  string job_id = 2;
+  JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
+  int64 timestamp_unix_ms = 4;
+  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL
+  ProgressInfo progress = 6;               // si PROGRESS
+  RunSummary summary = 7;                  // si SUCCEEDED / FAILED
+  string error_message = 8;                // si FAILED, sans secret
+}
+```
+
+Les `JobEvent` produits hors connexion sont persistés localement et rejoués à la reconnexion, dans l'ordre. Le serveur les traite de façon **idempotente** (clé `run_id` + `type`).
+
+### Messages serveur -> agent
+
+```proto
+message ServerMessage {
+  string correlation_id = 1;
+  oneof payload {
+    Welcome           welcome = 2;          // réponse à Hello
+    ListDirectory     list_directory = 3;
+    SyncSchedule      sync_schedule = 4;    // définition complète des jobs de l'agent
+    RunJobNow         run_job_now = 5;
+    CancelRun         cancel_run = 6;
+    RestoreRequest    restore = 7;          // phase 6
+    Ping              ping = 8;
+  }
+}
+
+message ListDirectory {
+  string path = 1;              // chemin absolu ; vide = liste des racines autorisées
+  uint32 page_size = 2;         // borné côté agent (max 500)
+  string page_token = 3;
+}
+
+message SyncSchedule {
+  string revision = 1;
+  repeated JobDefinition jobs = 2;
+}
+
+message JobDefinition {
+  string job_id = 1;
+  string name = 2;
+  bool   enabled = 3;
+  repeated string sources = 4;          // chemins absolus, vérifiés contre les racines
+  repeated string excludes = 5;         // motifs restic --exclude
+  string cron = 6;                      // expression cron 5 champs
+  string timezone = 7;                  // IANA, ex. "Europe/Paris"
+  RetentionPolicy retention = 8;
+  string pre_hook = 9;                  // NOM d'un hook local, ou vide
+  string post_hook = 10;                // NOM d'un hook local, ou vide
+  string destination_id = 11;
+  repeated string tags = 12;
+}
+
+message RetentionPolicy {
+  uint32 keep_last = 1;
+  uint32 keep_daily = 2;
+  uint32 keep_weekly = 3;
+  uint32 keep_monthly = 4;
+  uint32 keep_yearly = 5;
+}
+```
+
+### Réponses
+
+```proto
+message CommandResponse {
+  string correlation_id = 1;
+  ResponseStatus status = 2;            // OK | ERROR_INVALID | ERROR_FORBIDDEN_PATH |
+                                        // ERROR_NOT_FOUND | ERROR_BUSY | ERROR_UNSUPPORTED | ERROR_DISABLED | ERROR_INTERNAL
+  string message = 3;                   // lisible, sans secret
+  oneof result {
+    DirectoryListing directory = 4;
+    Ack ack = 5;
+  }
+}
+
+message DirectoryListing {
+  string path = 1;
+  repeated FsEntry entries = 2;
+  string next_page_token = 3;
+}
+
+message FsEntry {
+  string name = 1;
+  FsEntryType type = 2;                 // FILE | DIRECTORY | SYMLINK | OTHER
+  int64 size_bytes = 3;                 // 0 pour un dossier
+  int64 modified_unix_ms = 4;
+  bool readable = 5;
+}
+```
+
+## Secrets
+
+```proto
+message GetJobSecretsRequest { string job_id = 1; string run_id = 2; }
+
+message GetJobSecretsResponse {
+  string restic_password = 1;
+  map<string, string> rclone_env = 2;   // RCLONE_CONFIG_<NAME>_TYPE, _TOKEN, _CLIENT_ID, ...
+  string repository = 3;                // ex. "rclone:bh-gdrive:BackupHub/<agentId>"
+}
+```
+
+Le serveur vérifie que le job appartient bien à l'agent identifié par le certificat. Chaque appel est audité.
+
+## Agents mobiles : `MobileGateway`
+
+Les mobiles ne maintiennent pas de flux. Service unaire, mTLS obligatoire, même identité par certificat :
+
+```proto
+service MobileGateway {
+  rpc CheckIn (CheckInRequest) returns (CheckInResponse);       // à chaque réveil
+  rpc ReportRun (ReportRunRequest) returns (ReportRunResponse); // résultats, rejouables
+  rpc GetJobSecrets (GetJobSecretsRequest) returns (GetJobSecretsResponse);
+}
+
+message CheckInRequest {
+  AgentInfo info = 1;                 // os = "android" | "ios"
+  MobileState state = 2;
+  string schedule_revision = 3;
+}
+message MobileState {
+  uint32 battery_percent = 1;
+  bool charging = 2;
+  NetworkKind network = 3;            // WIFI | CELLULAR | ETHERNET | NONE
+  bool network_metered = 4;
+  bool allow_cellular = 5;            // préférence locale, affichage seulement
+  bool only_when_charging = 6;        // préférence locale, affichage seulement
+  uint32 min_battery_percent = 7;
+  int64 last_success_unix_ms = 8;
+}
+message CheckInResponse {
+  string schedule_revision = 1;
+  repeated JobDefinition jobs = 2;    // sources de type MobileMedia / MobileFolder
+  bool run_requested = 3;             // demande d'exécution depuis l'UI, honorée si conditions locales OK
+}
+```
+
+Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat est exposé en JSON sur HTTPS (mTLS) ; décision consignée dans ADR-0013.
+
+## Timeouts et limites (valeurs par défaut, configurables)
+
+| Élément | Valeur |
+|---|---|
+| Intervalle heartbeat | 30 s |
+| Agent considéré hors ligne | 90 s sans heartbeat |
+| Timeout `ListDirectory` | 10 s |
+| Taille page `ListDirectory` | 200 (max 500) |
+| Taille max message gRPC | 4 Mo |
+| Reconnexion agent | backoff exponentiel 1 s -> 60 s, jitter ±20 % |
+| Runs simultanés par agent | 1 (file d'attente ; `ERROR_BUSY` pour un `RunJobNow` si la file est pleine) |
+
+## Extensions par phase
+
+Les messages ci-dessous complètent le `oneof` de `ServerMessage` / `AgentMessage` lors des phases indiquées. Même règle : jeu fermé, entrées validées côté agent.
+
+### Sources typées (phase 06)
+
+`JobDefinition.sources` (chaînes) est remplacé par une liste typée :
+
+```proto
+message JobSource {
+  oneof kind {
+    PathSource path = 1;
+    DatabaseSource database = 2;
+    ComposeProjectSource compose = 3;
+  }
+}
+message PathSource { string path = 1; }
+message DatabaseSource {
+  string instance_id = 1;            // DatabaseInstance connue du serveur
+  DbEngine engine = 2;               // MARIADB | MYSQL | POSTGRESQL | MONGODB | REDIS | SQLITE | SQLSERVER
+  DbAccessMode mode = 3;             // DOCKER_CONTAINER | LOCAL | REMOTE
+  string container_id = 4;           // si DOCKER_CONTAINER, doit être un conteneur découvert
+  string host = 5;                   // si REMOTE
+  uint32 port = 6;
+  bool credentials_from_container = 7;
+  repeated string databases = 8;     // vide = toutes
+}
+message ComposeProjectSource { string project = 1; bool include_env_files = 2; }
+
+message DockerConsistency { bool stop_project = 1; string project = 2; uint32 max_stop_seconds = 3; }
+```
+
+| Message serveur -> agent | Phase | Rôle |
+|---|---|---|
+| `DiscoverDocker` | 06 | Liste conteneurs de bases et projets Compose (si `docker.enabled`) |
+| `RestoreDatabase` | 06 | Restaure un dump vers une instance cible (F22) |
+| `TestDestination` | 04 | `rclone lsd` sur la racine d'une destination |
+| `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13) |
+| `ListSnapshots` | 07 | `restic snapshots --json` filtré par tags |
+| `ListSnapshotDirectory` | 07 | `restic ls --json` d'un niveau |
+| `DiffSnapshots` | 07 | `restic diff --json` (F24) |
+| `RestoreFiles` | 07 | Restauration vers `restoreDirectory` (F21, F25) |
+| `CheckRepository` | 07 | `restic check --read-data-subset` (F20) |
+| `VerifyRestore` | 07 | Test de restauration automatique (F23) |
+| `UpdateAgent` | 10 | URL + signature d'un paquet de mise à jour (F41) |
+
+`JobDefinition` gagne aussi `bandwidth_limit_kib` (F12, avec plages horaires optionnelles), `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows), `RESTORE_TEST` et `INTEGRITY_CHECK`.

@@ -1,0 +1,115 @@
+# Marque blanche
+
+Couvre W01 à W06 et F46. Modèle retenu : **une instance = un propriétaire** (ADR-0009). Toute personne peut installer BackupHub sous sa propre marque ; une instance ne sert qu'une marque.
+
+## Ce qui est personnalisable
+
+| Élément | Où | Quand |
+|---|---|---|
+| Nom du produit, slogan | `brand.json` / écran Administration > Marque | Exécution |
+| Logo clair, logo sombre, icône carrée, favicon | Dossier de marque / upload dans l'UI | Exécution |
+| Couleur d'accent, couleurs d'état, rayon des bordures, polices | Design tokens dans `brand.json` | Exécution |
+| Pied de page, mentions légales, lien support, e-mail support | `brand.json` | Exécution |
+| Langue par défaut | `brand.json` | Exécution |
+| Modèles d'e-mails et de notifications (W03) | Administration > Modèles | Exécution |
+| Nom du service agent, nom affiché, dossiers d'installation, nom du binaire | Fichier de marque agent | **Construction** |
+| Nom, icône et textes du client Windows et de l'installeur MSI | Fichier de marque agent | **Construction** |
+| Identifiant de bundle, icône et nom de l'agent et du client macOS, `.pkg` | Fichier de marque agent | **Construction** |
+| Nom, icône, écran de lancement, identifiants `applicationId` / `Bundle ID`, clés de signature des apps mobiles | `mobile-brand.json` | **Construction** |
+
+Les éléments « Construction » ne peuvent pas changer à l'exécution (noms de service, chemins, ressources d'un exécutable signé). Ils sont produits par le pipeline de build à partir d'un fichier de marque.
+
+## Format `brand.json`
+
+```json
+{
+  "productName": "BackupHub",
+  "tagline": "Sauvegardes centralisées",
+  "defaultLocale": "fr",
+  "logos": {
+    "light": "logo-light.svg",
+    "dark": "logo-dark.svg",
+    "icon": "icon.png",
+    "favicon": "favicon.ico"
+  },
+  "theme": {
+    "accent": "#F26A2E",
+    "accentSecondary": "#FF8A4C",
+    "accentSoft": "#FFE4D6",
+    "accentForeground": "#FFFFFF",
+    "radius": "26px",
+    "defaultTheme": "light",
+    "fontSans": "Plus Jakarta Sans",
+    "fontMono": "JetBrains Mono"
+  },
+  "links": {
+    "support": "",
+    "legal": "",
+    "documentation": ""
+  },
+  "supportEmail": "",
+  "footer": ""
+}
+```
+
+Les valeurs ci-dessus sont celles de la marque par défaut (`branding/default/`).
+
+## Fonctionnement
+
+### Serveur
+- Ordre de résolution : surcharges enregistrées en base (écran Administration) > dossier monté `/app/branding` > marque par défaut embarquée.
+- Endpoint **public** `GET /api/v1/branding` (nécessaire pour la page de connexion), contenant uniquement des informations publiques.
+- Assets servis depuis `/branding/*` avec cache et ETag.
+- `IBrandProvider` injecté partout où un nom ou un lien de marque apparaît (e-mails, notifications, titres, en-têtes).
+
+### Front
+- Au démarrage, chargement de `/api/v1/branding`, puis injection des tokens en variables CSS sur `:root` (`--accent`, `--radius`...).
+- Hook `useBrand()` pour le nom, les logos et les liens. Titre de page et favicon dynamiques.
+- Composants shadcn/ui configurés pour consommer uniquement les variables CSS.
+
+### Agent et client Windows (W04)
+
+Fichier `branding/<marque>/agent-brand.json` lu par le build :
+
+```json
+{
+  "serviceName": "backuphub-agent",
+  "displayName": "BackupHub Agent",
+  "binaryName": "backuphub-agent",
+  "linuxInstallDir": "/opt/backuphub-agent",
+  "linuxConfigDir": "/etc/backuphub-agent",
+  "linuxDataDir": "/var/lib/backuphub-agent",
+  "windowsCompany": "BackupHub",
+  "windowsProductName": "BackupHub Agent",
+  "trayName": "BackupHub",
+  "trayIcon": "tray.ico",
+  "msiUpgradeCode": "<GUID propre à chaque marque>"
+}
+```
+
+Le workflow de release accepte un paramètre de marque et produit binaires, scripts d'installation, MSI et image serveur aux couleurs choisies.
+
+## i18n (F46)
+
+- Front : react-i18next, fichiers `src/web/src/locales/{fr,en}/*.json`.
+- Serveur : fichiers JSON de ressources pour e-mails, notifications et messages d'erreur exposés.
+- Un test CI vérifie que toutes les clés existent dans les deux langues.
+- Les textes peuvent référencer le nom de marque par interpolation (`{{productName}}`), jamais en dur.
+
+## Assistant de premier démarrage (W06)
+
+Disponible tant qu'aucun administrateur n'existe, protégé par le jeton de setup des logs :
+
+1. Langue.
+2. Compte administrateur.
+3. Enrôlement TOTP obligatoire.
+4. URL publique de l'UI et nom d'hôte public du canal agents (pré-remplis, vérification de cohérence).
+5. Marque : nom, logo, couleur d'accent (facultatif, modifiable plus tard).
+6. Première destination Google Drive (facultatif).
+7. Récapitulatif et prochaines étapes (ajouter un agent).
+
+## Sécurité des éléments de marque
+
+- Logos : PNG, WebP, ICO, ou SVG. Les SVG sont **toujours** affichés via `<img>` (aucun script exécuté) et servis avec `Content-Security-Policy: sandbox` et `Content-Type: image/svg+xml`. Taille maximale configurable (défaut 512 Kio).
+- Textes de marque échappés partout ; aucun HTML libre.
+- Modèles d'e-mails : moteur Fluid, sans accès à des objets autres que le modèle de données fourni.

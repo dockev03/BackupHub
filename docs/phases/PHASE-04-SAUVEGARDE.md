@@ -1,0 +1,48 @@
+# Phase 04 : Destinations Google Drive et sauvegarde manuelle
+
+## Objectif
+
+Configurer une destination Google Drive, créer un job, le lancer manuellement depuis l'UI et voir le résultat. La sauvegarde doit être restaurable avec `restic` seul.
+
+## Périmètre
+
+### Destination Google Drive
+- Prérequis utilisateur (documenté dans l'UI et ici) : créer un projet Google Cloud, activer l'API Drive, créer un **client OAuth « Application Web »** avec l'URI de redirection `https://<domaine-ui>/api/v1/destinations/oauth/callback`.
+- Flux OAuth intégré : l'UI saisit `client_id`/`client_secret`, le serveur redirige vers le consentement Google (paramètre `state` signé, `access_type=offline`, `prompt=consent`), reçoit le code sur le callback, l'échange contre un token et le stocke **au format attendu par rclone** (`access_token`, `token_type`, `refresh_token`, `expiry`), chiffré.
+- Repli : coller la sortie de `rclone authorize "drive" "<client_id>" "<client_secret>"` (exécuté sur le poste de l'administrateur). **Mode par défaut quand l'UI est accédée par une adresse IP ou en HTTP** : Google refuse ces URL de redirection. L'UI détecte le cas et guide pas à pas (client OAuth de type « Application de bureau » dans ce cas).
+- **Portée** : viser `drive.file` (rclone ne voit que les fichiers qu'il a créés, ce qui suffit pour nos dépôts). Valider le fonctionnement avec Restic ; à défaut, `drive` et le documenter dans un ADR.
+- Bouton « Tester » : demande à un agent en ligne choisi d'exécuter un `rclone lsd` sur le dossier racine (commande fermée `TestDestination` à ajouter au protocole), résultat affiché.
+
+### Dépôts et secrets
+- Création paresseuse d'un `Repository` (agent + destination) au premier job : mot de passe aléatoire fort (≥ 32 octets, encodé), chiffré.
+- Affichage unique du mot de passe à la création + action « Révéler » (ré-saisie TOTP, auditée).
+- `GetJobSecrets` : vérifie que le job appartient à l'agent du certificat, renvoie `RESTIC_PASSWORD` et les variables `RCLONE_CONFIG_BHGDRIVE_*` (`TYPE=drive`, `CLIENT_ID`, `CLIENT_SECRET`, `SCOPE`, `TOKEN`), et le dépôt `rclone:bhgdrive:<RootFolder>/<agentId>`.
+- Vérifier et documenter le comportement de rafraîchissement du token par rclone quand la configuration vient de variables d'environnement (le refresh token suffit à chaque exécution ; rien ne doit être réécrit sur disque).
+
+### Agent : exécuteur
+- Sous-processus `restic` avec environnement minimal construit explicitement (pas d'héritage de l'environnement complet du service), secrets uniquement en variables d'environnement.
+- Séquence : `restic snapshots` (détection dépôt) -> `restic init` si absent -> `restic backup --json --tag bh-job:<jobId> <sources> --exclude ...` (Windows : `--use-fs-snapshot`).
+- Parsing des messages JSON `status` (progression, throttlé à 1 événement/seconde vers le serveur) et `summary`.
+- Annulation (`CancelRun`) : arrêt propre du processus (signal puis kill après délai).
+- File d'exécution : un run à la fois, `ERROR_BUSY` si un run manuel arrive pendant un autre.
+- Vérification locale que chaque source est dans les racines autorisées avant exécution.
+- **Limitation de bande passante** (F12) : limite par job (`--limit-upload`), avec plages horaires optionnelles (ex. 2 Mio/s de 8 h à 19 h, illimité la nuit) ; la limite applicable est calculée au démarrage du run.
+
+### Serveur et front
+- CRUD jobs (`/api/v1/jobs`), validation : sources dans `AllowedRoots`, destination existante.
+- `POST /api/v1/jobs/{id}/run` -> `RunJobNow` ; `POST /api/v1/runs/{id}/cancel`.
+- Stockage des `JobRun` depuis les `JobEvent` (idempotent).
+- Assistant de premier démarrage : ajout de l'étape « première destination » (W06).
+- UI : pages Destinations (création guidée, test), Jobs (liste, éditeur sans planification, bouton « Exécuter maintenant »), Exécutions (liste + détail), progression temps réel.
+
+## Critères d'acceptation
+
+- [ ] Destination Google Drive créée via le flux OAuth intégré, test réussi.
+- [ ] Sauvegarde manuelle d'un dossier réussie depuis un agent Linux et un agent Windows.
+- [ ] Deuxième exécution sans changement : `DataAddedBytes` proche de zéro (déduplication).
+- [ ] Le dépôt est restaurable **sans BackupHub** avec `restic` + `rclone` + le mot de passe révélé (procédure écrite dans `docs/RESTORE-MANUAL.md`).
+- [ ] Aucun secret visible dans `ps`, dans les logs agent ou serveur, ni sur le disque de l'agent en dehors du cache prévu (phase 05).
+- [ ] Annulation d'un run en cours fonctionnelle.
+- [ ] Un job dont une source sort des racines autorisées est refusé côté serveur et côté agent.
+- [ ] Une limite de bande passante est respectée à ±10 % sur un envoi de test.
+- [ ] Aucune logique spécifique Google Drive en dehors de l'adaptateur de destination (prépare F10).

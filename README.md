@@ -1,1 +1,74 @@
 # BackupHub
+
+Plateforme de sauvegarde auto-hébergée, centralisée, multi-machines et **en marque blanche**. Open source sous licence MIT.
+
+- Un **serveur central** (image Docker amd64/arm64) : interface web avec double authentification, API, planification, historique, notifications.
+- Une interface accessible directement sur `https://<IP>:<port>`, reverse proxy optionnel.
+- Des **agents** Linux, Windows 11 et macOS qui se connectent au serveur, exposent leur arborescence en lecture et exécutent les sauvegardes, avec un client dans la barre des tâches (Windows) ou de menus (macOS).
+- Des **applications Android et iOS** (hors stores) pour sauvegarder photos, vidéos et dossiers du téléphone, en Wi-Fi ou en 4G/5G selon votre choix, uniquement en charge si souhaité.
+- Des sauvegardes **chiffrées, dédupliquées et versionnées** de fichiers **et de bases de données** vers **Google Drive**, grâce à Restic et rclone.
+- **Votre marque** : nom, logos, couleurs, textes, e-mails, nom de l'agent et installeur personnalisables.
+
+> Statut : conception. Le développement se fait phase par phase avec Claude Code, voir `docs/ROADMAP.md`.
+
+## Fonctionnalités de la v1
+
+**Sauvegarde**
+- Fichiers et dossiers, avec exclusions, planification cron, rétention, hooks locaux.
+- Bases MariaDB, MySQL, PostgreSQL, MongoDB, Redis, SQLite, SQL Server, en flux, sans fichier temporaire.
+- Découverte automatique des conteneurs de bases et projets Docker Compose ; arrêt temporaire d'une stack pour une sauvegarde cohérente.
+- Limitation de bande passante par plages horaires ; fonctionnement hors ligne si le serveur est indisponible.
+
+**Restauration et fiabilité**
+- Navigation dans les snapshots, comparaison de deux snapshots, restauration de fichiers ou de bases, y compris vers une autre machine.
+- Vérification d'intégrité planifiée et tests de restauration automatiques.
+- Protection contre les suppressions (seuil minimal, suppression différée et annulable).
+
+**Supervision**
+- Tableau de bord, quotas et espace utilisé, détection d'anomalies (indice de chiffrement massif).
+- Alertes e-mail par tâche (échec, succès, retard).
+- Notifications : e-mail, webhook, Discord, Slack, Telegram, ntfy, Uptime Kuma, Healthchecks ; rapport hebdomadaire.
+
+**Administration**
+- Enrôlement des agents par jeton, mTLS, groupes et étiquettes, modèles de jobs.
+- Mises à jour des agents depuis l'interface, par paquets signés.
+- Export/import chiffré de la configuration, audit complet.
+- Interface FR/EN, assistant de premier démarrage.
+
+## Ce que BackupHub ne fait pas
+
+- Il ne réimplémente pas de format de sauvegarde : un dépôt BackupHub est un dépôt Restic standard, restaurable sans BackupHub.
+- Il ne fait pas transiter les données sauvegardées par le serveur central.
+- Il n'exécute pas de commandes arbitraires sur les machines.
+- Il ne gère pas plusieurs clients isolés sur une même instance (pas de multi-tenant en v1).
+
+## Démarrer avec Claude Code
+
+1. Cloner le dépôt et ouvrir Claude Code à la racine.
+2. Claude Code lit automatiquement `CLAUDE.md`.
+3. Lancer la phase courante : `/phase 00` (voir `.claude/commands/phase.md`).
+
+## Documentation
+
+| Document | Sujet |
+|---|---|
+| [CLAUDE.md](CLAUDE.md) | Règles de travail pour Claude Code |
+| [docs/FEATURES.md](docs/FEATURES.md) | Fonctionnalités retenues et phase cible |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture générale |
+| [docs/SECURITY.md](docs/SECURITY.md) | Modèle de menace, exigences de sécurité |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Protocole serveur <-> agent |
+| [docs/DATA-MODEL.md](docs/DATA-MODEL.md) | Modèle de données |
+| [docs/DATABASES.md](docs/DATABASES.md) | Sauvegarde des bases de données |
+| [docs/WHITE-LABEL.md](docs/WHITE-LABEL.md) | Marque blanche |
+| [docs/WINDOWS-CLIENT.md](docs/WINDOWS-CLIENT.md) | Client Windows et MSI |
+| [docs/MACOS-CLIENT.md](docs/MACOS-CLIENT.md) | Agent et client macOS |
+| [docs/MOBILE-CLIENTS.md](docs/MOBILE-CLIENTS.md) | Applications Android et iOS |
+| [docs/UI.md](docs/UI.md) | Interface et direction visuelle |
+| [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md) | Design system et maquette de référence |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Déploiement |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Phases de développement |
+| [docs/adr/](docs/adr/) | Décisions d'architecture |
+
+## Licence
+
+[MIT](LICENSE). Restic (BSD-2-Clause) et rclone (MIT) sont redistribués avec les agents sous leurs licences respectives.
