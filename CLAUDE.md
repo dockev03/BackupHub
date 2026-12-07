@@ -2,6 +2,8 @@
 
 Instructions permanentes pour Claude Code sur ce dépôt. À lire en entier au début de chaque session.
 
+**Lecture au démarrage d'une session (économie de contexte)** : ce fichier, la note de mémoire d'avancement, la ligne de la sous-étape en cours dans `docs/ROADMAP.md`, la spécification de sa phase, puis **uniquement** les documents de référence qu'elle touche. Ne pas relire tout `docs/` à chaque session.
+
 ## Le projet en une phrase
 
 **BackupHub** est une plateforme de sauvegarde auto-hébergée, open source (MIT) et **en marque blanche** : un **serveur central** (UI web + API) pilote des **agents** installés sur des machines Linux et Windows 11, qui sauvegardent fichiers et **bases de données** vers **Google Drive** en s'appuyant sur **Restic** (moteur) et **rclone** (transport). Agents disponibles pour **Linux, Windows 11 et macOS** (avec client de barre des tâches / de menus) et pour **Android et iOS** (applications installées hors store). L'interface est accessible directement sur `http(s)://<IP>:<port>` ; un reverse proxy est optionnel.
@@ -111,20 +113,22 @@ Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi 
 
 ## Méthode de travail
 
-1. **Étape N = phase N** de `docs/ROADMAP.md`, commencée seulement après validation de la précédente. Lire la spécification de la phase avant de commencer. **6 fonctionnalités au plus par étape**, regroupées par code touché ; si la phase en compte plus, proposer un découpage.
+1. **Étape = sous-étape** (`01a`, `01b`...) du découpage de `docs/ROADMAP.md`, commencée seulement après validation de la précédente. Lire la spécification de la phase avant de commencer. **3 fonctionnalités au plus par sous-étape**, regroupées par code touché ; une sous-étape = une session = une PR. Si une sous-étape s'avère plus grosse que prévu, proposer de la redécouper avant de coder.
 2. **Avant de coder** : plan court (fichiers créés ou modifiés, tests prévus, paquets demandés) et **attendre l'accord**.
 3. **Tests d'abord pour le domaine et le protocole**. Chaque critère d'acceptation de la phase doit être couvert par un test automatisé ou une vérification manuelle documentée.
 4. **Petits incréments** : commits atomiques, build vert à chaque commit. **Pas de refactor hors du périmètre de l'étape.**
-5. **Fin d'étape** : `dotnet build`, `dotnet test`, `dotnet format --verify-no-changes`, `npm run lint`, `npm test`, `npm run build` verts ; critères cochés dans le fichier de phase ; `docs/` mis à jour si une décision a évolué (nouvel ADR si besoin) ; résumé **fait / reste**.
+5. **Fin d'étape** : `dotnet build`, `dotnet test`, `dotnet format --verify-no-changes`, `npm run lint`, `npm test`, `npm run build` verts ; critères cochés dans le fichier de phase ; `docs/` mis à jour si une décision a évolué (nouvel ADR si besoin) ; résumé **fait / reste** ; **récapitulatif de consommation** (voir ci-dessous).
 6. **Ne pas anticiper** les phases suivantes au-delà de ce qui est nécessaire (pas d'abstraction spéculative).
 7. **Informations manquantes** : poser la question plutôt qu'inventer un comportement, un port, un chemin ou un paramètre d'infrastructure.
 8. **Licence ou API non conforme à la spec** : le signaler, ne pas le contourner.
 9. **Changement à risque** (droits, exposition réseau, suppression de données) : l'annoncer en une ligne en tête de réponse et attendre l'accord avant de l'appliquer.
-10. **Fin du workflow d'une étape** (PR fusionnée, tag posé) : s'arrêter, faire le bilan et donner le prompt à utiliser pour l'étape suivante.
+10. **Fin du workflow d'une étape** (PR fusionnée, tag éventuel posé) : s'arrêter, faire le bilan, **recommander le modèle** pour l'étape suivante avec sa justification (le plus économique pour le front, le CRUD, le packaging et la doc ; le plus capable pour la sécurité, la cryptographie, le protocole et les bugs difficiles), puis donner le prompt de l'étape suivante.
+11. **Récapitulatif de consommation** en fin d'étape : durée de la session, tokens (entrée, sortie, lecture et écriture de cache), coût équivalent API et taille du contexte, lus via `get_session` ; demander à l'utilisateur le pourcentage de quota affiché. Budget cible : **10 % du quota hebdomadaire par jour**. Le suivi est conservé dans la mémoire Claude Code du dépôt, **jamais dans un fichier du dépôt**.
+12. **Continuité** : en fin de session, mettre à jour la note de mémoire d'avancement (sous-étape, branche, PR, décisions prises, prochaine action) pour qu'une nouvelle session reparte sans relire tout le projet.
 
 ## Git et pull requests
 
-- **Branches** : `feature/etape-N-sujet` pour une étape, `feature/sujet`, `fix/sujet` ou `docs/sujet` sinon. Une branche par sujet, **jamais réutilisée** après fusion.
+- **Branches** : `feature/etape-Nx-sujet` pour une sous-étape (ex. `feature/etape-01a-auth-serveur`), `feature/sujet`, `fix/sujet` ou `docs/sujet` sinon. Une branche par sujet, **jamais réutilisée** après fusion.
 - **Commits** : Conventional Commits, message en français (`feat: ajoute l'enrôlement TOTP`, `fix: ...`, `docs: ...`, `test: ...`, `refactor: ...`, `chore: ...`, `ci: ...`, `security: ...`).
 - **Aucun identifiant de modèle d'IA** dans les commits, les PR ou les fichiers : pas de ligne `Co-Authored-By` d'IA, pas de mention d'assistant ou de session.
 - **Pull requests** : Claude ouvre les PR lui-même vers `main`, avec un titre au format Conventional Commits et une description en français (contexte, changements, tests, reste à faire).
@@ -133,7 +137,7 @@ Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi 
 ## Versions et publication
 
 - **SemVer**, tag annoté `vX.Y.Z` posé sur `main` **après fusion et CI verte** de `main`. Le push du tag publie l'image serveur sur GHCR (workflow `release.yml`).
-- **Étape N fusionnée** : `v0.N.0` (`v0.10.0` après `v0.9.0`).
+- **Phase N terminée** (dernière sous-étape fusionnée) : `v0.N.0` (`v0.10.0` après `v0.9.0`). Sous-étape intermédiaire fusionnée : pas de tag.
 - **Correctif fusionné** (`fix/`) touchant l'application : version de correctif (`v0.N.1`, `v0.N.2`...).
 - **Docs ou CI seules** : pas de tag.
 - **`v1.0.0`** quand tous les lots (L0 à L6) sont terminés et validés. Ensuite : étape = version mineure ; rupture (migration irréversible, variable de configuration supprimée ou renommée) = version majeure.
