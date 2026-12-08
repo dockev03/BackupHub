@@ -225,6 +225,14 @@ public sealed class CertificateAuthorityTests : IDisposable
         AgentChannelTrust.FindPinnedCa(forged, AgentChannelTrust.ParseFingerprint(authority.Fingerprint)).Should().BeNull();
     }
 
+    [Fact]
+    public void ExtensionOid_ArcsFitIn32Bits()
+    {
+        // Windows CryptoAPI fails on larger arcs (a 2.25 UUID arc made every extension of the certificate unreadable).
+        AgentChannelTrust.CaCertificateExtensionOid.Split('.')
+            .Should().OnlyContain(arc => uint.TryParse(arc, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("AB:CD")]

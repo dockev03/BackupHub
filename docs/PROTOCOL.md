@@ -66,7 +66,7 @@ Le certificat signé ne reprend ni le sujet ni les extensions de la requête : `
 
 ### Vérification de la CA avant l'envoi du jeton
 
-L'agent reçoit à l'installation l'URL du serveur, le jeton et l'**empreinte SHA-256 de la CA** interne. Les piles TLS retirent la racine auto-signée de la chaîne envoyée par le serveur : le certificat du canal agents embarque donc la CA (certificat DER) dans une **extension privée non critique**, OID `2.25.30842269305533031980836669327786822674`. Avant d'appeler `Enroll`, pendant la poignée de main TLS, l'agent :
+L'agent reçoit à l'installation l'URL du serveur, le jeton et l'**empreinte SHA-256 de la CA** interne. Les piles TLS retirent la racine auto-signée de la chaîne envoyée par le serveur : le certificat du canal agents embarque donc la CA (certificat DER) dans une **extension privée non critique**, OID `1.2.840.113556.1.8000.2554.5940.327.48164.16833.46061.6962874.6474770`. Avant d'appeler `Enroll`, pendant la poignée de main TLS, l'agent :
 
 1. extrait la CA de cette extension ;
 2. compare son SHA-256 à l'empreinte fournie (comparaison à temps constant) ;

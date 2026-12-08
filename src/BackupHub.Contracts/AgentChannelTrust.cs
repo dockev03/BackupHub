@@ -13,8 +13,11 @@ namespace BackupHub.Contracts;
 /// </summary>
 public static class AgentChannelTrust
 {
-    /// <summary>Private OID (UUID-based arc 2.25, no registration needed) of the extension holding the CA certificate (DER).</summary>
-    public const string CaCertificateExtensionOid = "2.25.30842269305533031980836669327786822674";
+    /// <summary>
+    /// Private OID of the extension holding the CA certificate (DER), derived from a GUID under the arc Microsoft
+    /// documents for unregistered private OIDs. Not the UUID arc 2.25: Windows cannot read its 128-bit arc.
+    /// </summary>
+    public const string CaCertificateExtensionOid = "1.2.840.113556.1.8000.2554.5940.327.48164.16833.46061.6962874.6474770";
 
     /// <summary>Parses a SHA-256 fingerprint written as hex, with or without colons (as the UI shows it).</summary>
     /// <exception cref="FormatException">Not 32 bytes of hex.</exception>
