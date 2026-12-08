@@ -408,7 +408,8 @@
         "dependencies": {
           "BackupHub.Agent.Ipc": "[1.0.0, )",
           "BackupHub.Contracts": "[1.0.0, )",
-          "Microsoft.Extensions.Hosting": "[10.0.15, )"
+          "Microsoft.Extensions.Hosting": "[10.0.15, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
         }
       },
       "backuphub.agent.ipc": {
@@ -466,6 +467,12 @@
           "Microsoft.Extensions.Logging.EventSource": "10.0.15",
           "Microsoft.Extensions.Options": "10.0.15"
         }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
       }
     }
   }

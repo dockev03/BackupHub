@@ -54,9 +54,9 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six s
 
 - [ ] Agent Linux enrôlé et visible « en ligne » en moins de 5 s après démarrage.
 - [ ] Agent Windows 11 enrôlé et visible « en ligne ».
-- [ ] Jeton expiré, inconnu ou déjà consommé : refus avec message générique (tests).
-- [ ] Enrôlement avec une mauvaise empreinte de CA : l'agent refuse de se connecter et n'envoie pas le jeton (test).
-- [ ] Enrôlement fonctionnel avec un serveur adressé par IP (sans nom de domaine).
+- [x] Jeton expiré, inconnu ou déjà consommé : refus avec message générique (tests).
+- [x] Enrôlement avec une mauvaise empreinte de CA : l'agent refuse de se connecter et n'envoie pas le jeton (test).
+- [x] Enrôlement fonctionnel avec un serveur adressé par IP (sans nom de domaine).
 - [ ] RPC `AgentGateway` sans certificat, avec certificat d'une autre CA ou révoqué : refus (tests d'intégration).
 - [ ] L'identité de l'agent est issue du certificat : un message prétendant un autre `agent_id` n'a aucun effet (test).
 - [ ] Arrêt de l'agent : passage « hors ligne » dans l'UI sous 90 s ; redémarrage : retour en ligne automatique.
@@ -82,3 +82,12 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six s
 - **Audit** : `EnrollmentTokenCreated`, `AgentEnrolled`, `AgentEnrollmentRefused` (raison `token` ou `request`). Le refus d'un jeton inconnu est un événement de plateforme (sans tenant).
 - **Couverture des critères** : jeton expiré, inconnu ou consommé (côté serveur), serveur adressé par IP (côté serveur, avec un client de test qui vérifie l'empreinte comme le fera l'agent) et absence de jeton dans les logs serveur sont testés ; les critères qui portent sur l'agent lui-même sont cochés à partir de la 2a-2.
 
+### 2a-2 Enrôlement (agent)
+
+- **Commandes** : `agent [run] --config <agent.json>` (service) et `agent enroll --config <agent.json> [--token-stdin]` (une seule fois, lancée par les installeurs). Le jeton vient de la variable `AGENT_ENROLL_TOKEN`, retirée de l'environnement dès sa lecture, ou de l'entrée standard ; un argument `--token` est refusé (les arguments d'un processus sont lisibles par les autres utilisateurs). Codes de sortie : `0` succès, `1` échec, `2` usage, `3` agent déjà enrôlé.
+- **Configuration** : `agent.json` est la seule source de configuration (ni variable d'environnement ni argument ne peuvent élargir racines ou hooks). Validation au démarrage : `serverUrl` en https sans chemin, empreinte SHA-256 de la CA, chemins absolus et déjà normalisés (pas de segment `..`), noms et commandes de hooks, délais de 1 s à 24 h, `docker.allowExec` et `docker.allowStopContainers` refusés sans `docker.enabled`. Les sections `tray` et `updates` sont ignorées jusqu'aux phases 09 et 10.
+- **Identité** : clé ECDSA P-256 générée sur la machine, requête PKCS#10 sans information sensible (le serveur ignore le sujet). Stockage dans `<dataDirectory>/identity` : `agent.key`, `ca.crt`, puis `agent.crt` écrit en dernier, qui marque un enrôlement complet. Chaque fichier est écrit dans un fichier temporaire vidé sur disque puis renommé. Linux : clé PKCS#8 en `0600`, dossier en `0700`. Windows : clé chiffrée par DPAPI (portée machine, entropie propre à l'agent), dossier sans héritage réservé à SYSTEM, Administrateurs et au compte de l'agent. Paquet ajouté : `System.Security.Cryptography.ProtectedData` (MIT), validé par le propriétaire.
+- **Vérification de la CA** : pendant la poignée de main TLS, l'agent exige un nom (IP ou DNS) conforme au certificat du serveur et la CA embarquée à l'empreinte attendue, signataire du certificat (`AgentChannelTrust`). Sinon la connexion est coupée avant toute requête : le jeton n'est pas envoyé (test d'intégration avec le vrai serveur).
+- **Contrôle de la réponse** : rien n'est stocké si la CA renvoyée n'a pas l'empreinte attendue, si le certificat ne nomme pas l'`agent_id`, ne porte pas la clé générée, n'est pas en client auth ou n'est pas signé par la CA (tests).
+- **Mode service** : `run` refuse de démarrer tant que l'agent n'est pas enrôlé, ou si l'identité est incomplète ou incohérente (certificat d'une autre clé). La connexion `Connect` arrive en 2b-1, `UseSystemd` et `UseWindowsService` en 2b-2.
+- **Couverture des critères** : mauvaise empreinte (jeton non envoyé, non consommé), serveur adressé par IP, nom absent du certificat, jeton refusé, agent déjà enrôlé et absence du jeton dans les logs de l'agent et du serveur sont testés de bout en bout (`AgentEnrollmentTests`). Le critère « aucun secret dans les logs » reste ouvert jusqu'au canal mTLS (2b-1), qui fera transiter d'autres secrets.

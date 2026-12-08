@@ -674,6 +674,18 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
+      "backuphub.agent": {
+        "type": "Project",
+        "dependencies": {
+          "BackupHub.Agent.Ipc": "[1.0.0, )",
+          "BackupHub.Contracts": "[1.0.0, )",
+          "Microsoft.Extensions.Hosting": "[10.0.15, )",
+          "System.Security.Cryptography.ProtectedData": "[10.0.15, )"
+        }
+      },
+      "backuphub.agent.ipc": {
+        "type": "Project"
+      },
       "backuphub.application": {
         "type": "Project",
         "dependencies": {
@@ -803,6 +815,12 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.15, 11.0.0)",
           "Npgsql": "10.0.4"
         }
+      },
+      "System.Security.Cryptography.ProtectedData": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "AG49oTxB0R4YQJzeIIHRgqyaI3SOT8Q8vEfGUcju2WxOvsBkDJU4FKTQ8gYQAYCxmHOHqyJL0UDGcCf8nzRoiw=="
       }
     }
   }
