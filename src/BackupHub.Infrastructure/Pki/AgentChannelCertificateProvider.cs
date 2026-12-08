@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Contracts;
 using BackupHub.Infrastructure.Tls;
@@ -55,13 +56,10 @@ public sealed partial class AgentChannelCertificateProvider(
             existing.Dispose();
         }
 
-        using var created = authority.IssueServerCertificate(settings.ChannelSubjectAltNames, Lifetime);
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        using var created = authority.IssueServerCertificate(settings.ChannelSubjectAltNames, Lifetime, key);
         PrivateFiles.CreateDirectory(settings.ChannelDirectory);
-        using (var key = created.GetECDsaPrivateKey()!)
-        {
-            PrivateFiles.Write(keyPath, key.ExportPkcs8PrivateKeyPem());
-        }
-
+        PrivateFiles.Write(keyPath, key.ExportPkcs8PrivateKeyPem());
         File.WriteAllText(certPath, created.ExportCertificatePem());
         var names = string.Join(", ", settings.ChannelSubjectAltNames);
         LogGenerated(logger, names);

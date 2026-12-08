@@ -91,15 +91,18 @@ public sealed partial class InternalCertificateAuthority(
             new DateTimeOffset(certificate.NotAfter.ToUniversalTime()));
     }
 
-    /// <summary>Issues the TLS certificate of the agents channel, with its private key.</summary>
-    internal X509Certificate2 IssueServerCertificate(IReadOnlyCollection<string> names, TimeSpan lifetime)
+    /// <summary>
+    /// Issues the TLS certificate of the agents channel for <paramref name="key"/> (public part only: the caller keeps
+    /// and stores the key, which stays exportable that way on every platform).
+    /// </summary>
+    internal X509Certificate2 IssueServerCertificate(IReadOnlyCollection<string> names, TimeSpan lifetime, ECDsa key)
     {
+        ArgumentNullException.ThrowIfNull(key);
         if (names.Count == 0)
         {
             throw new InvalidOperationException("At least one subject alternative name is required.");
         }
 
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var request = new CertificateRequest(new X500DistinguishedName($"CN={EscapeCommonName(names.First())}"), key, HashAlgorithmName.SHA256);
         var sanBuilder = new SubjectAlternativeNameBuilder();
         foreach (var name in names)
@@ -121,9 +124,7 @@ public sealed partial class InternalCertificateAuthority(
         // The CA itself, for the agent's fingerprint check before enrolment (AgentChannelTrust).
         request.CertificateExtensions.Add(new X509Extension(new Oid(AgentChannelTrust.CaCertificateExtensionOid), Certificate.RawData, false));
 
-        using var publicOnly = Sign(request, lifetime);
-        using var withKey = publicOnly.CopyWithPrivateKey(key);
-        return X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pkcs12), null);
+        return Sign(request, lifetime);
     }
 
     public void Dispose()
