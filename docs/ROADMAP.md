@@ -33,7 +33,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 02a-1 | Serveur : CA interne et certificat du canal agents (port 9443, SAN IP/DNS) ; jetons d'enrôlement (API, audit) ; RPC `Enroll` (signature de CSR, limitation de débit, refus générique) | L | Fait |
 | 02a-2 | Agent : hôte générique et `agent.json` validé ; clé privée et CSR, stockage protégé (`0600` Linux, DPAPI machine Windows) ; enrôlement avec vérification de l'empreinte CA avant envoi du jeton | M | Fait |
 | 02b-1a | Serveur : `AgentGateway` mTLS (chaîne vers la CA, révocation en base, identité et tenant issus du certificat) ; `Connect` (`Hello`, `Heartbeat`, `Welcome`) et registre à flux unique | M | Fait |
-| 02b-1b | Agent : boucle de connexion (keepalive, backoff, gigue, `Unauthenticated` fatal), détection des versions restic/rclone, test bout en bout « en ligne en moins de 5 s » | M | À faire |
+| 02b-1b | Agent : boucle de connexion (keepalive, backoff, gigue, `Unauthenticated` fatal), détection des versions restic/rclone, test bout en bout « en ligne en moins de 5 s » | M | Fait |
 | 02b-2 | `RenewCertificate` et renouvellement automatique ; révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) ; `UseSystemd` / `UseWindowsService` | M | À faire |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | À faire |
 | 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | À faire |

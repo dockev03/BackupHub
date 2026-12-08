@@ -118,6 +118,8 @@ Le script :
     "/etc"
   ],
   "restoreDirectory": "/var/lib/backuphub-agent/restore",
+  "resticPath": "/opt/backuphub-agent/restic",
+  "rclonePath": "/opt/backuphub-agent/rclone",
   "hooks": {
     "pre-maintenance": {
       "command": "/usr/local/sbin/pre-backup.sh",
@@ -139,7 +141,7 @@ Le script :
 }
 ```
 
-Les racines ci-dessus sont des exemples ; adapter à chaque machine. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
+Les racines ci-dessus sont des exemples ; adapter à chaque machine (64 racines et 64 hooks au plus). `resticPath` et `rclonePath` sont optionnels : par défaut, l'agent prend les binaires posés à côté de son exécutable, jamais ceux du `PATH`. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
 
 ### Enrôlement et démarrage de l'agent
 
@@ -155,7 +157,7 @@ sudo AGENT_ENROLL_TOKEN='<jeton>' /opt/backuphub-agent/backuphub-agent enroll --
 /opt/backuphub-agent/backuphub-agent run --config /etc/backuphub-agent/agent.json
 ```
 
-`enroll` vérifie l'empreinte de la CA (`caFingerprint`) avant d'envoyer le jeton, puis enregistre l'identité dans `<dataDirectory>/identity` (clé `0600` sous Linux, chiffrée par DPAPI machine sous Windows). Codes de sortie : `0` succès, `1` échec, `2` usage, `3` agent déjà enrôlé. `run` refuse de démarrer tant que l'agent n'est pas enrôlé.
+`enroll` vérifie l'empreinte de la CA (`caFingerprint`) avant d'envoyer le jeton, puis enregistre l'identité dans `<dataDirectory>/identity` (clé `0600` sous Linux, chiffrée par DPAPI machine sous Windows). Codes de sortie : `0` succès, `1` échec, `2` usage, `3` agent déjà enrôlé. `run` refuse de démarrer tant que l'agent n'est pas enrôlé ; il se reconnecte seul après une coupure (backoff de 1 s à 60 s) et sort avec le code `4` si le serveur refuse son identité (agent révoqué ou inconnu) : un redémarrage n'y changerait rien, il faut ré-enrôler l'agent.
 
 ### Variante Docker (optionnelle)
 
