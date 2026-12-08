@@ -122,7 +122,9 @@ message JobEvent {
 
 Les `JobEvent` produits hors connexion sont persistés localement et rejoués à la reconnexion, dans l'ordre. Le serveur les traite de façon **idempotente** (clé `run_id` + `type`).
 
-Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en premier, `AgentInfo`, racines, hooks ou heartbeat invalides, message inattendu -> `INVALID_ARGUMENT` ; version majeure incompatible -> `FAILED_PRECONDITION` avec la version parlée par le serveur ; certificat absent, d'une autre CA, inconnu, révoqué ou agent non `Active` -> `UNAUTHENTICATED` (fatal pour l'agent) ; flux remplacé par une connexion plus récente du même agent -> `ABORTED`.
+Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en premier, `AgentInfo`, racines, hooks ou heartbeat invalides, message inattendu -> `INVALID_ARGUMENT` ; version majeure incompatible -> `FAILED_PRECONDITION` avec la version parlée par le serveur ; certificat absent, d'une autre CA, inconnu, révoqué ou agent non `Active` -> `UNAUTHENTICATED` (fatal pour l'agent) ; flux remplacé par une connexion plus récente du même agent -> `ABORTED` ; agent révoqué pendant que son flux est ouvert -> `UNAUTHENTICATED` (« Agent revoked. »), envoyé dès la révocation ; aucun message reçu pendant `BackupHub:Agents:OfflineAfter` (90 s par défaut) -> `UNAVAILABLE`, le flux est fermé et l'agent passe hors ligne.
+
+Côté serveur : l'état « en ligne » est la présence d'un flux ouvert dans le registre. Le délai `OfflineAfter` est réarmé à chaque message (`Hello`, `Heartbeat`) : une machine coupée ou un réseau perdu sans fermeture TCP fait passer l'agent hors ligne en 90 s au plus ; un arrêt propre de l'agent, immédiatement. La révocation écrit d'abord en base puis ferme le flux, et `Connect` relit le statut de l'agent après son inscription au registre : un agent révoqué entre son `Hello` et cette inscription ne garde pas son flux.
 
 Côté agent : keepalive HTTP/2 (PING après 15 s de silence, réponse attendue sous 5 s) ; `Welcome` attendu 30 s au plus et vérifié (même `agent_id` que le certificat, même version majeure, intervalle de 5 s à 10 min). Seul `UNAUTHENTICATED` est fatal : l'agent s'arrête sans nouvelle tentative (code de sortie `4`). `FAILED_PRECONDITION` reconnecte au délai maximal ; `ABORTED`, coupure réseau, keepalive sans réponse, serveur non reconnu et fin du flux reconnectent avec le backoff ci-dessous, remis à zéro après chaque `Welcome` valide.
 
@@ -287,7 +289,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Élément | Valeur |
 |---|---|
 | Intervalle heartbeat | 30 s |
-| Agent considéré hors ligne | 90 s sans heartbeat |
+| Agent considéré hors ligne | 90 s sans message (`OfflineAfter`, plus long que l'intervalle de heartbeat) ; flux fermé en `UNAVAILABLE` |
 | Timeout `ListDirectory` | 10 s |
 | Taille page `ListDirectory` | 200 (max 500) |
 | Taille max message gRPC | 4 Mo |
