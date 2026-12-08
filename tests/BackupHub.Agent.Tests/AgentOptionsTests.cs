@@ -49,6 +49,7 @@ public sealed class AgentOptionsTests
     {
         "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",
         "dotted-root", "relative-hook", "hook-timeout", "hook-name", "docker-exec-without-docker", "relative-restore",
+        "relative-restic", "relative-rclone", "too-many-roots", "too-long-root", "too-many-hooks",
     };
 
     [Theory]
@@ -71,10 +72,37 @@ public sealed class AgentOptionsTests
             case "hook-name": options.Hooks["bad name"] = new AgentHookOptions { Command = Abs("bin", "true") }; break;
             case "docker-exec-without-docker": options.Docker.AllowExec = true; break;
             case "relative-restore": options.RestoreDirectory = "restore"; break;
+            case "relative-restic": options.ResticPath = "restic"; break;
+            case "relative-rclone": options.RclonePath = Abs("opt", "..", "rclone"); break;
+            case "too-many-roots":
+                for (var i = 0; i < AgentOptionsValidator.MaxAllowedRoots; i++)
+                {
+                    options.AllowedRoots.Add(Abs("srv" + i));
+                }
+
+                break;
+            case "too-long-root": options.AllowedRoots.Add(Abs(new string('a', AgentOptionsValidator.MaxRootLength))); break;
+            case "too-many-hooks":
+                for (var i = 0; i < AgentOptionsValidator.MaxHooks; i++)
+                {
+                    options.Hooks["hook" + i] = new AgentHookOptions { Command = Abs("bin", "true") };
+                }
+
+                break;
             default: throw new ArgumentOutOfRangeException(nameof(invalidCase));
         }
 
         Validate(options).Failed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AbsoluteToolPaths_AreAccepted()
+    {
+        var options = Valid();
+        options.ResticPath = Abs("opt", "agent", "restic");
+        options.RclonePath = Abs("usr", "bin", "rclone");
+
+        Validate(options).Succeeded.Should().BeTrue();
     }
 
     [Fact]

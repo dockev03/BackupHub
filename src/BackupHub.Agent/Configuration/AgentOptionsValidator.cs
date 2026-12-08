@@ -9,6 +9,13 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
 {
     public const int MaxHookTimeoutSeconds = 24 * 3600;
 
+    /// <summary>What the server accepts in <c>Hello</c> (PROTOCOL.md): beyond it the agent could never connect.</summary>
+    public const int MaxAllowedRoots = 64;
+
+    public const int MaxRootLength = 4096;
+
+    public const int MaxHooks = 64;
+
     public ValidateOptionsResult Validate(string? name, AgentOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -44,12 +51,26 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("restoreDirectory must be an absolute, normalized path.");
         }
 
+        if (options.AllowedRoots.Count > MaxAllowedRoots)
+        {
+            failures.Add($"allowedRoots: {MaxAllowedRoots} roots at most.");
+        }
+
         foreach (var root in options.AllowedRoots)
         {
-            if (!IsAbsoluteNormalized(root))
+            if (root?.Length > MaxRootLength)
+            {
+                failures.Add($"allowedRoots: a root is longer than {MaxRootLength} characters.");
+            }
+            else if (!IsAbsoluteNormalized(root))
             {
                 failures.Add($"allowedRoots: '{root}' must be an absolute, normalized path.");
             }
+        }
+
+        if (options.Hooks.Count > MaxHooks)
+        {
+            failures.Add($"hooks: {MaxHooks} hooks at most.");
         }
 
         foreach (var (hookName, hook) in options.Hooks)
@@ -68,6 +89,16 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             {
                 failures.Add($"hooks.{hookName}.timeoutSeconds must be between 1 and {MaxHookTimeoutSeconds}.");
             }
+        }
+
+        if (options.ResticPath is not null && !IsAbsoluteNormalized(options.ResticPath))
+        {
+            failures.Add("resticPath must be the absolute path of the restic executable.");
+        }
+
+        if (options.RclonePath is not null && !IsAbsoluteNormalized(options.RclonePath))
+        {
+            failures.Add("rclonePath must be the absolute path of the rclone executable.");
         }
 
         if (!options.Docker.Enabled && (options.Docker.AllowExec || options.Docker.AllowStopContainers))
