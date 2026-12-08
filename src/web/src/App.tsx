@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { AgentDetailPage } from '@/agents/AgentDetailPage'
+import { AgentsPage } from '@/agents/AgentsPage'
 import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatcher } from '@/auth/guards'
 import { BrandProvider } from '@/brand/BrandProvider'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -76,7 +78,8 @@ export function AppRoutes() {
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
             <Route index element={<PlaceholderPage id="dashboard" />} />
-            <Route path="agents" element={<PlaceholderPage id="agents" />} />
+            <Route path="agents" element={<AgentsPage />} />
+            <Route path="agents/:id" element={<AgentDetailPage />} />
             <Route path="jobs" element={<PlaceholderPage id="jobs" />} />
             <Route path="runs" element={<PlaceholderPage id="runs" />} />
             <Route path="destinations" element={<PlaceholderPage id="destinations" />} />

@@ -25,6 +25,11 @@ export const auditActions = [
   'AgentEnrollmentRefused',
   'AgentCertificateRenewed',
   'AgentRevoked',
+  'AgentRenamed',
+  'AgentLabelCreated',
+  'AgentLabelUpdated',
+  'AgentLabelDeleted',
+  'AgentLabelsAssigned',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

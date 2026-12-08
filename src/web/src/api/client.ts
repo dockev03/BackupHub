@@ -58,7 +58,7 @@ export function reportUnauthorized(): void {
 }
 
 export interface ApiRequest {
-  method?: 'GET' | 'PUT' | 'POST' | 'DELETE'
+  method?: 'GET' | 'PUT' | 'POST' | 'PATCH' | 'DELETE'
   /** Sent as JSON. */
   json?: unknown
   /** Sent as is (a file). */

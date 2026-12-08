@@ -248,3 +248,42 @@ for (const scheme of ['light', 'dark'] as const) {
     await context.close()
   })
 }
+
+test('agents page: groups, then the "Add an agent" wizard shows the archive command with the token on stdin', async ({
+  page,
+}) => {
+  await signIn(page)
+  await page.getByRole('link', { name: 'Agents' }).click()
+  await expect(page).toHaveURL(/\/agents$/)
+  await expect(page.getByText("Aucun agent enrôlé pour l'instant.", { exact: false })).toBeVisible()
+
+  // A group, created from the manager.
+  await page.getByRole('button', { name: 'Groupes et étiquettes' }).click()
+  const groups = page.getByRole('region', { name: 'Groupes' })
+  await groups.getByLabel('Nouveau groupe').fill('Production')
+  await groups.getByRole('radio', { name: 'Orange' }).check({ force: true })
+  await groups.getByRole('button', { name: 'Ajouter' }).click()
+  await expect(groups.getByText('Production')).toBeVisible()
+  await page.getByRole('button', { name: 'Fermer' }).click()
+  await expect(page.getByLabel('Groupe')).toContainText('Production')
+
+  // The wizard: a real token, the command for the platform, the token only on the standard input.
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ajouter un agent' })
+  await dialog.getByLabel('Libellé du jeton').fill('Serveur web')
+  await dialog.getByLabel('Dossiers à sauvegarder').fill('/srv')
+  await dialog.getByRole('button', { name: 'Générer le jeton' }).click()
+
+  const command = dialog.getByTestId('install-command')
+  await expect(command).toContainText('tar xzf <archive>.tar.gz')
+  await expect(command).toContainText("printf '%s' '")
+  await expect(command).toContainText('| sudo ./install.sh --server https://127.0.0.1:9443')
+  await expect(command).toContainText("--allowed-root '/srv' --token-stdin")
+  expect(await command.innerText()).not.toMatch(/--token(?!-stdin)/)
+  await expect(dialog.getByText("En attente de l'agent…")).toBeVisible()
+
+  // Closing forgets the token: the wizard starts again from its form.
+  await dialog.getByRole('button', { name: 'Fermer' }).click()
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  await expect(page.getByTestId('install-command')).toHaveCount(0)
+})
