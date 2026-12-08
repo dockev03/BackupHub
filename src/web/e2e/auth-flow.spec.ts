@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { freshTotpCode } from './totp.ts'
 
 // A real server, a real database, the built front. The scenarios build on each other (one account, created once by
@@ -17,6 +17,37 @@ async function signInWithPassword(page: Page) {
   await page.getByLabel('Identifiant').fill(userName)
   await page.getByLabel('Mot de passe').fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
+}
+
+/** Counts the API requests a page has in flight, so a test can wait until none is left. */
+function trackApiRequests(page: Page) {
+  let inFlight = 0
+  const isApi = (url: string) => new URL(url).pathname.startsWith('/api/')
+  page.on('request', (request) => {
+    if (isApi(request.url())) inFlight++
+  })
+  const done = (request: { url(): string }) => {
+    if (isApi(request.url())) inFlight--
+  }
+  page.on('requestfinished', done)
+  page.on('requestfailed', done)
+  return () => inFlight
+}
+
+/**
+ * Ends the session by removing its cookie. Every authenticated response renews that cookie (the security stamp is
+ * checked, and the cookie re-issued, on each request), so a response still in flight would put it back: the cookie
+ * is removed once no API request is pending, then the removal is checked after the requests started meanwhile.
+ */
+async function expireSession(context: BrowserContext, apiInFlight: () => number) {
+  await expect
+    .poll(async () => {
+      await expect.poll(apiInFlight).toBe(0)
+      await context.clearCookies({ name: '__Host-session' })
+      await expect.poll(apiInFlight).toBe(0)
+      return (await context.cookies()).some((cookie) => cookie.name === '__Host-session')
+    })
+    .toBe(false)
 }
 
 async function signIn(page: Page) {
@@ -160,6 +191,7 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
   page,
   context,
 }) => {
+  const apiInFlight = trackApiRequests(page)
   await signIn(page)
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Marque' }).click()
@@ -168,9 +200,7 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
   // A draft is typed, then the session dies (here: the session cookie disappears).
   const name = page.getByLabel('Nom du produit')
   await name.fill('Nom en cours de saisie')
-  // No request in flight: a late response would renew the session cookie (sliding expiration) right after it is removed.
-  await page.waitForLoadState('networkidle')
-  await context.clearCookies({ name: '__Host-session' })
+  await expireSession(context, apiInFlight)
 
   // The next authenticated call is answered with 401.
   await page.getByRole('button', { name: 'Enregistrer' }).click()
@@ -187,9 +217,7 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
   await expect(page.getByLabel('Nom du produit')).toHaveValue('Nom en cours de saisie')
 
   // An expired session also stops plain navigation: the audit page redirects, remembering where to come back.
-  // No request in flight: a late response would renew the session cookie (sliding expiration) right after it is removed.
-  await page.waitForLoadState('networkidle')
-  await context.clearCookies({ name: '__Host-session' })
+  await expireSession(context, apiInFlight)
   await page.getByRole('link', { name: 'Audit' }).click()
   await expect(page).toHaveURL(/\/login\?expired=1&returnTo=%2Faudit/)
 })
