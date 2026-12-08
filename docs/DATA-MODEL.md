@@ -2,7 +2,7 @@
 
 PostgreSQL via EF Core. Identifiants en UUID v7 (triables chronologiquement). Horodatages en UTC (`timestamptz`).
 
-**Multi-tenant (ADR-0014)** : toutes les entités décrites ici appartiennent à un tenant et portent une colonne `TenantId` (uuid, non nul, indexée), y compris les entités filles, sauf mention contraire. Elle n'est pas répétée dans les tableaux. Les index uniques sont préfixés par `TenantId`. Exceptions : `Tenant` lui-même, `AuditEntry` (`TenantId` nullable pour les événements de plateforme) et les réglages d'instance (`BrandSettings`, `SmtpSettings`) qui restent globaux en v1.
+**Multi-tenant (ADR-0014)** : toutes les entités décrites ici appartiennent à un tenant et portent une colonne `TenantId` (uuid, non nul, indexée), y compris les entités filles, sauf mention contraire. Elle n'est pas répétée dans les tableaux. Les index uniques sont préfixés par `TenantId`. Exceptions : `Tenant` lui-même, `AuditEntry` (`TenantId` nullable pour les événements de plateforme) et les réglages d'instance (`BrandSettings`, `SmtpSettings`) qui restent globaux en v1. Deux index uniques sont globaux par nature : `EnrollmentToken.TokenHash` et `AgentCertificate.Thumbprint`, consultés avant que le tenant soit connu (le jeton ou le certificat le désignent).
 
 ## Diagramme
 
@@ -49,6 +49,8 @@ Champs Identity standards + `TenantId`, `DisplayName`, `CreatedAt`, `LastLoginAt
 | CreatedAt / ExpiresAt | timestamptz | |
 | ConsumedAt | timestamptz? | |
 | ConsumedByAgentId | uuid? | |
+
+`ConsumedAt` sert de jeton de concurrence : deux enrôlements simultanés avec le même jeton n'en consomment qu'un. `CreatedBy` n'est pas une clé étrangère (l'historique survit au compte).
 
 ### Agent
 

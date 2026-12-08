@@ -60,7 +60,19 @@ message AgentInfo {
 }
 ```
 
-Erreurs : jeton inconnu, expiré ou déjà consommé -> `PERMISSION_DENIED` avec message générique (ne pas révéler lequel des trois).
+Erreurs : jeton inconnu, expiré ou déjà consommé -> `PERMISSION_DENIED` avec message générique (ne pas révéler lequel des trois). Requête de certificat invalide (signature, clé faible) ou `AgentInfo` invalide -> `INVALID_ARGUMENT`, le jeton reste utilisable. Trop de tentatives depuis une même adresse -> `RESOURCE_EXHAUSTED`.
+
+Le certificat signé ne reprend ni le sujet ni les extensions de la requête : `CN` = `agent_id`, EKU client auth. L'agent appartient au tenant du jeton.
+
+### Vérification de la CA avant l'envoi du jeton
+
+L'agent reçoit à l'installation l'URL du serveur, le jeton et l'**empreinte SHA-256 de la CA** interne. Les piles TLS retirent la racine auto-signée de la chaîne envoyée par le serveur : le certificat du canal agents embarque donc la CA (certificat DER) dans une **extension privée non critique**, OID `2.25.30842269305533031980836669327786822674`. Avant d'appeler `Enroll`, pendant la poignée de main TLS, l'agent :
+
+1. extrait la CA de cette extension ;
+2. compare son SHA-256 à l'empreinte fournie (comparaison à temps constant) ;
+3. vérifie que le certificat du serveur est signé par cette CA, valide, et que le nom (IP ou DNS) correspond.
+
+Si l'une de ces étapes échoue, la connexion est coupée et le jeton n'est jamais envoyé. Après l'enrôlement, l'agent épingle `ca_certificate_der` et ne fait plus confiance qu'à cette CA. Implémentation de référence : `AgentChannelTrust` (`BackupHub.Contracts`).
 
 ## Flux principal `Connect`
 
