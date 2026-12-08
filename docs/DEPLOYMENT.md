@@ -140,6 +140,22 @@ Le script :
 
 Les racines ci-dessus sont des exemples ; adapter à chaque machine. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
 
+### Enrôlement et démarrage de l'agent
+
+L'agent a deux commandes. Le jeton d'enrôlement ne passe jamais en argument (visible dans `ps`) : il est lu dans la variable `AGENT_ENROLL_TOKEN` ou sur l'entrée standard.
+
+```bash
+# Une seule fois, après la création de agent.json (fait par le script d'installation)
+sudo AGENT_ENROLL_TOKEN='<jeton>' /opt/backuphub-agent/backuphub-agent enroll --config /etc/backuphub-agent/agent.json
+```
+
+```bash
+# Service
+/opt/backuphub-agent/backuphub-agent run --config /etc/backuphub-agent/agent.json
+```
+
+`enroll` vérifie l'empreinte de la CA (`caFingerprint`) avant d'envoyer le jeton, puis enregistre l'identité dans `<dataDirectory>/identity` (clé `0600` sous Linux, chiffrée par DPAPI machine sous Windows). Codes de sortie : `0` succès, `1` échec, `2` usage, `3` agent déjà enrôlé. `run` refuse de démarrer tant que l'agent n'est pas enrôlé.
+
 ### Variante Docker (optionnelle)
 
 Possible pour les hôtes où l'on ne veut rien installer : montage de `/` en lecture seule sur `/host`, racines exprimées sous `/host/...`. Limite : les hooks nécessitant `docker exec` imposent de monter le socket Docker, ce qui équivaut à des droits root sur l'hôte. À documenter et réserver aux cas justifiés.
