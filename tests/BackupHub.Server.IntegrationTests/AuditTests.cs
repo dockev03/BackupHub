@@ -185,7 +185,7 @@ public sealed class AuditTests(PostgresFixture postgres)
 
     private static async Task<List<AuditEntry>> EntriesAsync(ServerFactory factory)
     {
-        await using var scope = factory.Services.CreateAsyncScope();
+        await using var scope = TestTenants.Scope(factory);
         var db = scope.ServiceProvider.GetRequiredService<BackupHubDbContext>();
         var entries = await db.AuditEntries.AsNoTracking().ToListAsync(Ct);
         return entries.OrderBy(e => e.Timestamp).ThenBy(e => e.Id).ToList();

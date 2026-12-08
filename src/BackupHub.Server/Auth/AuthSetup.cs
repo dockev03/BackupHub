@@ -1,11 +1,13 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using BackupHub.Application.Audit;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Security;
 using BackupHub.Infrastructure;
 using BackupHub.Server.Audit;
 using BackupHub.Server.Configuration;
 using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -66,6 +68,25 @@ internal static class AuthSetup
 
         ConfigureCookie(services, IdentityConstants.ApplicationScheme, SessionCookieName, sliding: true);
         ConfigureCookie(services, IdentityConstants.TwoFactorUserIdScheme, TwoFactorCookieName, sliding: false);
+
+        // The security stamp check reads the user, so the tenant must be in scope before it runs; a session without
+        // tenant claim (issued before multi-tenant) is refused (S19).
+        services.PostConfigure<CookieAuthenticationOptions>(IdentityConstants.ApplicationScheme, cookie =>
+        {
+            var validateStamp = cookie.Events.OnValidatePrincipal;
+            cookie.Events.OnValidatePrincipal = async context =>
+            {
+                if (TenantResolutionMiddleware.FromPrincipal(context.Principal) is not { } tenantId)
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+                    return;
+                }
+
+                context.HttpContext.RequestServices.GetRequiredService<ITenantScope>().Enter(tenantId);
+                await validateStamp(context);
+            };
+        });
 
         services.Configure<SecurityStampValidatorOptions>(options =>
         {
@@ -141,6 +162,7 @@ internal static class AuthSetup
     {
         app.UseRateLimiter();
         app.UseAuthentication();
+        app.UseMiddleware<TenantResolutionMiddleware>();
         app.UseMiddleware<AntiforgeryValidationMiddleware>();
         app.UseAuthorization();
         return app;

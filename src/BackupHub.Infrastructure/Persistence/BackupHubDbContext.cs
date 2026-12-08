@@ -1,5 +1,7 @@
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
+using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -9,7 +11,7 @@ using AppRoles = BackupHub.Domain.Security.Roles;
 namespace BackupHub.Infrastructure.Persistence;
 
 /// <summary>Main EF Core context: Identity tables, then the entities added phase by phase.</summary>
-public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> options)
+public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> options, ITenantContext tenant)
     : IdentityDbContext<ApplicationUser, IdentityRole<Guid>, Guid>(options)
 {
     /// <summary>Fixed ids: roles are seeded by the migrations.</summary>
@@ -18,6 +20,15 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
         [AppRoles.Admin] = new("0193a1c0-0000-7000-8000-000000000001"),
         [AppRoles.Viewer] = new("0193a1c0-0000-7000-8000-000000000002"),
     };
+
+    /// <summary>
+    /// Tenant of the current scope, read by the global query filters at each query: closed by default, a query
+    /// without a resolved tenant throws (S19).
+    /// </summary>
+    internal Guid CurrentTenantId => tenant.TenantId;
+
+    /// <summary>Platform-level: tenants themselves are not tenant-owned.</summary>
+    public DbSet<Tenant> Tenants => Set<Tenant>();
 
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -34,6 +45,19 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
         builder.Entity<ApplicationUser>(user =>
         {
             user.Property(u => u.DisplayName).HasMaxLength(ApplicationUser.DisplayNameMaxLength);
+            // User names and e-mails stay unique across the instance (ADR-0014): Identity's own indexes are kept.
+            user.HasOne<Tenant>().WithMany().HasForeignKey(u => u.TenantId).OnDelete(DeleteBehavior.Restrict);
+            user.HasIndex(u => u.TenantId);
+            user.HasQueryFilter(u => u.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<Tenant>(entity =>
+        {
+            entity.ToTable("Tenants");
+            entity.HasKey(t => t.Id);
+            entity.Property(t => t.Id).ValueGeneratedNever();
+            entity.Property(t => t.Name).HasMaxLength(Tenant.NameMaxLength);
+            entity.HasData(new Tenant { Id = Tenant.DefaultId, Name = Tenant.DefaultName, CreatedAt = Tenant.DefaultCreatedAt });
         });
 
         builder.Entity<IdentityRole<Guid>>().HasData(AppRoles.All.Select(role => new IdentityRole<Guid>
@@ -53,8 +77,11 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             audit.Property(e => e.Target).HasMaxLength(AuditEntry.TargetMaxLength);
             audit.Property(e => e.SourceIp).HasMaxLength(AuditEntry.SourceIpMaxLength);
             audit.Property(e => e.Details).HasColumnType("jsonb");
-            audit.HasIndex(e => e.Timestamp);
-            audit.HasIndex(e => e.UserId);
+            audit.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            audit.HasIndex(e => new { e.TenantId, e.Timestamp });
+            audit.HasIndex(e => new { e.TenantId, e.UserId });
+            // A platform entry (no tenant) is shown to the default tenant in v1.
+            audit.HasQueryFilter(e => e.TenantId == CurrentTenantId || (e.TenantId == null && CurrentTenantId == Tenant.DefaultId));
         });
 
         builder.Entity<BrandSettings>(brand =>

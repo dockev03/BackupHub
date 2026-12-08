@@ -1,9 +1,11 @@
 using System.Security.Claims;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Branding;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Server.Configuration;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
@@ -69,6 +71,8 @@ internal static class AuthEndpoints
         LoginRequest? request,
         HttpContext context,
         SignInManager<ApplicationUser> signInManager,
+        IPlatformUserDirectory directory,
+        ITenantScope tenantScope,
         IAuditLog audit,
         CancellationToken cancellationToken)
     {
@@ -77,7 +81,14 @@ internal static class AuthEndpoints
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "User name and password are required.");
         }
 
-        var user = await signInManager.UserManager.FindByNameAsync(request.UserName);
+        // Nobody is signed in yet: the tenant is the one of the account that is found, then every query is filtered.
+        ApplicationUser? user = null;
+        if (await directory.ResolveTenantByUserNameAsync(request.UserName, cancellationToken) is { } tenantId)
+        {
+            tenantScope.Enter(tenantId);
+            user = await signInManager.UserManager.FindByNameAsync(request.UserName);
+        }
+
         var result = user is null
             ? SignInResult.Failed
             : await signInManager.PasswordSignInAsync(user, request.Password, isPersistent: false, lockoutOnFailure: true);
@@ -107,9 +118,11 @@ internal static class AuthEndpoints
         CodeRequest? request,
         HttpContext context,
         SignInManager<ApplicationUser> signInManager,
+        IPlatformUserDirectory directory,
+        ITenantScope tenantScope,
         IAuditLog audit,
         CancellationToken cancellationToken) =>
-        SecondFactorAsync(request, context, signInManager, audit, "totp",
+        SecondFactorAsync(request, context, signInManager, directory, tenantScope, audit, "totp",
             code => signInManager.TwoFactorAuthenticatorSignInAsync(NormalizeTotp(code), isPersistent: false, rememberClient: false),
             cancellationToken);
 
@@ -117,9 +130,11 @@ internal static class AuthEndpoints
         CodeRequest? request,
         HttpContext context,
         SignInManager<ApplicationUser> signInManager,
+        IPlatformUserDirectory directory,
+        ITenantScope tenantScope,
         IAuditLog audit,
         CancellationToken cancellationToken) =>
-        SecondFactorAsync(request, context, signInManager, audit, "recovery-code",
+        SecondFactorAsync(request, context, signInManager, directory, tenantScope, audit, "recovery-code",
             code => RecoveryCodeSignInAsync(signInManager, code),
             cancellationToken);
 
@@ -156,6 +171,8 @@ internal static class AuthEndpoints
         CodeRequest? request,
         HttpContext context,
         SignInManager<ApplicationUser> signInManager,
+        IPlatformUserDirectory directory,
+        ITenantScope tenantScope,
         IAuditLog audit,
         string method,
         Func<string, Task<SignInResult>> signIn,
@@ -166,7 +183,9 @@ internal static class AuthEndpoints
             return Results.Problem(statusCode: StatusCodes.Status400BadRequest, title: "A code is required.");
         }
 
-        var user = await signInManager.GetTwoFactorAuthenticationUserAsync();
+        var user = await EnterTwoFactorTenantAsync(context, directory, tenantScope, cancellationToken)
+            ? await signInManager.GetTwoFactorAuthenticationUserAsync()
+            : null;
         if (user is null)
         {
             // No pending password step (or it expired).
@@ -189,6 +208,28 @@ internal static class AuthEndpoints
         }
 
         return await FailedSignInAsync(result, user, user.UserName, method, audit, cancellationToken);
+    }
+
+    /// <summary>Takes the tenant from the account named by the pending password step (its cookie is protected).</summary>
+    private static async Task<bool> EnterTwoFactorTenantAsync(
+        HttpContext context,
+        IPlatformUserDirectory directory,
+        ITenantScope tenantScope,
+        CancellationToken cancellationToken)
+    {
+        var pending = await context.AuthenticateAsync(IdentityConstants.TwoFactorUserIdScheme);
+        if (!pending.Succeeded || !Guid.TryParse(pending.Principal?.FindFirstValue(ClaimTypes.Name), out var userId))
+        {
+            return false;
+        }
+
+        if (await directory.ResolveTenantByUserIdAsync(userId, cancellationToken) is not { } tenantId)
+        {
+            return false;
+        }
+
+        tenantScope.Enter(tenantId);
+        return true;
     }
 
     private static async Task<IResult> FailedSignInAsync(

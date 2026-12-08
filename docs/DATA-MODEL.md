@@ -30,10 +30,9 @@ Destination ──1..n──> BackupJob ──1..n──> JobRun
 |---|---|---|
 | Id | uuid | |
 | Name | text | |
-| IsDefault | bool | vrai pour le tenant créé au premier démarrage, unique |
 | CreatedAt | timestamptz | |
 
-En v1, il n'existe que le tenant par défaut et aucune interface ne permet d'en créer.
+En v1, il n'existe que le tenant par défaut et aucune interface ne permet d'en créer. Il est créé par la migration `AddTenants` avec un identifiant fixe (`Tenant.DefaultId`), comme les rôles : aucun indicateur `IsDefault` n'est nécessaire, l'identifiant le désigne sans ambiguïté.
 
 ### User (Identity)
 
