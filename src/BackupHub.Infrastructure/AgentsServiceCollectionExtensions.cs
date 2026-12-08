@@ -26,6 +26,8 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IAgentPresence, EfAgentPresence>();
         services.AddScoped<IAgentCertificateRenewal, EfAgentCertificateRenewal>();
         services.AddScoped<IAgentRevocation, EfAgentRevocation>();
+        services.AddScoped<IAgentDirectory, EfAgentDirectory>();
+        services.AddScoped<IAgentLabels, EfAgentLabels>();
         services.AddSingleton<AgentEventHub>();
         services.AddSingleton<IAgentEvents>(sp => sp.GetRequiredService<AgentEventHub>());
         services.AddSingleton<IConnectedAgents, ConnectedAgents>();

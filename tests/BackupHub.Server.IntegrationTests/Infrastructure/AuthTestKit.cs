@@ -95,6 +95,23 @@ public sealed class ApiClient : IDisposable
         return await Http.PostAsJsonAsync(new Uri(path, UriKind.Relative), body ?? new { }, Ct);
     }
 
+    /// <summary>Any method with the anti-forgery token, as the SPA sends it (PATCH, PUT, DELETE).</summary>
+    public async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body = null)
+    {
+        if (Xsrf.Token is null)
+        {
+            await FetchXsrfTokenAsync();
+        }
+
+        using var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative));
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        return await Http.SendAsync(request, Ct);
+    }
+
     public Task<HttpResponseMessage> GetAsync(string path) => Http.GetAsync(new Uri(path, UriKind.Relative), Ct);
 
     public Task<HttpResponseMessage> LoginAsync(string userName, string password) =>
