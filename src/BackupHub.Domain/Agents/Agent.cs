@@ -68,6 +68,24 @@ public sealed class Agent
         ResticVersion = description.ResticVersion;
         RcloneVersion = description.RcloneVersion;
     }
+
+    /// <summary>Records the roots and hooks the agent declares locally (each <c>Hello</c>).</summary>
+    public void Declare(AgentLocalConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        AllowedRoots = configuration.AllowedRoots;
+        AvailableHooks = configuration.AvailableHooks;
+    }
+
+    /// <summary>The agent showed a sign of life (<c>Hello</c>, <c>Heartbeat</c>). Never moves back in time.</summary>
+    public void MarkSeen(DateTimeOffset now)
+    {
+        var utc = now.ToUniversalTime();
+        if (LastSeenAt is null || utc > LastSeenAt)
+        {
+            LastSeenAt = utc;
+        }
+    }
 }
 
 public enum AgentStatus

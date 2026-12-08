@@ -31,4 +31,8 @@ public sealed class AgentsOptions
 
     [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
     public TimeSpan EnrollRateLimitWindow { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>Heartbeat interval asked of the agents in <c>Welcome</c> (PROTOCOL.md: 30 s by default).</summary>
+    [Range(typeof(TimeSpan), "00:00:05", "00:10:00")]
+    public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(30);
 }

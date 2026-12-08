@@ -1,0 +1,56 @@
+// The agents channel with a client certificate (mTLS): the agent's identity is its certificate, never a field of a
+// message. Reference: docs/PROTOCOL.md, section "Flux principal Connect". Other RPCs (GetJobSecrets,
+// RenewCertificate) and message types are added by the phases that need them.
+syntax = "proto3";
+
+package backuphub.v1;
+
+import "backuphub/v1/enrollment.proto";
+
+option csharp_namespace = "BackupHub.Contracts.V1";
+
+service AgentGateway {
+  // Main stream, kept open by the agent. Hello first, then heartbeats.
+  rpc Connect (stream AgentMessage) returns (stream ServerMessage);
+}
+
+message AgentMessage {
+  oneof payload {
+    Hello     hello = 1;        // mandatory first message
+    Heartbeat heartbeat = 2;    // every heartbeat_interval_seconds (Welcome)
+  }
+}
+
+message Hello {
+  uint32 protocol_version = 1;
+  AgentInfo info = 2;
+  repeated string allowed_roots = 3;    // local roots, shown in the UI, read-only for the server
+  repeated string available_hooks = 4;  // names of the hooks declared locally
+  string schedule_revision = 5;         // revision of the known local schedule
+}
+
+message Heartbeat {
+  int64 timestamp_unix_ms = 1;
+  repeated DiskUsage disks = 2;
+  string running_run_id = 3;            // empty when no run is in progress
+}
+
+message DiskUsage {
+  string mount_point = 1;
+  uint64 total_bytes = 2;
+  uint64 free_bytes = 3;
+}
+
+message ServerMessage {
+  string correlation_id = 1;
+  oneof payload {
+    Welcome welcome = 2;                // answer to Hello
+  }
+}
+
+message Welcome {
+  string agent_id = 1;                  // taken from the client certificate
+  uint32 protocol_version = 2;          // protocol spoken by the server
+  uint32 heartbeat_interval_seconds = 3;
+  int64 server_time_unix_ms = 4;
+}

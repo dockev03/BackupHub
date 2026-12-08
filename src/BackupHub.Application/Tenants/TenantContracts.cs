@@ -43,7 +43,16 @@ public interface IPlatformAgentDirectory
 {
     /// <summary>Tenant of the enrollment token with this hash, or null.</summary>
     Task<Guid?> ResolveTenantByEnrollmentTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Owner of the client certificate with this SHA-256 thumbprint (upper-case hex), or null when the certificate is
+    /// unknown, revoked, or its agent is not <c>Active</c>. Run at each connection of the agents channel (S3).
+    /// </summary>
+    Task<AgentCertificateOwner?> ResolveActiveAgentByCertificateAsync(string thumbprint, CancellationToken cancellationToken);
 }
+
+/// <summary>The agent and tenant a client certificate belongs to: identifiers only (S19).</summary>
+public sealed record AgentCertificateOwner(Guid AgentId, Guid TenantId);
 
 /// <summary>Encrypts a secret for the current tenant: another tenant cannot decrypt it (S19).</summary>
 public interface ITenantDataProtector

@@ -65,6 +65,7 @@ internal static class ServerSetup
             sp.GetRequiredService<IOptions<AgentsOptions>>().Value,
             builder.Environment.ContentRootPath));
         services.AddSingleton<EnrollmentRateLimiter>();
+        services.AddAgentCertificateAuthentication();
         services.AddGrpc(grpc =>
         {
             grpc.MaxReceiveMessageSize = 4 * 1024 * 1024;
@@ -150,6 +151,8 @@ internal static class ServerSetup
         app.MapEnrollmentTokenEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).
         app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();
+        // Client certificate of an active agent, checked against the internal CA and the database (S3).
+        app.MapGrpcService<AgentGatewayGrpcService>().RequireAuthorization(AgentCertificateAuthentication.Policy);
 
         app.MapSpaFallback();
         return app;

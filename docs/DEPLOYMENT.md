@@ -54,6 +54,7 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__CertificateLifetime` | `90.00:00:00` | Validité des certificats agents (de 5 min à 365 jours) |
 | `BACKUPHUB_ENROLLMENT_TOKEN_LIFETIME` | `BackupHub__Agents__EnrollmentTokenLifetime` | `01:00:00` | Validité d'un jeton d'enrôlement (de 1 min à 7 jours) |
 | | `BackupHub__Agents__EnrollRateLimitPermitLimit` / `EnrollRateLimitWindow` | `10` / `00:01:00` | Tentatives d'enrôlement autorisées par IP et par fenêtre |
+| | `BackupHub__Agents__HeartbeatInterval` | `00:00:30` | Intervalle de heartbeat demandé aux agents (`Welcome`), de 5 s à 10 min |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
 | `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP ou code de récupération) avant verrouillage du compte |
 | `BACKUPHUB_LOCKOUT_DURATION` | `BackupHub__Auth__LockoutDuration` | `00:15:00` | Durée du verrouillage |

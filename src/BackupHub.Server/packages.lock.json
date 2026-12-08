@@ -13,6 +13,12 @@
           "Grpc.Tools": "2.85.0"
         }
       },
+      "Microsoft.AspNetCore.Authentication.Certificate": {
+        "type": "Direct",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "d6Im/dTijwENsiRO9WqjuR9tp3pib3Q6f59e0suQO8OHO8Se+rFb2T7SIfD0VtyIWapsMcQ3vP2fYKCsJNeauQ=="
+      },
       "Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore": {
         "type": "Direct",
         "requested": "[10.0.15, )",

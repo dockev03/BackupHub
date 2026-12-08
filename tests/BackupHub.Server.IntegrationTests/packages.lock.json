@@ -718,6 +718,7 @@
           "BackupHub.Contracts": "[1.0.0, )",
           "BackupHub.Infrastructure": "[1.0.0, )",
           "Grpc.AspNetCore": "[2.85.0, )",
+          "Microsoft.AspNetCore.Authentication.Certificate": "[10.0.15, )",
           "Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore": "[10.0.15, )"
         }
       },
@@ -753,6 +754,15 @@
         "requested": "[2.86.0, )",
         "resolved": "2.86.0",
         "contentHash": "JkqBry18MoDq1aycMNT6VVDl4QXZHvmqqVM2OCxrBIuEiglrPmnJekcL6NWTlpfllzXjxzzFBNvpyqH2PrWzyQ=="
+      },
+      "Microsoft.AspNetCore.Authentication.Certificate": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "d6Im/dTijwENsiRO9WqjuR9tp3pib3Q6f59e0suQO8OHO8Se+rFb2T7SIfD0VtyIWapsMcQ3vP2fYKCsJNeauQ==",
+        "dependencies": {
+          "Microsoft.Extensions.Caching.Memory": "10.0.15"
+        }
       },
       "Microsoft.AspNetCore.Identity.EntityFrameworkCore": {
         "type": "CentralTransitive",
