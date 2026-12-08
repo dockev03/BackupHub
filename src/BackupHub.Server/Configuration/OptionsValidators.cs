@@ -75,3 +75,26 @@ internal static class ConfigurationLists
     public static IEnumerable<string> Split(string? value) =>
         (value ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }
+
+internal sealed class AgentsOptionsValidator(IOptions<UiOptions> ui) : IValidateOptions<BackupHub.Infrastructure.Agents.AgentsOptions>
+{
+    public ValidateOptionsResult Validate(string? name, BackupHub.Infrastructure.Agents.AgentsOptions options)
+    {
+        var failures = new List<string>();
+        var uiOptions = ui.Value;
+        if (options.Port == uiOptions.HttpsPort || options.Port == uiOptions.HttpPort)
+        {
+            failures.Add("BackupHub:Agents:Port must differ from the UI ports.");
+        }
+
+        foreach (var entry in ConfigurationLists.Split(options.SubjectAltNames))
+        {
+            if (!IPAddress.TryParse(entry, out _) && Uri.CheckHostName(entry) != UriHostNameType.Dns)
+            {
+                failures.Add($"BackupHub:Agents:SubjectAltNames: '{entry}' is neither an IP address nor a DNS name.");
+            }
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+}

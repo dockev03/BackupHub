@@ -69,3 +69,8 @@ Les deux modes ont été vérifiés de bout en bout contre le serveur du spike (
 
 - **Retenu pour la phase 02 : self-contained single-file trimmed**. Il couvre le besoin (un seul binaire, pas de runtime à installer), se produit pour toutes les cibles depuis un seul runner Linux et reste compatible avec tout l'écosystème .NET.
 - **Native AOT : réaliste, non prérequis.** gRPC client et Protobuf fonctionnent en AOT sans avertissement, avec un gain net (taille divisée par 1,7, mémoire par 2). Contreparties : pas de compilation croisée entre OS (un runner par OS et par architecture, chaîne `clang` pour linux-arm64), et toutes les dépendances de l'agent (configuration, JSON, hôte de service) doivent être compatibles AOT (générateurs de source). L'agent sera écrit pour rester compatible AOT (`IsAotCompatible`, analyseurs de trimming actifs) ; la bascule sera réévaluée en phase 10 (release).
+
+### Complément (phase 02, sous-étape 2a-1)
+
+Sous Linux, Kestrel (via `SslStreamCertificateContext`) n'envoie pas la racine auto-signée dans la chaîne TLS, même fournie dans `ServerCertificateChain` : l'agent ne peut pas y lire la CA pour en vérifier l'empreinte avant l'enrôlement. Le certificat du canal agents embarque donc la CA dans une extension privée non critique ; procédure décrite dans `PROTOCOL.md` (« Vérification de la CA avant l'envoi du jeton »).
+

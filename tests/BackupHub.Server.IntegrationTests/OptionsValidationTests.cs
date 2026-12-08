@@ -1,3 +1,5 @@
+using BackupHub.Infrastructure.Agents;
+using BackupHub.Server.Agents;
 using BackupHub.Server.Configuration;
 using BackupHub.Server.IntegrationTests.Infrastructure;
 using Microsoft.Extensions.Options;
@@ -76,5 +78,37 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
         var start = () => factory.CreateClient();
 
         start.Should().Throw<OptionsValidationException>().WithMessage("*TrustedProxies*");
+    }
+
+    private static AgentsOptionsValidator AgentsValidator() => new(Options.Create(new UiOptions()));
+
+    [Fact]
+    public void AgentsDefaults_AreValid()
+    {
+        AgentsValidator().Validate(null, new AgentsOptions()).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(8443, "")]
+    [InlineData(8080, "")]
+    [InlineData(9443, "192.168.1.20, not a name")]
+    public void InvalidAgentsOptions_AreRejected(int port, string names)
+    {
+        AgentsValidator().Validate(null, new AgentsOptions { Port = port, SubjectAltNames = names }).Failed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AgentChannelNames_DefaultToThePublicHostAndLocalNames()
+    {
+        var settings = AgentChannelSetup.CreateSettings(
+            new ServerOptions { PublicUrl = new Uri("https://backup.example.test:8443"), DataDirectory = "data" },
+            new AgentsOptions(),
+            "/srv");
+
+        settings.ChannelSubjectAltNames.Should().Equal("backup.example.test", "localhost", "127.0.0.1", "::1");
+        settings.CaDirectory.Should().Be(Path.GetFullPath("data/ca", "/srv"));
+
+        var configured = AgentChannelSetup.CreateSettings(new ServerOptions(), new AgentsOptions { SubjectAltNames = "192.168.1.20, nas.lan" }, "/srv");
+        configured.ChannelSubjectAltNames.Should().Equal("192.168.1.20", "nas.lan");
     }
 }

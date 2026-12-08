@@ -37,6 +37,19 @@ Pouvoir enrôler un agent Linux et un agent Windows, les voir en ligne dans l'UI
 - Page Agents : tableau, statut temps réel, détail agent (infos, racines, hooks, certificat), renommage, révocation avec confirmation.
 - Assistant « Ajouter un agent » : création de jeton, affichage unique, commandes d'installation Linux/Windows prêtes à copier.
 
+## Découpage en sous-étapes
+
+La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six sous-étapes regroupées par code touché. `v0.2.0` marque la phase complète.
+
+| Sous-étape | Code touché | Contenu |
+|---|---|---|
+| 2a-1 CA et enrôlement (serveur) | Domain, Application, Infrastructure, Server, Contracts | CA interne (ECDSA P-256, 10 ans) et certificat du canal agents ; jetons d'enrôlement (`POST/GET /api/v1/enrollment-tokens`, audit) ; RPC `Enroll` (signature de CSR, limitation de débit, refus générique, tenant du jeton) |
+| 2a-2 Enrôlement (agent) | Agent | Hôte générique, `agent.json` validé ; clé privée et CSR, stockage protégé ; enrôlement avec vérification de l'empreinte CA avant envoi du jeton |
+| 2b-1 Canal mTLS | Server, Agent | `AgentGateway` en mTLS ; `Connect`, `Hello`, `Heartbeat`, `Welcome`, registre à flux unique ; boucle de connexion de l'agent, versions restic/rclone |
+| 2b-2 Cycle de vie | Server, Agent, web | `RenewCertificate` ; révocation et hors ligne ; temps réel vers le front ; intégration systemd et service Windows |
+| 2c Distribution | deploy, CI, Agent | Scripts d'installation, agent rebrandable (W04), multi-architecture (W05) |
+| 2d Interface | Server, web | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) |
+
 ## Critères d'acceptation
 
 - [ ] Agent Linux enrôlé et visible « en ligne » en moins de 5 s après démarrage.
@@ -53,3 +66,19 @@ Pouvoir enrôler un agent Linux et un agent Windows, les voir en ligne dans l'UI
 - [ ] Un build avec une marque de test produit un service et des dossiers portant le nom de cette marque.
 - [ ] Agent fonctionnel sur Raspberry Pi (linux-arm64).
 - [ ] Filtrage des agents par groupe et par étiquette.
+
+## Notes de réalisation
+
+### 2a-1 CA et enrôlement (serveur)
+
+- **CA interne** : ECDSA P-256, validité 10 ans, générée au premier démarrage dans `data/ca` (`ca.crt`, `ca.key` en `0600`, dossier `0700`). Sujet neutre (`CN=Agent CA <suffixe aléatoire>`, marque blanche). Si un seul des deux fichiers est présent, le serveur refuse de démarrer au lieu de régénérer une CA (tous les agents devraient être ré-enrôlés). Empreinte SHA-256 journalisée au démarrage (`Agents CA fingerprint`).
+- **Certificats agents** : la requête PKCS#10 est vérifiée (signature, taille, données en trop) ; clés acceptées : ECDSA P-256/P-384, RSA 3072 et plus. Le sujet et les extensions demandés sont ignorés : `CN` = identifiant de l'agent, EKU client auth uniquement, validité `BackupHub:Agents:CertificateLifetime` (90 jours par défaut), numéro de série aléatoire de 128 bits.
+- **Certificat du canal agents** : émis par la CA (`data/agents-tls`), SAN IP et DNS de `BackupHub:Agents:SubjectAltNames` (par défaut l'hôte de l'URL publique plus `localhost`), réémis à 30 jours de l'expiration, au changement des noms ou de la CA.
+- **Épinglage de la CA (écart technique)** : sous Linux, .NET retire la racine auto-signée de la chaîne TLS envoyée par Kestrel, même fournie dans `ServerCertificateChain`. Le certificat du canal embarque donc la CA dans une extension privée non critique (OID `1.2.840.113556.1.8000.2554.5940.327.48164.16833.46061.6962874.6474770`, dérivé d'un GUID selon la méthode documentée par Microsoft pour les OID privés ; l'arc UUID `2.25` a été écarté car Windows ne lit pas un arc de 128 bits). L'agent l'extrait, compare son SHA-256 à l'empreinte fournie avec le jeton, puis vérifie que le certificat du serveur est signé par cette CA, avant tout envoi (`AgentChannelTrust` dans `BackupHub.Contracts`, partagé avec l'agent). Un certificat forgé qui recopie la vraie CA échoue à la vérification de signature (test). Décision validée par le propriétaire ; voir `PROTOCOL.md`.
+- **Isolation des surfaces** : le port agents ne sert que les chemins gRPC `/backuphub.v1.*` et les ports de l'UI ne les servent jamais ; la décision porte sur le port local de la connexion, que le client ne choisit pas (au contraire de l'en-tête `Host`).
+- **Jetons** : 256 bits aléatoires (base64url), seul le SHA-256 est stocké ; réponse de création en `Cache-Control: no-store`. Liste sans valeur ni hash. Administrateurs uniquement.
+- **`Enroll`** : refus identique (`PERMISSION_DENIED`, « Enrollment refused. ») pour un jeton inconnu, expiré ou consommé ; requête de certificat invalide : `INVALID_ARGUMENT`, le jeton reste utilisable ; informations d'agent invalides (OS, architecture, longueurs, caractères de contrôle) : `INVALID_ARGUMENT` ; limitation par IP : `RESOURCE_EXHAUSTED`. La consommation du jeton est protégée par un contrôle de concurrence optimiste : deux enrôlements simultanés avec le même jeton n'en créent qu'un (test).
+- **Tenant** : le tenant vient du jeton (recherche de plateforme par hash, `IPlatformAgentDirectory`), puis toutes les requêtes sont filtrées ; l'agent et son certificat appartiennent au tenant du jeton (test).
+- **Audit** : `EnrollmentTokenCreated`, `AgentEnrolled`, `AgentEnrollmentRefused` (raison `token` ou `request`). Le refus d'un jeton inconnu est un événement de plateforme (sans tenant).
+- **Couverture des critères** : jeton expiré, inconnu ou consommé (côté serveur), serveur adressé par IP (côté serveur, avec un client de test qui vérifie l'empreinte comme le fera l'agent) et absence de jeton dans les logs serveur sont testés ; les critères qui portent sur l'agent lui-même sont cochés à partir de la 2a-2.
+

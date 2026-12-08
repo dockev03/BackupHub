@@ -25,6 +25,8 @@ services:
       BackupHub__Auth__LockoutMaxFailedAttempts: ${BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS:-5}
       BackupHub__Auth__LockoutDuration: ${BACKUPHUB_LOCKOUT_DURATION:-00:15:00}
       BackupHub__Auth__RateLimitPermitLimit: ${BACKUPHUB_AUTH_RATE_LIMIT:-10}
+      BackupHub__Agents__SubjectAltNames: ${BACKUPHUB_AGENTS_NAMES:-}
+      BackupHub__Agents__EnrollmentTokenLifetime: ${BACKUPHUB_ENROLLMENT_TOKEN_LIFETIME:-01:00:00}
     volumes:
       - server-data:/app/data
     ports:
@@ -32,6 +34,8 @@ services:
       # HTTP redirect targets the right port.
       - "${BACKUPHUB_HTTPS_PUBLISHED_PORT:-8443}:8443"
       - "${BACKUPHUB_HTTP_PUBLISHED_PORT:-8080}:8080"
+      # Agents channel (gRPC, TLS terminated by the server): publish it directly or through a TCP passthrough only.
+      - "${BACKUPHUB_AGENTS_PUBLISHED_PORT:-9443}:9443"
     depends_on:
       db:
         condition: service_healthy

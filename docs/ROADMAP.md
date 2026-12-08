@@ -30,8 +30,10 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 01c | Marque (W01) : `IBrandProvider`, `GET /api/v1/branding`, assets `/branding/*`, API d'administration, écran Administration > Marque | M | Fait |
 | 01d | Front : client API et session expirée, connexion / TOTP / récupération, layout (1d-1) ; enrôlement TOTP, assistant W06, bandeau HTTP pur (1d-2) ; page Audit et E2E (1d-3) | M | Fait |
 | 01e | Préparation multi-tenant (ADR-0014) : entité `Tenant` et tenant par défaut, `TenantId` sur les utilisateurs et l'audit, `ITenantContext`, filtres globaux, tests d'isolation | M | Fait |
-| 02a | CA interne, jetons d'enrôlement, service `Enrollment`, enrôlement agent avec épinglage de l'empreinte CA | L | À faire |
-| 02b | `AgentGateway` mTLS : `Connect`, heartbeats, reconnexion, renouvellement, révocation, registre, temps réel vers le front | L | À faire |
+| 02a-1 | Serveur : CA interne et certificat du canal agents (port 9443, SAN IP/DNS) ; jetons d'enrôlement (API, audit) ; RPC `Enroll` (signature de CSR, limitation de débit, refus générique) | L | Fait |
+| 02a-2 | Agent : hôte générique et `agent.json` validé ; clé privée et CSR, stockage protégé (`0600` Linux, DPAPI machine Windows) ; enrôlement avec vérification de l'empreinte CA avant envoi du jeton | M | À faire |
+| 02b-1 | `AgentGateway` mTLS (chaîne vers la CA, révocation en base, identité issue du certificat) ; `Connect` (`Hello`, `Heartbeat`, `Welcome`) et registre à flux unique ; boucle de connexion de l'agent (backoff, gigue) et détection des versions restic/rclone | L | À faire |
+| 02b-2 | `RenewCertificate` et renouvellement automatique ; révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) ; `UseSystemd` / `UseWindowsService` | M | À faire |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | À faire |
 | 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | À faire |
 | 03 | Navigateur de fichiers distant (phase complète) | M | À faire |

@@ -694,6 +694,7 @@
         "type": "Project",
         "dependencies": {
           "BackupHub.Application": "[1.0.0, )",
+          "BackupHub.Contracts": "[1.0.0, )",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.15, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )"
         }

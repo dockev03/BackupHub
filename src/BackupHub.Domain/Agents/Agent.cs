@@ -1,0 +1,77 @@
+namespace BackupHub.Domain.Agents;
+
+/// <summary>A machine running the agent, enrolled with a one-time token (DATA-MODEL.md).</summary>
+public sealed class Agent
+{
+    public const int NameMaxLength = 128;
+
+    private Agent()
+    {
+    }
+
+    public Guid Id { get; private init; }
+
+    public Guid TenantId { get; private init; }
+
+    /// <summary>Shown in the UI; the host name until renamed.</summary>
+    public string Name { get; private set; } = string.Empty;
+
+    public string Hostname { get; private set; } = string.Empty;
+
+    public string Os { get; private set; } = string.Empty;
+
+    public string OsVersion { get; private set; } = string.Empty;
+
+    public string Arch { get; private set; } = string.Empty;
+
+    public string AgentVersion { get; private set; } = string.Empty;
+
+    public string ResticVersion { get; private set; } = string.Empty;
+
+    public string RcloneVersion { get; private set; } = string.Empty;
+
+    /// <summary>Declared by the agent in its local configuration, read-only for the server (S2).</summary>
+    public IReadOnlyList<string> AllowedRoots { get; private set; } = [];
+
+    /// <summary>Hook names declared by the agent in its local configuration, read-only for the server (S2).</summary>
+    public IReadOnlyList<string> AvailableHooks { get; private set; } = [];
+
+    public AgentStatus Status { get; private set; }
+
+    public DateTimeOffset? LastSeenAt { get; private set; }
+
+    public DateTimeOffset EnrolledAt { get; private init; }
+
+    public static Agent Enroll(Guid id, AgentDescription description, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        var agent = new Agent
+        {
+            Id = id,
+            Name = description.Hostname.Length <= NameMaxLength ? description.Hostname : description.Hostname[..NameMaxLength],
+            Status = AgentStatus.Active,
+            EnrolledAt = now.ToUniversalTime(),
+        };
+        agent.Describe(description);
+        return agent;
+    }
+
+    /// <summary>Updates what the agent reports about itself (enrolment, then each <c>Hello</c>).</summary>
+    public void Describe(AgentDescription description)
+    {
+        ArgumentNullException.ThrowIfNull(description);
+        Hostname = description.Hostname;
+        Os = description.Os;
+        OsVersion = description.OsVersion;
+        Arch = description.Arch;
+        AgentVersion = description.AgentVersion;
+        ResticVersion = description.ResticVersion;
+        RcloneVersion = description.RcloneVersion;
+    }
+}
+
+public enum AgentStatus
+{
+    Active,
+    Revoked,
+}

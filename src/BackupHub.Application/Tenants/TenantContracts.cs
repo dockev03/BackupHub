@@ -35,6 +35,16 @@ public interface IPlatformUserDirectory
     Task<bool> AnyUserAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// Platform-level lookups of the agents channel, made before a tenant is known (the <c>Enroll</c> RPC has no
+/// certificate yet). Same rules as <see cref="IPlatformUserDirectory"/>: identifiers only (S19).
+/// </summary>
+public interface IPlatformAgentDirectory
+{
+    /// <summary>Tenant of the enrollment token with this hash, or null.</summary>
+    Task<Guid?> ResolveTenantByEnrollmentTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
+}
+
 /// <summary>Encrypts a secret for the current tenant: another tenant cannot decrypt it (S19).</summary>
 public interface ITenantDataProtector
 {

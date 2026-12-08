@@ -12,7 +12,7 @@ L'interface est **directement accessible sur `http(s)://<IP-du-serveur>:<port>`*
 |---|---|---|---|
 | UI + API | 8443 | HTTPS | Accès normal. Certificat auto-signé généré au premier démarrage, ou certificat fourni |
 | UI + API | 8080 | HTTP | **Désactivable**. Par défaut redirige vers 8443. Mode HTTP pur possible (voir plus bas) |
-| gRPC agents | 9443 | TLS + mTLS | Publié directement, ou via un proxy en **TCP passthrough** uniquement (un proxy qui termine TLS casse le mTLS) |
+| gRPC agents | 9443 | TLS + mTLS | Publié directement, ou via un proxy en **TCP passthrough** uniquement (un proxy qui termine TLS casse le mTLS). Ce port ne sert que le contrat gRPC : l'UI et l'API n'y répondent pas, et inversement |
 | PostgreSQL | 5432 | | Réseau Docker interne uniquement |
 
 ### Modes d'accès à l'interface
@@ -32,7 +32,7 @@ Le fichier de référence est **`deploy/docker-compose.yml`** (serveur + Postgre
 
 | Volume | Monté sur | Contenu |
 |---|---|---|
-| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session et jetons anti-forgery, dossier `0700`), puis `ca/` (CA interne, phase 02) |
+| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session et jetons anti-forgery, dossier `0700`), `ca/` (CA interne des agents : `ca.crt`, `ca.key` en `0600`), `agents-tls/` (certificat du canal agents, émis par la CA) |
 | `db-data` | `/var/lib/postgresql` | Base PostgreSQL (chemin attendu par l'image `postgres:18`) |
 
 Image : `ghcr.io/dockev03/backuphub/server:<version>` (amd64 et arm64), publiée par le workflow `release.yml` au push d'un tag `vX.Y.Z`. Les préversions (`-alpha.N`) ne déplacent pas le tag `latest`.
@@ -48,7 +48,12 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | `BACKUPHUB_HTTP_PORT` | `BackupHub__Ui__HttpPort` | `8080` | Vide : écouteur HTTP désactivé |
 | `BACKUPHUB_ALLOW_INSECURE_HTTP` | `BackupHub__Ui__AllowInsecureHttp` | `false` | Mode HTTP pur |
 | `BACKUPHUB_TRUSTED_PROXIES` | `BackupHub__TrustedProxies` | vide | IP ou réseaux CIDR des reverse proxies, séparés par des virgules |
-| `BACKUPHUB_HTTPS_PUBLISHED_PORT` / `BACKUPHUB_HTTP_PUBLISHED_PORT` | | `8443` / `8080` | Ports publiés sur l'hôte (les ports du conteneur restent 8443 et 8080) |
+| `BACKUPHUB_HTTPS_PUBLISHED_PORT` / `BACKUPHUB_HTTP_PUBLISHED_PORT` / `BACKUPHUB_AGENTS_PUBLISHED_PORT` | | `8443` / `8080` / `9443` | Ports publiés sur l'hôte (les ports du conteneur restent 8443, 8080 et 9443) |
+| `BACKUPHUB_AGENTS_NAMES` | `BackupHub__Agents__SubjectAltNames` | hôte de `PublicUrl`, plus `localhost`, `127.0.0.1`, `::1` | IP et noms DNS par lesquels les agents joignent le serveur, séparés par des virgules (certificat du canal agents). **À renseigner** avec l'adresse utilisée dans la commande d'installation des agents |
+| | `BackupHub__Agents__Port` | `9443` | Port du canal agents dans le conteneur |
+| | `BackupHub__Agents__CertificateLifetime` | `90.00:00:00` | Validité des certificats agents (de 5 min à 365 jours) |
+| `BACKUPHUB_ENROLLMENT_TOKEN_LIFETIME` | `BackupHub__Agents__EnrollmentTokenLifetime` | `01:00:00` | Validité d'un jeton d'enrôlement (de 1 min à 7 jours) |
+| | `BackupHub__Agents__EnrollRateLimitPermitLimit` / `EnrollRateLimitWindow` | `10` / `00:01:00` | Tentatives d'enrôlement autorisées par IP et par fenêtre |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
 | `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP ou code de récupération) avant verrouillage du compte |
 | `BACKUPHUB_LOCKOUT_DURATION` | `BackupHub__Auth__LockoutDuration` | `00:15:00` | Durée du verrouillage |
@@ -61,7 +66,7 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 ### Première installation
 
 1. Dans `deploy/` : `cp .env.example .env`, renseigner `DB_PASSWORD` (et de préférence `BACKUPHUB_PUBLIC_URL`), puis `docker compose up -d`. Les migrations de la base sont appliquées automatiquement au démarrage.
-2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "setup token|TLS fingerprint"`. Tant qu'aucun compte n'existe, un nouveau jeton est généré à chaque démarrage ; il disparaît dès que l'administrateur est créé.
+2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "setup token|TLS fingerprint"`. L'empreinte de la CA des agents (`Agents CA fingerprint`) y figure aussi ; l'UI la fournit avec chaque jeton d'enrôlement. Tant qu'aucun compte n'existe, un nouveau jeton est généré à chaque démarrage ; il disparaît dès que l'administrateur est créé.
 3. Ouvrir `https://<IP-du-serveur>:8443`, vérifier l'empreinte affichée par le navigateur, puis l'UI : l'assistant de premier démarrage (langue, compte Admin, TOTP, URL publiques, marque, première destination) s'ouvre avec ce jeton.
 
 ### Ce qu'il faut sauvegarder du serveur lui-même

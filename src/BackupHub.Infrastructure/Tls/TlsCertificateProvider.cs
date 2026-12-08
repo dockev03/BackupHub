@@ -155,9 +155,8 @@ public sealed partial class TlsCertificateProvider(TlsCertificateSettings settin
         var now = timeProvider.GetUtcNow();
         using var created = request.CreateSelfSigned(now.AddMinutes(-5), now.Add(SelfSignedLifetime));
 
-        Directory.CreateDirectory(Path.GetDirectoryName(certPath)!);
-        RestrictDirectory(Path.GetDirectoryName(certPath)!);
-        WritePrivateFile(keyPath, key.ExportPkcs8PrivateKeyPem());
+        PrivateFiles.CreateDirectory(Path.GetDirectoryName(certPath)!);
+        PrivateFiles.Write(keyPath, key.ExportPkcs8PrivateKeyPem());
         File.WriteAllText(certPath, created.ExportCertificatePem());
 
         var nameList = string.Join(", ", names);
@@ -168,41 +167,7 @@ public sealed partial class TlsCertificateProvider(TlsCertificateSettings settin
     private (string CertPath, string KeyPath) SelfSignedPaths() =>
         (Path.Combine(settings.DataDirectory, CertificateFileName), Path.Combine(settings.DataDirectory, KeyFileName));
 
-    private static X509Certificate2 LoadPem(string certPath, string? keyPath)
-    {
-        using var pem = X509Certificate2.CreateFromPemFile(certPath, keyPath);
-        // Round-trip through PKCS#12: on Windows, SslStream cannot use the ephemeral key of a PEM-loaded certificate.
-        return X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
-    }
-
-    private static void WritePrivateFile(string path, string content)
-    {
-        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        using (var stream = new FileStream(path, options))
-        using (var writer = new StreamWriter(stream))
-        {
-            writer.Write(content);
-        }
-
-        // UnixCreateMode only applies to new files: enforce 0600 when overwriting an existing key too.
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-    }
-
-    private static void RestrictDirectory(string path)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
+    private static X509Certificate2 LoadPem(string certPath, string? keyPath) => PrivateFiles.LoadPem(certPath, keyPath);
 
     private static IEnumerable<string> ReadSubjectAltNames(X509Certificate2 certificate)
     {
