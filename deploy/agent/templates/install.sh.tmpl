@@ -1,0 +1,328 @@
+#!/usr/bin/env bash
+# Installs {{displayName}} on Linux ({{rid}}): the agent, restic and rclone at pinned versions (SHA-256 verified),
+# agent.json, the enrollment and the systemd unit.
+# Generated from deploy/agent/templates/install.sh.tmpl by the agent packaging: do not edit.
+set -euo pipefail
+umask 077
+
+SERVICE_NAME='{{serviceName}}'
+DISPLAY_NAME='{{displayName}}'
+BINARY_NAME='{{binaryName}}'
+INSTALL_DIR='{{linuxInstallDir}}'
+CONFIG_DIR='{{linuxConfigDir}}'
+DATA_DIR='{{linuxDataDir}}'
+
+RESTIC_VERSION='{{resticVersion}}'
+RESTIC_URL='{{resticUrl}}'
+RESTIC_SHA256='{{resticSha256}}'
+RESTIC_FORMAT='{{resticFormat}}'
+RESTIC_ENTRY='{{resticEntry}}'
+RCLONE_VERSION='{{rcloneVersion}}'
+RCLONE_URL='{{rcloneUrl}}'
+RCLONE_SHA256='{{rcloneSha256}}'
+RCLONE_FORMAT='{{rcloneFormat}}'
+RCLONE_ENTRY='{{rcloneEntry}}'
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX=''
+SERVER=''
+FINGERPRINT=''
+ROOTS=()
+TOOLS_DIR=''
+ENROLL=1
+SERVICE=1
+TOKEN_STDIN=0
+UNINSTALL=0
+PURGE=0
+TMP_DIR=''
+
+usage() {
+  cat <<USAGE
+Usage:
+  sudo ./install.sh --server https://<host>:9443 --ca-fingerprint <sha256> [options]
+  sudo ./install.sh --uninstall [--purge]
+
+Install options:
+  --server URL            Address of the agents channel (required for a first installation).
+  --ca-fingerprint HEX    SHA-256 of the server CA, given by the server (required for a first installation).
+  --allowed-root PATH     Folder the server may browse and back up; repeat for several. Without any, the
+                          agent can browse nothing: edit ${CONFIG_DIR}/agent.json later.
+  --token-stdin           Read the enrollment token from the standard input (first line).
+                          Otherwise it is read from the AGENT_ENROLL_TOKEN environment variable.
+  --no-enroll             Do not enroll the agent now.
+  --no-service            Do not install nor start the systemd unit.
+  --tools-dir DIR         Take restic and rclone archives from DIR (offline installation); their SHA-256 is
+                          verified all the same.
+  --root DIR              Install under DIR instead of / (packaging tests).
+Uninstall options:
+  --uninstall             Stop and remove the service and the program files.
+  --purge                 With --uninstall, also delete the configuration and the data (identity included).
+
+The enrollment token is never accepted as an argument: other users can read the arguments of a process.
+USAGE
+}
+
+die() {
+  printf '%s: error: %s\n' "$DISPLAY_NAME installer" "$1" >&2
+  exit "${2:-1}"
+}
+
+info() {
+  printf '%s\n' "$1"
+}
+
+cleanup() {
+  if [ -n "$TMP_DIR" ] && [ -d "$TMP_DIR" ]; then
+    rm -rf -- "$TMP_DIR"
+  fi
+}
+trap cleanup EXIT
+
+need_value() {
+  [ "$1" -ge 2 ] || die "$2 needs a value." 2
+}
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --server) need_value $# "$1"; SERVER="$2"; shift 2 ;;
+    --ca-fingerprint) need_value $# "$1"; FINGERPRINT="$2"; shift 2 ;;
+    --allowed-root) need_value $# "$1"; ROOTS+=("$2"); shift 2 ;;
+    --tools-dir) need_value $# "$1"; TOOLS_DIR="$2"; shift 2 ;;
+    --root) need_value $# "$1"; PREFIX="$2"; shift 2 ;;
+    --token-stdin) TOKEN_STDIN=1; shift ;;
+    --no-enroll) ENROLL=0; shift ;;
+    --no-service) SERVICE=0; shift ;;
+    --uninstall) UNINSTALL=1; shift ;;
+    --purge) PURGE=1; shift ;;
+    --token | --token=*) die "The enrollment token must not be passed as an argument (other users can read it with ps). Set AGENT_ENROLL_TOKEN or use --token-stdin." 2 ;;
+    -h | --help) usage; exit 0 ;;
+    *) usage >&2; die "Unknown option '$1'." 2 ;;
+  esac
+done
+
+if [ -n "$PREFIX" ]; then
+  case "$PREFIX" in /*) ;; *) die "--root must be an absolute path." 2 ;; esac
+  PREFIX="${PREFIX%/}"
+elif [ "$(id -u)" -ne 0 ]; then
+  die "Run this script as root (for example with sudo)." 2
+fi
+
+# Path of something on the target system, under the optional prefix.
+target() {
+  printf '%s%s' "$PREFIX" "$1"
+}
+
+CONFIG_FILE="$CONFIG_DIR/agent.json"
+UNIT_FILE="/etc/systemd/system/$SERVICE_NAME.service"
+INSTALLED_BINARY="$INSTALL_DIR/$BINARY_NAME"
+IDENTITY_CERT="$DATA_DIR/identity/agent.crt"
+
+use_systemd() {
+  [ -z "$PREFIX" ] && [ "$SERVICE" = 1 ] && command -v systemctl >/dev/null 2>&1
+}
+
+if [ "$UNINSTALL" = 1 ]; then
+  if use_systemd; then
+    systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+  fi
+  rm -f -- "$(target "$UNIT_FILE")"
+  if use_systemd; then
+    systemctl daemon-reload || true
+  fi
+  rm -rf -- "$(target "$INSTALL_DIR")"
+  if [ "$PURGE" = 1 ]; then
+    rm -rf -- "$(target "$CONFIG_DIR")" "$(target "$DATA_DIR")"
+    info "$DISPLAY_NAME removed, configuration and data deleted."
+  else
+    info "$DISPLAY_NAME removed. The configuration and the identity are kept (add --purge to delete them)."
+  fi
+  exit 0
+fi
+
+# ---- Validation of the inputs, before anything is changed ----
+
+valid_path() {
+  case "$1" in
+    / ) return 0 ;;
+    /* ) ;;
+    * ) return 1 ;;
+  esac
+  case "$1" in
+    *//* | */./* | */. | */../* | */.. | */) return 1 ;;
+  esac
+  case "$1" in
+    *[![:print:]]* | *'"'* | *'\'*) return 1 ;;
+  esac
+  [ "${#1}" -le 4096 ]
+}
+
+HAS_CONFIG=0
+[ -f "$(target "$CONFIG_FILE")" ] && HAS_CONFIG=1
+ENROLLED=0
+[ -f "$(target "$IDENTITY_CERT")" ] && ENROLLED=1
+
+if [ "$HAS_CONFIG" = 0 ]; then
+  [ -n "$SERVER" ] || die "--server is required for a first installation." 2
+  [ -n "$FINGERPRINT" ] || die "--ca-fingerprint is required for a first installation." 2
+  if ! printf '%s' "$SERVER" | grep -Eq '^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$'; then
+    die "--server must look like https://<host>:9443 (no path)." 2
+  fi
+  FINGERPRINT="$(printf '%s' "$FINGERPRINT" | tr -d ':' | tr 'A-F' 'a-f')"
+  if ! printf '%s' "$FINGERPRINT" | grep -Eq '^[0-9a-f]{64}$'; then
+    die "--ca-fingerprint must be the SHA-256 of the CA (64 hexadecimal digits, colons allowed)." 2
+  fi
+  if [ "${#ROOTS[@]}" -gt 64 ]; then
+    die "At most 64 --allowed-root." 2
+  fi
+  if [ "${#ROOTS[@]}" -gt 0 ]; then
+    for root in "${ROOTS[@]}"; do
+      valid_path "$root" || die "--allowed-root '$root' must be an absolute, normalized path without quote or backslash." 2
+    done
+  fi
+elif [ -n "$SERVER" ] || [ -n "$FINGERPRINT" ] || [ "${#ROOTS[@]}" -gt 0 ]; then
+  info "$CONFIG_FILE already exists: kept as is (--server, --ca-fingerprint and --allowed-root are ignored)."
+fi
+
+TOKEN=''
+if [ "$ENROLL" = 1 ] && [ "$ENROLLED" = 0 ]; then
+  if [ "$TOKEN_STDIN" = 1 ]; then
+    IFS= read -r TOKEN || true
+  elif [ -n "${AGENT_ENROLL_TOKEN:-}" ]; then
+    TOKEN="$AGENT_ENROLL_TOKEN"
+  fi
+  TOKEN="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
+  [ -n "$TOKEN" ] || die "No enrollment token: set AGENT_ENROLL_TOKEN or pass it on the standard input with --token-stdin (or use --no-enroll)." 2
+fi
+unset AGENT_ENROLL_TOKEN || true
+
+[ -f "$SCRIPT_DIR/$BINARY_NAME" ] || die "$BINARY_NAME not found next to this script: run the script from the extracted package."
+[ -f "$SCRIPT_DIR/$SERVICE_NAME.service" ] || die "$SERVICE_NAME.service not found next to this script."
+command -v sha256sum >/dev/null 2>&1 || die "sha256sum is required."
+if [ "$RESTIC_FORMAT" = bz2 ] || [ "$RCLONE_FORMAT" = bz2 ]; then
+  command -v bunzip2 >/dev/null 2>&1 || die "bunzip2 is required (package bzip2)."
+fi
+if [ "$RESTIC_FORMAT" = zip ] || [ "$RCLONE_FORMAT" = zip ]; then
+  command -v unzip >/dev/null 2>&1 || die "unzip is required."
+fi
+if [ -z "$TOOLS_DIR" ] && ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1; then
+  die "curl or wget is required to download restic and rclone (or use --tools-dir)."
+fi
+
+# ---- Stage restic and rclone: download, verify, extract. Nothing is installed if one check fails. ----
+
+TMP_DIR="$(mktemp -d)"
+
+fetch() {
+  if command -v curl >/dev/null 2>&1; then
+    curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 --max-time 900 --output "$2" "$1"
+  else
+    wget --quiet --https-only --output-document="$2" "$1"
+  fi
+}
+
+# stage_tool <name> <url> <sha256> <format> <entry>: leaves the executable in $TMP_DIR/<name>.
+stage_tool() {
+  local name="$1" url="$2" expected="$3" format="$4" entry="$5"
+  local archive="$TMP_DIR/${url##*/}" actual
+  if [ -n "$TOOLS_DIR" ]; then
+    [ -f "$TOOLS_DIR/${url##*/}" ] || die "$TOOLS_DIR/${url##*/} not found."
+    cp -- "$TOOLS_DIR/${url##*/}" "$archive"
+  else
+    info "Downloading $name..."
+    fetch "$url" "$archive" || die "Download of $url failed."
+  fi
+  actual="$(sha256sum "$archive" | cut -d' ' -f1)"
+  if [ "$actual" != "$expected" ]; then
+    die "SHA-256 mismatch for ${url##*/}: expected $expected, got $actual. Nothing was installed."
+  fi
+  case "$format" in
+    bz2) bunzip2 -c -- "$archive" > "$TMP_DIR/$name" ;;
+    zip) unzip -p -- "$archive" "$entry" > "$TMP_DIR/$name" ;;
+    *) die "Unknown archive format '$format'." ;;
+  esac
+  [ -s "$TMP_DIR/$name" ] || die "$name archive is empty or does not contain the expected file."
+}
+
+stage_tool restic "$RESTIC_URL" "$RESTIC_SHA256" "$RESTIC_FORMAT" "$RESTIC_ENTRY"
+stage_tool rclone "$RCLONE_URL" "$RCLONE_SHA256" "$RCLONE_FORMAT" "$RCLONE_ENTRY"
+
+# ---- Install ----
+
+install -d -m 0755 "$(target "$INSTALL_DIR")" "$(target "$CONFIG_DIR")"
+install -d -m 0700 "$(target "$DATA_DIR")" "$(target "$DATA_DIR/restore")"
+
+# Written next to the destination then renamed, so that a running agent is replaced atomically.
+install_file() {
+  install -m 0755 -- "$1" "$2.new"
+  mv -f -- "$2.new" "$2"
+}
+
+install_file "$SCRIPT_DIR/$BINARY_NAME" "$(target "$INSTALLED_BINARY")"
+install_file "$TMP_DIR/restic" "$(target "$INSTALL_DIR/restic")"
+install_file "$TMP_DIR/rclone" "$(target "$INSTALL_DIR/rclone")"
+info "Installed $BINARY_NAME, restic $RESTIC_VERSION and rclone $RCLONE_VERSION in $INSTALL_DIR."
+
+if [ "$HAS_CONFIG" = 0 ]; then
+  roots_json=''
+  if [ "${#ROOTS[@]}" -gt 0 ]; then
+    for root in "${ROOTS[@]}"; do
+      roots_json="${roots_json:+$roots_json, }\"$root\""
+    done
+  fi
+  config_tmp="$(target "$CONFIG_FILE").new"
+  cat > "$config_tmp" <<JSON
+{
+  "serverUrl": "$SERVER",
+  "caFingerprint": "$FINGERPRINT",
+  "dataDirectory": "$DATA_DIR",
+  "allowedRoots": [${roots_json}],
+  "restoreDirectory": "$DATA_DIR/restore",
+  "resticPath": "$INSTALL_DIR/restic",
+  "rclonePath": "$INSTALL_DIR/rclone"
+}
+JSON
+  chmod 0600 "$config_tmp"
+  mv -f -- "$config_tmp" "$(target "$CONFIG_FILE")"
+  info "Wrote $CONFIG_FILE (mode 0600)."
+  if [ "${#ROOTS[@]}" -eq 0 ]; then
+    info "No --allowed-root given: the server cannot browse or back up anything yet. Add folders to allowedRoots in $CONFIG_FILE."
+  fi
+fi
+
+if [ -z "$PREFIX" ]; then
+  chown -R root:root "$INSTALL_DIR" "$CONFIG_DIR" "$DATA_DIR"
+fi
+
+# ---- Enrollment: the token reaches the agent on its standard input only ----
+
+if [ -n "$TOKEN" ]; then
+  info "Enrolling the agent..."
+  status=0
+  printf '%s\n' "$TOKEN" | "$(target "$INSTALLED_BINARY")" enroll --config "$(target "$CONFIG_FILE")" --token-stdin || status=$?
+  TOKEN=''
+  case "$status" in
+    0) ENROLLED=1 ;;
+    3) info "The agent is already enrolled."; ENROLLED=1 ;;
+    *) die "Enrollment failed (exit code $status). The files are installed: run the script again once the problem is fixed." "$status" ;;
+  esac
+fi
+
+# ---- Service ----
+
+install -d -m 0755 "$(dirname "$(target "$UNIT_FILE")")"
+install -m 0644 -- "$SCRIPT_DIR/$SERVICE_NAME.service" "$(target "$UNIT_FILE")"
+
+if [ "$SERVICE" = 0 ]; then
+  info "Service not started (--no-service). Unit file: $UNIT_FILE."
+elif ! use_systemd; then
+  info "systemd is not available: unit file written to $UNIT_FILE, service not started."
+else
+  systemctl daemon-reload
+  systemctl enable "$SERVICE_NAME" >/dev/null
+  if [ "$ENROLLED" = 1 ]; then
+    systemctl restart "$SERVICE_NAME"
+    info "$DISPLAY_NAME is running: systemctl status $SERVICE_NAME"
+  else
+    info "The agent is not enrolled yet: service enabled but not started. Enroll it, then run: systemctl start $SERVICE_NAME"
+  fi
+fi

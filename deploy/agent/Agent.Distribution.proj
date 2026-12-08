@@ -1,0 +1,35 @@
+<Project DefaultTargets="Render">
+  <!--
+    Renders the install scripts of the agent package for one runtime (W04, W05).
+      dotnet msbuild deploy/agent/Agent.Distribution.proj -p:Rid=linux-x64 -p:Brand=default -p:StageDir=<folder>
+    deploy/agent/package.sh publishes the agent, renders the scripts and builds the archive.
+  -->
+  <Import Project="../../build/AgentBrand.props" />
+  <Import Project="../../build/AgentBrand.targets" />
+
+  <PropertyGroup>
+    <Rid Condition="'$(Rid)' == ''">linux-x64</Rid>
+    <ToolsFile Condition="'$(ToolsFile)' == ''">$(MSBuildThisFileDirectory)tools.json</ToolsFile>
+    <TemplatesDir Condition="'$(TemplatesDir)' == ''">$(MSBuildThisFileDirectory)templates</TemplatesDir>
+    <StageDir Condition="'$(StageDir)' == ''">$(MSBuildThisFileDirectory)../../artifacts/agent/$(Rid)</StageDir>
+  </PropertyGroup>
+
+  <Target Name="Render">
+    <Error Condition="'$(Rid)' != 'linux-x64' And '$(Rid)' != 'linux-arm64' And '$(Rid)' != 'win-x64'" Text="Rid must be linux-x64, linux-arm64 or win-x64 (got '$(Rid)')." />
+    <!-- First the whole brand file, so that a bad brand fails before its values are used in file names. -->
+    <AgentBrandTask BrandFile="$(AgentBrandFile)" />
+    <ItemGroup>
+      <Template Include="$(TemplatesDir)/install.sh.tmpl" Condition="$(Rid.StartsWith('linux-'))">
+        <Destination>$(StageDir)/install.sh</Destination>
+      </Template>
+      <Template Include="$(TemplatesDir)/agent.service.tmpl" Condition="$(Rid.StartsWith('linux-'))">
+        <Destination>$(StageDir)/$(AgentServiceName).service</Destination>
+      </Template>
+      <Template Include="$(TemplatesDir)/install.ps1.tmpl" Condition="$(Rid.StartsWith('win-'))">
+        <Destination>$(StageDir)/install.ps1</Destination>
+      </Template>
+    </ItemGroup>
+    <AgentBrandTask BrandFile="$(AgentBrandFile)" ToolsFile="$(ToolsFile)" Rid="$(Rid)" Templates="@(Template)" />
+    <Exec Condition="$(Rid.StartsWith('linux-')) And !$([MSBuild]::IsOSPlatform('Windows'))" Command="chmod 0755 &quot;$(StageDir)/install.sh&quot;" />
+  </Target>
+</Project>

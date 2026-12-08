@@ -1,0 +1,285 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+Installs {{displayName}} on Windows ({{rid}}): the agent, restic and rclone at pinned versions (SHA-256
+verified), agent.json, the enrollment and the Windows service (LocalSystem, automatic start).
+
+.DESCRIPTION
+Generated from deploy/agent/templates/install.ps1.tmpl by the agent packaging: do not edit.
+Run it from an elevated PowerShell, from the extracted package.
+
+The enrollment token is never accepted as a parameter (a command line is readable by other users and ends up
+in logs). It is read from the AGENT_ENROLL_TOKEN environment variable, from the standard input with
+-TokenStdin, or asked interactively (hidden input).
+
+.PARAMETER Server
+Address of the agents channel, for example https://192.168.1.10:9443 (required for a first installation).
+
+.PARAMETER CaFingerprint
+SHA-256 of the server CA, given by the server (required for a first installation).
+
+.PARAMETER AllowedRoot
+Folders the server may browse and back up; give several separated by commas. Without any, the agent can browse
+nothing: edit agent.json later.
+
+.PARAMETER ToolsDirectory
+Take the restic and rclone archives from this folder (offline installation); their SHA-256 is verified all the same.
+
+.PARAMETER Uninstall
+Stop and remove the service and the program files. With -Purge, also delete the configuration and the data.
+#>
+[CmdletBinding()]
+param(
+    [string]$Server,
+    [string]$CaFingerprint,
+    [string[]]$AllowedRoot = @(),
+    [string]$ToolsDirectory,
+    [switch]$TokenStdin,
+    [switch]$NoEnroll,
+    [switch]$NoService,
+    [switch]$Uninstall,
+    [switch]$Purge,
+    [string]$ProgramFilesRoot = $env:ProgramFiles,
+    [string]$ProgramDataRoot = $env:ProgramData
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 2.0
+$ProgressPreference = 'SilentlyContinue'
+
+$ServiceName = '{{serviceName}}'
+$DisplayName = '{{displayName}}'
+$BinaryName = '{{binaryName}}'
+$ProductName = '{{windowsProductName}}'
+$Company = '{{windowsCompany}}'
+
+$Tools = @(
+    @{ Name = 'restic'; Version = '{{resticVersion}}'; Url = '{{resticUrl}}'; Sha256 = '{{resticSha256}}'; Format = '{{resticFormat}}'; Entry = '{{resticEntry}}' },
+    @{ Name = 'rclone'; Version = '{{rcloneVersion}}'; Url = '{{rcloneUrl}}'; Sha256 = '{{rcloneSha256}}'; Format = '{{rcloneFormat}}'; Entry = '{{rcloneEntry}}' }
+)
+
+$InstallDir = Join-Path $ProgramFilesRoot $ProductName
+$DataRoot = Join-Path $ProgramDataRoot $Company
+$ConfigFile = Join-Path $DataRoot 'agent.json'
+$DataDir = Join-Path $DataRoot 'data'
+$RestoreDir = Join-Path $DataDir 'restore'
+$AgentExe = Join-Path $InstallDir ($BinaryName + '.exe')
+$IdentityCert = Join-Path $DataDir 'identity\agent.crt'
+$PackageDir = $PSScriptRoot
+
+function Fail([string]$Message) {
+    throw "$DisplayName installer: $Message"
+}
+
+function Invoke-Sc {
+    $output = & sc.exe @args 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        Fail "sc.exe $($args -join ' ') failed (exit code $LASTEXITCODE): $output"
+    }
+}
+
+function Stop-AgentService {
+    $service = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+    if ($service -and $service.Status -ne 'Stopped') {
+        Stop-Service -Name $ServiceName -Force
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+    }
+}
+
+function Test-ValidRoot([string]$Path) {
+    if ($Path.Length -gt 4096) { return $false }
+    if ($Path -match '^[A-Za-z]:\\$') { return $true }
+    if ($Path -notmatch '^[A-Za-z]:(\\[^\\/:*?"<>|\x00-\x1F]+)+$') { return $false }
+    foreach ($segment in $Path.Substring(3).Split('\')) {
+        if ($segment -eq '.' -or $segment -eq '..') { return $false }
+    }
+    return $true
+}
+
+function Get-Staged([hashtable]$Tool, [string]$StageDir) {
+    $archiveName = $Tool.Url.Substring($Tool.Url.LastIndexOf('/') + 1)
+    $archive = Join-Path $StageDir $archiveName
+    if ($ToolsDirectory) {
+        $source = Join-Path $ToolsDirectory $archiveName
+        if (-not (Test-Path -LiteralPath $source)) { Fail "$source not found." }
+        Copy-Item -LiteralPath $source -Destination $archive
+    } else {
+        Write-Host "Downloading $($Tool.Name)..."
+        Invoke-WebRequest -Uri $Tool.Url -OutFile $archive -UseBasicParsing
+    }
+
+    $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
+    if ($actual -ne $Tool.Sha256) {
+        Fail "SHA-256 mismatch for ${archiveName}: expected $($Tool.Sha256), got $actual. Nothing was installed."
+    }
+    if ($Tool.Format -ne 'zip') { Fail "Unsupported archive format '$($Tool.Format)'." }
+
+    # Only the one expected entry is read: the rest of the archive is never extracted.
+    $destination = Join-Path $StageDir ($Tool.Name + '.exe')
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $entry = $zip.GetEntry($Tool.Entry)
+        if (-not $entry -or $entry.Length -eq 0) { Fail "$archiveName does not contain $($Tool.Entry)." }
+        $in = $entry.Open()
+        try {
+            $out = [System.IO.File]::Create($destination)
+            try { $in.CopyTo($out) } finally { $out.Dispose() }
+        } finally { $in.Dispose() }
+    } finally { $zip.Dispose() }
+    return $destination
+}
+
+function Install-Agent {
+    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Fail 'Run this script from an elevated PowerShell (Run as administrator).'
+    }
+
+    if ($Uninstall) {
+        Stop-AgentService
+        if (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue) {
+            Invoke-Sc delete $ServiceName
+        }
+        if (Test-Path -LiteralPath $InstallDir) { Remove-Item -LiteralPath $InstallDir -Recurse -Force }
+        if ($Purge) {
+            if (Test-Path -LiteralPath $DataRoot) { Remove-Item -LiteralPath $DataRoot -Recurse -Force }
+            Write-Host "$DisplayName removed, configuration and data deleted."
+        } else {
+            Write-Host "$DisplayName removed. The configuration and the identity are kept (add -Purge to delete them)."
+        }
+        return
+    }
+
+    # ---- Validation of the inputs, before anything is changed ----
+    $hasConfig = Test-Path -LiteralPath $ConfigFile
+    $enrolled = Test-Path -LiteralPath $IdentityCert
+    if (-not $hasConfig) {
+        if (-not $Server) { Fail '-Server is required for a first installation.' }
+        if (-not $CaFingerprint) { Fail '-CaFingerprint is required for a first installation.' }
+        if ($Server -notmatch '^https://([A-Za-z0-9.-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?$') {
+            Fail '-Server must look like https://<host>:9443 (no path).'
+        }
+        $CaFingerprint = $CaFingerprint.Replace(':', '').ToLowerInvariant()
+        if ($CaFingerprint -notmatch '^[0-9a-f]{64}$') {
+            Fail '-CaFingerprint must be the SHA-256 of the CA (64 hexadecimal digits, colons allowed).'
+        }
+        if ($AllowedRoot.Count -gt 64) { Fail 'At most 64 -AllowedRoot.' }
+        foreach ($root in $AllowedRoot) {
+            if (-not (Test-ValidRoot $root)) { Fail "-AllowedRoot '$root' must be an absolute, normalized path such as D:\Data." }
+        }
+    } elseif ($Server -or $CaFingerprint -or $AllowedRoot.Count -gt 0) {
+        Write-Host "$ConfigFile already exists: kept as is (-Server, -CaFingerprint and -AllowedRoot are ignored)."
+    }
+
+    $token = $null
+    if (-not $NoEnroll -and -not $enrolled) {
+        if ($TokenStdin) {
+            $token = [Console]::In.ReadLine()
+        } elseif ($env:AGENT_ENROLL_TOKEN) {
+            $token = $env:AGENT_ENROLL_TOKEN
+        } else {
+            try {
+                $secure = Read-Host -Prompt 'Enrollment token' -AsSecureString
+                $token = [System.Net.NetworkCredential]::new('', $secure).Password
+            } catch {
+                Fail 'No enrollment token: set AGENT_ENROLL_TOKEN, use -TokenStdin or run interactively (or use -NoEnroll).'
+            }
+        }
+        if ($token) { $token = $token -replace '\s', '' }
+        if (-not $token) { Fail 'No enrollment token.' }
+    }
+    Remove-Item Env:\AGENT_ENROLL_TOKEN -ErrorAction SilentlyContinue
+
+    $packagedExe = Join-Path $PackageDir ($BinaryName + '.exe')
+    if (-not (Test-Path -LiteralPath $packagedExe)) { Fail "$BinaryName.exe not found next to this script: run it from the extracted package." }
+
+    # ---- Stage restic and rclone: download, verify, extract. Nothing is installed if one check fails. ----
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    $stage = Join-Path ([System.IO.Path]::GetTempPath()) ([System.IO.Path]::GetRandomFileName())
+    New-Item -ItemType Directory -Path $stage | Out-Null
+    try {
+        $staged = @{}
+        foreach ($tool in $Tools) { $staged[$tool.Name] = Get-Staged $tool $stage }
+
+        # ---- Install ----
+        Stop-AgentService
+        foreach ($directory in @($InstallDir, $DataRoot, $DataDir, $RestoreDir)) {
+            New-Item -ItemType Directory -Force -Path $directory | Out-Null
+        }
+        # Only SYSTEM and Administrators (well-known SIDs, whatever the language of Windows) reach the data.
+        & icacls.exe $DataRoot /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+        if ($LASTEXITCODE -ne 0) { Fail "icacls failed on $DataRoot (exit code $LASTEXITCODE)." }
+
+        Copy-Item -LiteralPath $packagedExe -Destination $AgentExe -Force
+        foreach ($tool in $Tools) {
+            Copy-Item -LiteralPath $staged[$tool.Name] -Destination (Join-Path $InstallDir ($tool.Name + '.exe')) -Force
+        }
+        Write-Host "Installed $BinaryName, restic $($Tools[0].Version) and rclone $($Tools[1].Version) in $InstallDir."
+    } finally {
+        Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    if (-not $hasConfig) {
+        $config = [ordered]@{
+            serverUrl = $Server
+            caFingerprint = $CaFingerprint
+            dataDirectory = $DataDir
+            allowedRoots = @($AllowedRoot)
+            restoreDirectory = $RestoreDir
+            resticPath = (Join-Path $InstallDir 'restic.exe')
+            rclonePath = (Join-Path $InstallDir 'rclone.exe')
+        }
+        $json = $config | ConvertTo-Json -Depth 4
+        [System.IO.File]::WriteAllText($ConfigFile, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Host "Wrote $ConfigFile."
+        if ($AllowedRoot.Count -eq 0) {
+            Write-Host "No -AllowedRoot given: the server cannot browse or back up anything yet. Add folders to allowedRoots in $ConfigFile."
+        }
+    }
+
+    # ---- Enrollment: the token reaches the agent on its standard input only ----
+    if ($token) {
+        Write-Host 'Enrolling the agent...'
+        $token | & $AgentExe enroll --config $ConfigFile --token-stdin
+        $status = $LASTEXITCODE
+        $token = $null
+        if ($status -eq 0) {
+            $enrolled = $true
+        } elseif ($status -eq 3) {
+            Write-Host 'The agent is already enrolled.'
+            $enrolled = $true
+        } else {
+            Fail "Enrollment failed (exit code $status). The files are installed: run the script again once the problem is fixed."
+        }
+    }
+
+    # ---- Service ----
+    if ($NoService) {
+        Write-Host 'Service not installed (-NoService).'
+        return
+    }
+    if (-not (Get-Service -Name $ServiceName -ErrorAction SilentlyContinue)) {
+        $binaryPath = '"{0}" run --config "{1}"' -f $AgentExe, $ConfigFile
+        New-Service -Name $ServiceName -BinaryPathName $binaryPath -DisplayName $DisplayName -Description $DisplayName -StartupType Automatic | Out-Null
+    }
+    Invoke-Sc config $ServiceName 'start=' 'delayed-auto'
+    # Restart after a failure, after one minute: an agent whose identity is refused (exit code 4, revoked or unknown)
+    # is not restarted in a tight loop. Failures also count when the process exits with a non-zero code.
+    Invoke-Sc failure $ServiceName 'reset=' 86400 'actions=' 'restart/60000/restart/60000/restart/60000'
+    Invoke-Sc failureflag $ServiceName 1
+
+    if ($enrolled) {
+        Start-Service -Name $ServiceName
+        Write-Host "$DisplayName is running: Get-Service $ServiceName"
+    } else {
+        Write-Host "The agent is not enrolled yet: service installed but not started. Enroll it, then run: Start-Service $ServiceName"
+    }
+}
+
+try {
+    Install-Agent
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
