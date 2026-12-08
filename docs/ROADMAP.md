@@ -37,7 +37,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 02b-2a | `RenewCertificate` (serveur) et renouvellement automatique (agent, nouvelle clé) ; `UseSystemd` / `UseWindowsService` | M | Fait |
 | 02b-2b | Révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) | M | Fait |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | Fait |
-| 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | À faire |
+| 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | Fait |
 | 03 | Navigateur de fichiers distant (phase complète) | M | À faire |
 | 04a | Destination Google Drive : OAuth, repli `rclone authorize`, `TestDestination` | L | À faire |
 | 04b | Dépôts et secrets, `GetJobSecrets`, exécuteur restic (progression, annulation, file), bande passante (F12) | L | À faire |

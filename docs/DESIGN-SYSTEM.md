@@ -31,6 +31,7 @@ Implémentés en variables CSS sur `:root`, redéfinis pour le sombre sous `[dat
 | `--danger` / `-soft` | `#EF4444` / `#FEE2E2` | idem / `#3A1717` | Échec, évolution négative |
 | `--warning` | `#F59E0B` | identique | Retard, avertissement |
 | `--hatch` | `#D9DBDF` | `#2C2F35` | Hachures des barres historiques |
+| `--label-gray` `-orange` `-red` `-green` `-teal` `-blue` `-violet` `-pink` | `#8B9099` `#F26A2E` `#EF4444` `#22C55E` `#14B8A6` `#3B82F6` `#8B5CF6` `#EC4899` | identiques | Couleur d'un groupe ou d'une étiquette d'agent (F44) : palette fermée de l'API, affichée en pastille à côté du nom (le texte garde la couleur principale) |
 | `--radius-card` | `26px` | | Cartes |
 | `--radius-pill` | `999px` | | Pilules, boutons, badges |
 | `--shadow` | 2 couches très légères | `0 1px 2px` | Cartes au repos |

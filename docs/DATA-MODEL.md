@@ -148,7 +148,7 @@ Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis u
 
 | Entité | Phase | Champs principaux |
 |---|---|---|
-| `AgentGroup` / `AgentTag` | 02 | Nom, couleur ; relation n-n avec `Agent` (F44) |
+| `AgentLabel` / `AgentLabelAssignment` | 02 | Groupe ou étiquette (F44) : `Kind` (`Group` ou `Tag`), `Name` (1 à 64 caractères, unique par tenant et par type sans tenir compte de la casse), `Color` (clé d'une palette fermée de 8 : `gray`, `orange`, `red`, `green`, `teal`, `blue`, `violet`, `pink`). 100 au plus par type et par tenant. `AgentLabelAssignment` (`AgentId`, `LabelId`, `TenantId`) porte la relation n-n ; supprimer un libellé le retire des agents |
 | `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base : une seule ligne, `Overrides` jsonb (clés plates, seulement les valeurs qui diffèrent de l'hérité), globale en v1 (ADR-0014) (W01, W02) |
 | `BrandAsset` | 01 | Image téléversée : `Slot` (`Light`, `Dark`, `Icon`, `Favicon`, clé), type détecté, extension, `Data` bytea, date. Globale en v1 (ADR-0014) |
 | `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
