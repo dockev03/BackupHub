@@ -19,10 +19,17 @@ async function signInWithPassword(page: Page) {
   await page.getByRole('button', { name: 'Se connecter' }).click()
 }
 
-/** Counts the API requests a page has in flight, so a test can wait until none is left. */
+/**
+ * Counts the API requests a page has in flight, so a test can wait until none is left. The event stream
+ * (/api/v1/events) is left out: it stays open for minutes, and its headers (a renewed cookie included) are sent when
+ * it opens, never afterwards.
+ */
 function trackApiRequests(page: Page) {
   let inFlight = 0
-  const isApi = (url: string) => new URL(url).pathname.startsWith('/api/')
+  const isApi = (url: string) => {
+    const { pathname } = new URL(url)
+    return pathname.startsWith('/api/') && pathname !== '/api/v1/events'
+  }
   page.on('request', (request) => {
     if (isApi(request.url())) inFlight++
   })
