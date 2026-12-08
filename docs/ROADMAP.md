@@ -35,7 +35,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 02b-1a | Serveur : `AgentGateway` mTLS (chaîne vers la CA, révocation en base, identité et tenant issus du certificat) ; `Connect` (`Hello`, `Heartbeat`, `Welcome`) et registre à flux unique | M | Fait |
 | 02b-1b | Agent : boucle de connexion (keepalive, backoff, gigue, `Unauthenticated` fatal), détection des versions restic/rclone, test bout en bout « en ligne en moins de 5 s » | M | Fait |
 | 02b-2a | `RenewCertificate` (serveur) et renouvellement automatique (agent, nouvelle clé) ; `UseSystemd` / `UseWindowsService` | M | Fait |
-| 02b-2b | Révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) | M | À faire |
+| 02b-2b | Révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) | M | Fait |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | À faire |
 | 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | À faire |
 | 03 | Navigateur de fichiers distant (phase complète) | M | À faire |

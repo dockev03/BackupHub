@@ -77,6 +77,21 @@ public sealed class Agent
         AvailableHooks = configuration.AvailableHooks;
     }
 
+    /// <summary>
+    /// The agent is refused from now on: its streams are closed and it can no longer connect. False when it was
+    /// already revoked (nothing changes).
+    /// </summary>
+    public bool Revoke()
+    {
+        if (Status == AgentStatus.Revoked)
+        {
+            return false;
+        }
+
+        Status = AgentStatus.Revoked;
+        return true;
+    }
+
     /// <summary>The agent showed a sign of life (<c>Hello</c>, <c>Heartbeat</c>). Never moves back in time.</summary>
     public void MarkSeen(DateTimeOffset now)
     {

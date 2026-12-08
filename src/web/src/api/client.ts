@@ -50,6 +50,13 @@ export function setUnauthorizedHandler(handler: () => void): () => void {
   }
 }
 
+/**
+ * Reports a session found expired outside `apiRequest` (an event stream refused by the server), as a 401 would.
+ */
+export function reportUnauthorized(): void {
+  unauthorizedHandler?.()
+}
+
 export interface ApiRequest {
   method?: 'GET' | 'PUT' | 'POST' | 'DELETE'
   /** Sent as JSON. */

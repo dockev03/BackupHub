@@ -10,8 +10,8 @@ namespace BackupHub.Infrastructure;
 public static class AgentsServiceCollectionExtensions
 {
     /// <summary>
-    /// Internal CA, agents channel certificate, enrollment tokens, the <c>Enroll</c> use case, the agents' presence and
-    /// the registry of open streams.
+    /// Internal CA, agents channel certificate, enrollment tokens, the <c>Enroll</c> use case, the agents' presence,
+    /// revocation, the registry of open streams and the presence events.
     /// </summary>
     public static IServiceCollection AddBackupHubAgents(this IServiceCollection services, Func<IServiceProvider, CertificateAuthoritySettings> settings)
     {
@@ -25,6 +25,9 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IAgentEnrollment, EfAgentEnrollment>();
         services.AddScoped<IAgentPresence, EfAgentPresence>();
         services.AddScoped<IAgentCertificateRenewal, EfAgentCertificateRenewal>();
+        services.AddScoped<IAgentRevocation, EfAgentRevocation>();
+        services.AddSingleton<AgentEventHub>();
+        services.AddSingleton<IAgentEvents>(sp => sp.GetRequiredService<AgentEventHub>());
         services.AddSingleton<IConnectedAgents, ConnectedAgents>();
         return services;
     }

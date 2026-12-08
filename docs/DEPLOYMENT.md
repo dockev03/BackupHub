@@ -21,7 +21,7 @@ L'interface est **directement accessible sur `http(s)://<IP-du-serveur>:<port>`*
 |---|---|---|---|
 | **HTTPS auto-signé** (défaut) | Rien à faire | Accès par IP sur LAN, VPN ou Internet | Avertissement du navigateur à la première visite (empreinte affichée dans les logs pour vérification) |
 | **HTTPS certificat fourni** | `BackupHub__Ui__Tls__CertificatePath` (+ `BackupHub__Ui__Tls__KeyPath` si la clé est dans un fichier séparé), format PEM | Domaine avec certificat existant | Seul cas où HSTS est envoyé (S18) |
-| **Derrière un reverse proxy** | Proxy vers `https://<serveur>:8443` (ou `http://<serveur>:8080` en mode HTTP), `BackupHub__TrustedProxies` renseigné | Domaine public, Let's Encrypt géré par le proxy | |
+| **Derrière un reverse proxy** | Proxy vers `https://<serveur>:8443` (ou `http://<serveur>:8080` en mode HTTP), `BackupHub__TrustedProxies` renseigné | Domaine public, Let's Encrypt géré par le proxy | Ne pas mettre en tampon `/api/v1/events` (Server-Sent Events) ni le couper avant 5 min d'inactivité apparente : le serveur envoie `X-Accel-Buffering: no` et un `ping` toutes les 15 s |
 | **HTTP pur** | `BackupHub__Ui__AllowInsecureHttp=true` | Réseau de confiance uniquement, ou proxy qui termine TLS | Bandeau d'avertissement permanent ; passkeys indisponibles (contexte non sécurisé) ; le TOTP reste obligatoire |
 
 Le flux OAuth Google intégré exige une URL de redirection **HTTPS sur un nom de domaine** : Google n'accepte ni une adresse IP ni un HTTP non local. En accès par IP, l'UI bascule automatiquement sur le mode « coller la sortie de `rclone authorize` », exécuté sur le poste de l'administrateur (voir phase 04).
@@ -56,6 +56,9 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__EnrollRateLimitPermitLimit` / `EnrollRateLimitWindow` | `10` / `00:01:00` | Tentatives d'enrôlement autorisées par IP et par fenêtre |
 | | `BackupHub__Agents__CertificateRenewalWindow` | `30.00:00:00` | Les agents renouvellent leur certificat quand il leur reste moins que cette durée (d'une minute à 364 jours, plus courte que `CertificateLifetime`) |
 | | `BackupHub__Agents__HeartbeatInterval` | `00:00:30` | Intervalle de heartbeat demandé aux agents (`Welcome`), de 5 s à 10 min |
+| | `BackupHub__Agents__OfflineAfter` | `00:01:30` | Un agent sans message pendant cette durée est déconnecté et affiché hors ligne (de 6 s à 1 h, plus long que `HeartbeatInterval`) |
+| | `BackupHub__Ui__EventsStreamLifetime` | `00:05:00` | Durée de vie d'un flux temps réel du navigateur (`/api/v1/events`) ; le navigateur le rouvre, ce qui revérifie la session (de 1 s à 1 h) |
+| | `BackupHub__Ui__EventsStreamsPerUser` | `5` | Flux temps réel ouverts par utilisateur (onglets) ; au-delà, `429` |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
 | `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP ou code de récupération) avant verrouillage du compte |
 | `BACKUPHUB_LOCKOUT_DURATION` | `BackupHub__Auth__LockoutDuration` | `00:15:00` | Durée du verrouillage |

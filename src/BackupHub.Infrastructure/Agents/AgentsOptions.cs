@@ -42,4 +42,11 @@ public sealed class AgentsOptions
     /// <summary>Heartbeat interval asked of the agents in <c>Welcome</c> (PROTOCOL.md: 30 s by default).</summary>
     [Range(typeof(TimeSpan), "00:00:05", "00:10:00")]
     public TimeSpan HeartbeatInterval { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// A stream silent for this long is closed and the agent shown offline (PROTOCOL.md: 90 s by default). Must be
+    /// longer than <see cref="HeartbeatInterval"/>.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:06", "01:00:00")]
+    public TimeSpan OfflineAfter { get; set; } = TimeSpan.FromSeconds(90);
 }

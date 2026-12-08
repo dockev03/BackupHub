@@ -378,7 +378,8 @@
       "EnrollmentTokenCreated": "Jeton d'enrôlement créé",
       "AgentEnrolled": "Agent enrôlé",
       "AgentEnrollmentRefused": "Enrôlement refusé",
-      "AgentCertificateRenewed": "Certificat d'agent renouvelé"
+      "AgentCertificateRenewed": "Certificat d'agent renouvelé",
+      "AgentRevoked": "Agent révoqué"
     },
     "total_one": "{{count}} événement"
   }

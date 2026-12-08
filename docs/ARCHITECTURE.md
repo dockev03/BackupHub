@@ -82,7 +82,7 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 ### Front (React)
 
 - SPA servie par le serveur, communication uniquement avec `/api/v1`.
-- Mises à jour temps réel (état des agents, progression d'un job) via **Server-Sent Events** ou SignalR côté navigateur (décision en phase 3, l'un ou l'autre suffit).
+- Mises à jour temps réel (état des agents, progression d'un job) via **Server-Sent Events** (`GET /api/v1/events`, filtré par tenant) : le serveur notifie, le front relit l'API (ADR-0015).
 
 ## Flux principaux
 
@@ -126,6 +126,7 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 | Accès à l'interface | Direct sur IP:port en HTTPS (auto-signé) ou HTTP, reverse proxy optionnel | ADR-0012 |
 | Clients mobiles | .NET MAUI, synchronisation par réveils, hors store | ADR-0013 |
 | Multi-tenant | `TenantId` et filtres globaux dès la v1, un seul tenant exposé | ADR-0014 |
+| Temps réel navigateur | Server-Sent Events, notifications filtrées par tenant, flux à durée de vie bornée | ADR-0015 |
 
 ## Hors périmètre (v1)
 

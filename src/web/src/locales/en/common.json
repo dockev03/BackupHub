@@ -378,7 +378,8 @@
       "EnrollmentTokenCreated": "Enrollment token created",
       "AgentEnrolled": "Agent enrolled",
       "AgentEnrollmentRefused": "Enrollment refused",
-      "AgentCertificateRenewed": "Agent certificate renewed"
+      "AgentCertificateRenewed": "Agent certificate renewed",
+      "AgentRevoked": "Agent revoked"
     },
     "total_one": "{{count}} event"
   }

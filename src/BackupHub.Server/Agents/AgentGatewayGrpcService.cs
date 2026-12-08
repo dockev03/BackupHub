@@ -16,7 +16,8 @@ namespace BackupHub.Server.Agents;
 /// <summary>
 /// <c>AgentGateway.Connect</c>: the agent's main stream (PROTOCOL.md). <c>Hello</c> first, answered by
 /// <c>Welcome</c>, then heartbeats. The agent is the one named by its certificate: no message field can designate
-/// another agent or another tenant (S3, S19). One stream per agent: a newer stream closes this one.
+/// another agent or another tenant (S3, S19). One stream per agent: a newer stream closes this one, a revocation
+/// ends it with <c>UNAUTHENTICATED</c>, and a stream silent for <c>OfflineAfter</c> is closed.
 /// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
 /// </summary>
 internal sealed partial class AgentGatewayGrpcService(
@@ -29,6 +30,8 @@ internal sealed partial class AgentGatewayGrpcService(
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
 {
     internal const string ReplacedMessage = "Replaced by a newer connection of the same agent.";
+    internal const string RevokedMessage = "Agent revoked.";
+    internal const string SilentMessage = "No message within the offline delay.";
     private const int RunIdMaxLength = 64;
 
     public override async Task Connect(IAsyncStreamReader<AgentMessage> requestStream, IServerStreamWriter<ServerMessage> responseStream, ServerCallContext context)
@@ -56,7 +59,17 @@ internal sealed partial class AgentGatewayGrpcService(
         await renewal.RetireOthersAsync(agentId, Thumbprint(certificate), cancellationToken);
 
         using var connection = connectedAgents.Register(agentId, owner.TenantId);
-        using var stream = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connection.Closed);
+        // A revocation writes the database before closing the stream: if it ran between Hello and Register, the
+        // registry had nothing to close, but its status is visible now.
+        if (!await presence.IsActiveAsync(agentId, cancellationToken))
+        {
+            throw new RpcException(new Status(StatusCode.Unauthenticated, RevokedMessage));
+        }
+
+        // Re-armed by each message: a silent stream (machine off, network lost) is closed and the agent goes offline.
+        var offlineAfter = options.Value.OfflineAfter;
+        using var silence = new CancellationTokenSource(offlineAfter, timeProvider);
+        using var stream = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connection.Closed, silence.Token);
         LogConnected(logger, agentId);
         try
         {
@@ -76,6 +89,7 @@ internal sealed partial class AgentGatewayGrpcService(
 
             while (await requestStream.MoveNext(stream.Token))
             {
+                silence.CancelAfter(offlineAfter);
                 var message = requestStream.Current;
                 if (message.PayloadCase != AgentMessage.PayloadOneofCase.Heartbeat)
                 {
@@ -95,8 +109,19 @@ internal sealed partial class AgentGatewayGrpcService(
         }
         catch (OperationCanceledException) when (connection.Closed.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
+            if (connection.CloseReason == AgentStreamCloseReason.Revoked)
+            {
+                LogRevoked(logger, agentId);
+                throw new RpcException(new Status(StatusCode.Unauthenticated, RevokedMessage));
+            }
+
             LogReplaced(logger, agentId);
             throw new RpcException(new Status(StatusCode.Aborted, ReplacedMessage));
+        }
+        catch (OperationCanceledException) when (silence.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            LogSilent(logger, agentId, offlineAfter);
+            throw new RpcException(new Status(StatusCode.Unavailable, SilentMessage));
         }
         finally
         {
@@ -181,6 +206,12 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} stream replaced by a newer connection")]
     private static partial void LogReplaced(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} stream closed: the agent was revoked")]
+    private static partial void LogRevoked(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} stream closed: no message for {OfflineAfter}")]
+    private static partial void LogSilent(ILogger logger, Guid agentId, TimeSpan offlineAfter);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} renewed its certificate")]
     private static partial void LogRenewed(ILogger logger, Guid agentId);

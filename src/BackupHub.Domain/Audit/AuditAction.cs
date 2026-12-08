@@ -54,4 +54,7 @@ public enum AuditAction
 
     /// <summary>An agent renewed its certificate. <c>Details.serialNumber</c>, <c>Details.notAfter</c> of the new certificate.</summary>
     AgentCertificateRenewed,
+
+    /// <summary>An administrator revoked an agent. <c>Details.certificates</c>: the number of certificates revoked with it.</summary>
+    AgentRevoked,
 }

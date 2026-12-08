@@ -136,8 +136,11 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         var source = factory.Services.GetRequiredService<EndpointDataSource>();
         foreach (var endpoint in source.Endpoints.OfType<RouteEndpoint>())
         {
-            // {slot} (brand images) is the only route parameter: a real value keeps the endpoint reachable here.
-            var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/').Replace("{slot}", "light", StringComparison.Ordinal);
+            // Route parameters get sample values that keep the endpoint reachable here: {slot} (brand images) and
+            // {id:guid} (an agent that does not exist: authorization is decided before the lookup).
+            var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/')
+                .Replace("{slot}", "light", StringComparison.Ordinal)
+                .Replace("{id:guid}", "00000000-0000-0000-0000-000000000001", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

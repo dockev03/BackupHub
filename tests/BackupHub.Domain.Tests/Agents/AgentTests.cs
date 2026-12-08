@@ -70,4 +70,15 @@ public sealed class AgentTests
         var backwards = () => AgentCertificate.Create(Guid.NewGuid(), Guid.NewGuid(), thumbprint, "01", Now, Now);
         backwards.Should().Throw<ArgumentException>();
     }
+
+    [Fact]
+    public void Revoke_IsFinalAndReportsTheFirstCallOnly()
+    {
+        var agent = Agent.Enroll(Guid.NewGuid(), Describe(), Now);
+
+        agent.Revoke().Should().BeTrue();
+        agent.Status.Should().Be(AgentStatus.Revoked);
+        agent.Revoke().Should().BeFalse();
+        agent.Status.Should().Be(AgentStatus.Revoked);
+    }
 }

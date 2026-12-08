@@ -12,6 +12,7 @@ using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
 using BackupHub.Server.Configuration;
+using BackupHub.Server.Events;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -35,6 +36,7 @@ internal static class ServerSetup
         services.AddSingleton<IValidateOptions<UiOptions>, UiOptionsValidator>();
         services.AddOptions<AgentsOptions>().BindConfiguration(AgentsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<IValidateOptions<AgentsOptions>, AgentsOptionsValidator>();
+        services.AddSingleton<ServerEventsLimiter>();
 
         var connectionString = builder.Configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -149,6 +151,8 @@ internal static class ServerSetup
         app.MapBrandingEndpoints();
         app.MapServerInfoEndpoints();
         app.MapEnrollmentTokenEndpoints();
+        app.MapAgentEndpoints();
+        app.MapServerEventsEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).
         app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();
         // Client certificate of an active agent, checked against the internal CA and the database (S3).
