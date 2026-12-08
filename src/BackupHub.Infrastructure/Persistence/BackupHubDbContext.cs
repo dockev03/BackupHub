@@ -44,6 +44,10 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
 
+    public DbSet<AgentLabel> AgentLabels => Set<AgentLabel>();
+
+    public DbSet<AgentLabelAssignment> AgentLabelAssignments => Set<AgentLabelAssignment>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -138,6 +142,32 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             token.HasIndex(t => t.TokenHash).IsUnique();
             token.HasIndex(t => new { t.TenantId, t.CreatedAt });
             token.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentLabel>(label =>
+        {
+            label.ToTable("AgentLabels");
+            label.HasKey(l => l.Id);
+            label.Property(l => l.Id).ValueGeneratedNever();
+            label.Property(l => l.Kind).HasConversion<string>().HasMaxLength(16);
+            label.Property(l => l.Name).HasMaxLength(AgentLabel.NameMaxLength);
+            label.Property(l => l.Color).HasMaxLength(16);
+            label.HasOne<Tenant>().WithMany().HasForeignKey(l => l.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // Exact-name backstop: the case-insensitive rule is checked by the use case (a race can only add a name that differs by case).
+            label.HasIndex(l => new { l.TenantId, l.Kind, l.Name }).IsUnique();
+            label.HasQueryFilter(l => l.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentLabelAssignment>(assignment =>
+        {
+            assignment.ToTable("AgentLabelAssignments");
+            assignment.HasKey(a => new { a.AgentId, a.LabelId });
+            assignment.HasOne<Agent>().WithMany().HasForeignKey(a => a.AgentId).OnDelete(DeleteBehavior.Cascade);
+            assignment.HasOne<AgentLabel>().WithMany().HasForeignKey(a => a.LabelId).OnDelete(DeleteBehavior.Cascade);
+            assignment.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).OnDelete(DeleteBehavior.Restrict);
+            assignment.HasIndex(a => a.LabelId);
+            assignment.HasIndex(a => a.TenantId);
+            assignment.HasQueryFilter(a => a.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

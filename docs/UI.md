@@ -37,9 +37,10 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Exécutions récentes** : tableau avec statuts en pilules, progression des runs en cours en temps réel.
 
 ### Agents
-- Tableau : nom, statut (en ligne / hors ligne / révoqué), OS, version agent, dernière activité, nombre de jobs, dernier run.
-- Bouton « Ajouter un agent » : génère un jeton d'enrôlement et affiche les commandes d'installation Linux et Windows prêtes à copier.
-- Détail d'un agent : informations système, disques, racines autorisées, hooks disponibles, jobs, historique, certificat (expiration), actions (renommer, révoquer).
+- Tableau : nom (et nom d'hôte s'il diffère), statut (en ligne / hors ligne / révoqué, temps réel par SSE), système, version agent, dernière activité relative, groupes et étiquettes. Nombre de jobs et dernier run arrivent avec les phases 05 et suivantes. Filtres (recherche, statut, groupe, étiquette) conservés dans l'URL.
+- Bouton « Ajouter un agent » (administrateurs) : assistant en deux temps. Formulaire (libellé du jeton, adresse du serveur préremplie depuis l'URL publique, dossiers à sauvegarder), puis jeton affiché **une seule fois** avec la commande de la plateforme (onglets Linux et Windows) et un bouton de copie. Linux : archive extraite, jeton sur l'entrée standard de `install.sh --token-stdin` (`printf` est un builtin, le jeton n'apparaît pas dans la liste des processus). Windows : jeton dans `AGENT_ENROLL_TOKEN` de la session PowerShell. `<archive>` désigne le nom de l'archive sans extension (il dépend de la marque et de la version). L'assistant attend l'enrôlement (jeton consommé) puis affiche l'agent en ligne.
+- Bouton « Groupes et étiquettes » (administrateurs) : création, renommage, couleur, suppression avec confirmation.
+- Détail d'un agent (`/agents/:id`) : informations système, versions restic et rclone, certificat (expiration, série, empreinte), racines autorisées et hooks disponibles (lecture seule, définis localement), groupes et étiquettes (cases à cocher pour les administrateurs), actions (renommer, révoquer avec confirmation). Les disques ne sont pas affichés (le heartbeat n'est pas stocké) ; jobs et historique arrivent avec leurs phases.
 
 ### Navigateur de fichiers (onglet du détail agent)
 - Arborescence à gauche (chargement paresseux par niveau), contenu du dossier à droite : nom, type, taille, date.

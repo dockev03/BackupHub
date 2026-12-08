@@ -23,6 +23,16 @@
   --accent-soft: var(--brand-accent-soft, #ffe4d6);
   --accent-fg: var(--brand-accent-fg, #ffffff);
 
+  /* Agent group and tag colours (F44): the closed palette of the API, shown as a dot beside the name (same in both themes). */
+  --label-gray: #8b9099;
+  --label-orange: #f26a2e;
+  --label-red: #ef4444;
+  --label-green: #22c55e;
+  --label-teal: #14b8a6;
+  --label-blue: #3b82f6;
+  --label-violet: #8b5cf6;
+  --label-pink: #ec4899;
+
   /* Fixed tokens, light */
   --bg: #ecedef;
   --surface: #ffffff;
