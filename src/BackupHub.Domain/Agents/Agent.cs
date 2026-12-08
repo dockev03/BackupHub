@@ -56,6 +56,44 @@ public sealed class Agent
         return agent;
     }
 
+    /// <summary>A name is trimmed, from 1 to <see cref="NameMaxLength"/> characters, without control characters.</summary>
+    public static bool TryNormalizeName(string? name, out string normalized, out string error)
+    {
+        normalized = name?.Trim() ?? string.Empty;
+        if (normalized.Length is 0 or > NameMaxLength)
+        {
+            error = $"Between 1 and {NameMaxLength} characters.";
+            return false;
+        }
+
+        if (normalized.Any(char.IsControl))
+        {
+            error = "No control characters.";
+            return false;
+        }
+
+        error = string.Empty;
+        return true;
+    }
+
+    /// <summary>Renames the agent (UI). Returns false when the name is already the current one.</summary>
+    /// <exception cref="ArgumentException">The name is not valid: validate with <see cref="TryNormalizeName"/> first.</exception>
+    public bool Rename(string name)
+    {
+        if (!TryNormalizeName(name, out var normalized, out var error))
+        {
+            throw new ArgumentException(error, nameof(name));
+        }
+
+        if (string.Equals(Name, normalized, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        Name = normalized;
+        return true;
+    }
+
     /// <summary>Updates what the agent reports about itself (enrolment, then each <c>Hello</c>).</summary>
     public void Describe(AgentDescription description)
     {

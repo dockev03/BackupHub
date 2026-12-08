@@ -57,4 +57,19 @@ public enum AuditAction
 
     /// <summary>An administrator revoked an agent. <c>Details.certificates</c>: the number of certificates revoked with it.</summary>
     AgentRevoked,
+
+    /// <summary>An administrator renamed an agent. <c>Details.from</c>, <c>Details.to</c>.</summary>
+    AgentRenamed,
+
+    /// <summary>A group or a tag was created. <c>Details.kind</c> (<c>Group</c> or <c>Tag</c>), <c>Details.labelId</c>.</summary>
+    AgentLabelCreated,
+
+    /// <summary>A group or a tag was renamed or recoloured. <c>Details.kind</c>, <c>Details.labelId</c>.</summary>
+    AgentLabelUpdated,
+
+    /// <summary>A group or a tag was deleted, and taken off its agents. <c>Details.kind</c>, <c>Details.labelId</c>, <c>Details.agents</c>.</summary>
+    AgentLabelDeleted,
+
+    /// <summary>The groups or the tags of an agent were replaced. <c>Details.kind</c>, <c>Details.labels</c>: how many it now carries.</summary>
+    AgentLabelsAssigned,
 }
