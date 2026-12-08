@@ -25,6 +25,9 @@ internal sealed class EfAgentPresence(BackupHubDbContext db, TimeProvider timePr
     public Task<bool> HeartbeatAsync(Guid agentId, CancellationToken cancellationToken) =>
         UpdateAsync(agentId, static _ => { }, cancellationToken);
 
+    public Task<bool> IsActiveAsync(Guid agentId, CancellationToken cancellationToken) =>
+        db.Agents.AsNoTracking().AnyAsync(a => a.Id == agentId && a.Status == AgentStatus.Active, cancellationToken);
+
     private async Task<bool> UpdateAsync(Guid agentId, Action<Agent> update, CancellationToken cancellationToken)
     {
         try

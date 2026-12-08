@@ -35,6 +35,17 @@ public sealed class UiOptions
     public bool AllowInsecureHttp { get; set; }
 
     public UiTlsOptions Tls { get; set; } = new();
+
+    /// <summary>
+    /// Longest life of a browser event stream (<c>/api/v1/events</c>). The session is checked when a stream opens:
+    /// closing it regularly makes the browser reopen it, so a sign-out or an expired session applies within this delay.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "01:00:00")]
+    public TimeSpan EventsStreamLifetime { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Open browser event streams allowed per user (tabs); one more is refused with 429.</summary>
+    [Range(1, 100)]
+    public int EventsStreamsPerUser { get; set; } = 5;
 }
 
 /// <summary>Section <c>BackupHub:Ui:Tls</c>.</summary>

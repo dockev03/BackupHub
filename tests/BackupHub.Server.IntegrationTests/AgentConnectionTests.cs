@@ -7,6 +7,7 @@ using BackupHub.Application.Agents;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Server.IntegrationTests.Infrastructure;
 using Grpc.Core;
@@ -23,7 +24,8 @@ namespace BackupHub.Server.IntegrationTests;
 /// Phase 02, sub-step 02b-1b: the real agent, in service mode, connects to the real server and stays connected. It is
 /// online within 5 s of its start, sends heartbeats at the interval of the Welcome, reconnects when its stream is
 /// replaced and stops for good when the server refuses its identity. Sub-step 02b-2a: it renews its certificate alone
-/// once within the renewal window and reconnects with the new one; no key or token reaches the logs.
+/// once within the renewal window and reconnects with the new one; no key or token reaches the logs. Sub-step 02b-2b:
+/// a stopped agent goes offline, comes back online on restart, and stops for good once revoked.
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
@@ -200,6 +202,51 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         connected.IsConnected(agentId).Should().BeTrue();
 
         await agent.StopAsync(Ct);
+    }
+
+    [Fact]
+    public async Task StoppedAgent_GoesOffline_ComesBackOnRestart_AndStopsForGoodWhenRevoked()
+    {
+        await using var factory = await StartServerAsync(postgres);
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        using var events = factory.Services.GetRequiredService<IAgentEvents>().Subscribe(Tenant.DefaultId);
+        var settings = AgentSettings(factory, caFingerprint);
+
+        async Task<AgentPresenceState> NextStateAsync(TimeSpan within)
+        {
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            cts.CancelAfter(within);
+            var presenceEvent = await events.Reader.ReadAsync(cts.Token);
+            presenceEvent.AgentId.Should().Be(agentId);
+            return presenceEvent.State;
+        }
+
+        using (var first = AgentService(settings))
+        {
+            await first.StartAsync(Ct);
+            (await NextStateAsync(TimeSpan.FromSeconds(10))).Should().Be(AgentPresenceState.Online);
+            var watch = Stopwatch.StartNew();
+            await first.StopAsync(Ct);
+            (await NextStateAsync(TimeSpan.FromSeconds(90))).Should().Be(AgentPresenceState.Offline);
+            watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(90), "a stopped agent is shown offline within 90 s (PHASE-02)");
+        }
+
+        using var restarted = AgentService(settings);
+        var stopping = restarted.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+        await restarted.StartAsync(Ct);
+        (await NextStateAsync(TimeSpan.FromSeconds(10))).Should().Be(AgentPresenceState.Online);
+
+        await using (var scope = TestTenants.Scope(factory))
+        {
+            (await scope.ServiceProvider.GetRequiredService<IAgentRevocation>().RevokeAsync(agentId, Guid.NewGuid(), Ct))
+                .Should().Be(AgentRevocationOutcome.Revoked);
+        }
+
+        await EventuallyAsync(() => Task.FromResult(stopping.IsCancellationRequested), TimeSpan.FromSeconds(10));
+        await restarted.StopAsync(Ct);
+        restarted.Services.GetRequiredService<AgentExitStatus>().ExitCode.Should().Be(AgentExitStatus.IdentityRefused);
+        _agentLogs.Messages.Should().Contain(m => m.Contains("refuses the identity", StringComparison.Ordinal));
+        factory.Services.GetRequiredService<IConnectedAgents>().IsConnected(agentId).Should().BeFalse();
     }
 
     [Fact]

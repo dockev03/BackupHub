@@ -1,5 +1,6 @@
 import { Outlet, useLocation, useNavigate } from 'react-router'
 import { useMe, useLogout } from '@/auth/session'
+import { useServerEvents } from '@/events/serverEvents'
 import { LanguageSwitch } from './language-switch'
 import { InsecureHttpBanner } from './InsecureHttpBanner'
 import { navRoutes } from './nav-routes'
@@ -18,6 +19,7 @@ export function AppLayout() {
   const { pathname } = useLocation()
   const me = useMe()
   const logout = useLogout()
+  useServerEvents()
   const active = navRoutes.find(({ path }) => (path === '/' ? pathname === '/' : pathname.startsWith(path)))
 
   const user = me.data

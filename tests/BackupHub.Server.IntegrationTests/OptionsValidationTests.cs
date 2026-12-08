@@ -111,6 +111,20 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
         AgentsValidator().Validate(null, options).Failed.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(30, 30)]
+    [InlineData(60, 30)]
+    public void OfflineDelay_NotLongerThanTheHeartbeatInterval_IsRejected(int heartbeatSeconds, int offlineSeconds)
+    {
+        var options = new AgentsOptions
+        {
+            HeartbeatInterval = TimeSpan.FromSeconds(heartbeatSeconds),
+            OfflineAfter = TimeSpan.FromSeconds(offlineSeconds),
+        };
+
+        AgentsValidator().Validate(null, options).Failed.Should().BeTrue();
+    }
+
     [Fact]
     public void AgentChannelNames_DefaultToThePublicHostAndLocalNames()
     {
