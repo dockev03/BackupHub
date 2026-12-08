@@ -377,7 +377,8 @@
       "BrandReset": "Marque réinitialisée",
       "EnrollmentTokenCreated": "Jeton d'enrôlement créé",
       "AgentEnrolled": "Agent enrôlé",
-      "AgentEnrollmentRefused": "Enrôlement refusé"
+      "AgentEnrollmentRefused": "Enrôlement refusé",
+      "AgentCertificateRenewed": "Certificat d'agent renouvelé"
     },
     "total_one": "{{count}} événement"
   }

@@ -1,6 +1,6 @@
 // The agents channel with a client certificate (mTLS): the agent's identity is its certificate, never a field of a
-// message. Reference: docs/PROTOCOL.md, section "Flux principal Connect". Other RPCs (GetJobSecrets,
-// RenewCertificate) and message types are added by the phases that need them.
+// message. Reference: docs/PROTOCOL.md, sections "Flux principal Connect" and "Renouvellement du certificat". Other
+// RPCs (GetJobSecrets) and message types are added by the phases that need them.
 syntax = "proto3";
 
 package backuphub.v1;
@@ -12,6 +12,17 @@ option csharp_namespace = "BackupHub.Contracts.V1";
 service AgentGateway {
   // Main stream, kept open by the agent. Hello first, then heartbeats.
   rpc Connect (stream AgentMessage) returns (stream ServerMessage);
+
+  // New certificate for a new key, once the current one is within the renewal window (Welcome).
+  rpc RenewCertificate (RenewCertificateRequest) returns (RenewCertificateResponse);
+}
+
+message RenewCertificateRequest {
+  bytes csr_der = 1;                    // PKCS#10 request for a key generated for this renewal
+}
+
+message RenewCertificateResponse {
+  bytes certificate_der = 1;            // signed by the CA pinned at enrolment, CN = agent id
 }
 
 message AgentMessage {
@@ -53,4 +64,5 @@ message Welcome {
   uint32 protocol_version = 2;          // protocol spoken by the server
   uint32 heartbeat_interval_seconds = 3;
   int64 server_time_unix_ms = 4;
+  uint64 certificate_renewal_window_seconds = 5;  // renew when less than this remains on the certificate
 }

@@ -22,7 +22,8 @@ namespace BackupHub.Server.IntegrationTests;
 /// <summary>
 /// Phase 02, sub-step 02b-1b: the real agent, in service mode, connects to the real server and stays connected. It is
 /// online within 5 s of its start, sends heartbeats at the interval of the Welcome, reconnects when its stream is
-/// replaced and stops for good when the server refuses its identity.
+/// replaced and stops for good when the server refuses its identity. Sub-step 02b-2a: it renews its certificate alone
+/// once within the renewal window and reconnects with the new one; no key or token reaches the logs.
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
@@ -32,16 +33,23 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
     private readonly string _agentData = Directory.CreateTempSubdirectory("bh-agent-").FullName;
     private readonly TestLogSink _agentLogs = new();
     private ILoggerFactory? _loggerFactory;
+    private string? _enrollmentToken;
 
     public void Dispose() => _loggerFactory?.Dispose();
 
-    private static async Task<ServerFactory> StartServerAsync(PostgresFixture postgres)
+    private static async Task<ServerFactory> StartServerAsync(PostgresFixture postgres, IDictionary<string, string?>? more = null)
     {
-        var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        var settings = new Dictionary<string, string?>
         {
             ["BackupHub:Agents:SubjectAltNames"] = "127.0.0.1",
             ["BackupHub:Agents:HeartbeatInterval"] = "00:00:05",
-        });
+        };
+        foreach (var (key, value) in more ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
+        var factory = await ServerFactory.CreateAsync(postgres, settings);
         factory.StartKestrel();
         return factory;
     }
@@ -72,6 +80,8 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         {
             token = await scope.ServiceProvider.GetRequiredService<IEnrollmentTokens>().CreateAsync("agent", Guid.NewGuid(), Ct);
         }
+
+        _enrollmentToken = token.Token;
 
         _loggerFactory ??= LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(_agentLogs));
         var options = new AgentOptions
@@ -213,4 +223,66 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         _agentLogs.Messages.Should().Contain(m => m.Contains("refuses the identity", StringComparison.Ordinal));
         (await StoredAgentAsync(factory, agentId)).LastSeenAt.Should().BeNull();
     }
+
+    [Fact]
+    public async Task Agent_RenewsItsCertificateWithinTheWindow_AndReconnectsWithIt()
+    {
+        await using var factory = await StartServerAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Agents:CertificateLifetime"] = "01:00:00",
+            ["BackupHub:Agents:CertificateRenewalWindow"] = "00:30:00",
+        });
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        using var enrolled = new AgentIdentityStore(_agentData).Load()!;
+        var enrolledKey = KeyFileLines();
+
+        // As if the certificate had aged: one hour left within a window of one day. The next ones last two days.
+        var agentsOptions = factory.Services.GetRequiredService<IOptions<BackupHub.Infrastructure.Agents.AgentsOptions>>().Value;
+        agentsOptions.CertificateRenewalWindow = TimeSpan.FromDays(1);
+        agentsOptions.CertificateLifetime = TimeSpan.FromDays(2);
+        using var agent = AgentService(AgentSettings(factory, caFingerprint));
+        var connected = factory.Services.GetRequiredService<IConnectedAgents>();
+
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(Count("connected, heartbeat every") == 2), TimeSpan.FromSeconds(15));
+
+        using var renewed = new AgentIdentityStore(_agentData).Load()!;
+        renewed.AgentId.Should().Be(agentId);
+        renewed.Certificate.SerialNumber.Should().NotBe(enrolled.Certificate.SerialNumber);
+        renewed.Certificate.NotAfter.ToUniversalTime().Should().BeCloseTo(DateTime.UtcNow.AddDays(2), TimeSpan.FromMinutes(5));
+        var renewedKey = KeyFileLines();
+        renewedKey.Should().NotIntersectWith(enrolledKey, "a renewal replaces the key");
+        Directory.GetFiles(Path.Combine(_agentData, AgentIdentityStore.DirectoryName), "agent.next.*").Should().BeEmpty();
+        Count("Reconnecting with the renewed certificate").Should().Be(1);
+        connected.IsConnected(agentId).Should().BeTrue();
+
+        // The agent uses the new certificate: the enrolment one is refused from now on.
+        using (var stale = AgentChannelClient.Create("127.0.0.1", factory.AgentsPort, caFingerprint, enrolled.Certificate))
+        {
+            using var call = stale.Gateway.Connect(cancellationToken: Ct);
+            var hello = async () =>
+            {
+                await call.RequestStream.WriteAsync(new AgentMessage { Hello = new Hello { ProtocolVersion = AgentProtocol.Version, Info = AgentInfoFactory.Create() } }, Ct);
+                await call.ResponseStream.MoveNext(Ct);
+            };
+            (await hello.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.Unauthenticated);
+        }
+
+        await agent.StopAsync(Ct);
+        agent.Services.GetRequiredService<AgentExitStatus>().ExitCode.Should().Be(AgentExitStatus.Success);
+
+        // No secret in the logs of either side: enrollment token, private keys (PHASE-02).
+        string[] secrets = [_enrollmentToken!, "PRIVATE KEY", .. enrolledKey, .. renewedKey];
+        foreach (var secret in secrets)
+        {
+            _agentLogs.AllMessages.Should().NotContain(m => m.Contains(secret, StringComparison.Ordinal));
+            factory.Logs.AllMessages.Should().NotContain(m => m.Contains(secret, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>The base64 lines of the stored PKCS#8 key (these tests need Docker, hence Linux).</summary>
+    private string[] KeyFileLines() =>
+        File.ReadAllLines(Path.Combine(_agentData, AgentIdentityStore.DirectoryName, AgentIdentityStore.KeyFileName))
+            .Where(l => l.Length >= 16 && !l.StartsWith("-----", StringComparison.Ordinal))
+            .ToArray();
 }

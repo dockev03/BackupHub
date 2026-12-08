@@ -94,3 +94,43 @@ public static class EnrollmentTokenSecret
         return Convert.ToHexString(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(token)));
     }
 }
+
+/// <summary>
+/// <c>AgentGateway.RenewCertificate</c> and the retirement of replaced certificates (SECURITY.md S3). An agent holds
+/// one valid certificate, plus at most one successor until it uses it.
+/// </summary>
+public interface IAgentCertificateRenewal
+{
+    /// <summary>Signs a new certificate when the presented one is within the renewal window.</summary>
+    Task<CertificateRenewalResult> RenewAsync(CertificateRenewalRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The agent authenticated with <paramref name="thumbprint"/>: every other certificate of the agent is revoked
+    /// (its predecessor, or a successor it never received).
+    /// </summary>
+    Task RetireOthersAsync(Guid agentId, string thumbprint, CancellationToken cancellationToken);
+}
+
+/// <param name="AgentId">From the client certificate, never from the request (S19).</param>
+/// <param name="Thumbprint">SHA-256 of the presented client certificate, upper-case hex.</param>
+/// <param name="PublicKeyInfo">SubjectPublicKeyInfo of the presented certificate: the new key must differ.</param>
+public sealed record CertificateRenewalRequest(Guid AgentId, string Thumbprint, ReadOnlyMemory<byte> PublicKeyInfo, ReadOnlyMemory<byte> CsrDer);
+
+public sealed record CertificateRenewalResult(CertificateRenewalOutcome Outcome, byte[] CertificateDer)
+{
+    public static CertificateRenewalResult Refused(CertificateRenewalOutcome outcome) => new(outcome, []);
+}
+
+public enum CertificateRenewalOutcome
+{
+    Renewed,
+
+    /// <summary>More than the renewal window remains on the presented certificate.</summary>
+    NotDue,
+
+    /// <summary>Malformed request, weak key, or the key of the presented certificate.</summary>
+    InvalidRequest,
+
+    /// <summary>The agent or the presented certificate was revoked meanwhile.</summary>
+    NotActive,
+}

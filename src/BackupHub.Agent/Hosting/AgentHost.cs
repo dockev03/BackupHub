@@ -28,9 +28,15 @@ public static class AgentHost
         });
         builder.Configuration.AddJsonFile(Path.GetFullPath(commandLine.ConfigPath), optional: false, reloadOnChange: false);
 
+        if (commandLine.Verb == AgentVerb.Run)
+        {
+            AddServiceIntegration(builder.Services);
+        }
+
         builder.Logging.AddConfiguration(builder.Configuration.GetSection("Logging"));
         if (commandLine.Verb == AgentVerb.Run)
         {
+            // After the service integration: the logs stay JSON under systemd too (journald keeps one line per entry).
             builder.Logging.AddJsonConsole();
         }
         else
@@ -45,6 +51,16 @@ public static class AgentHost
         }
 
         return builder.Build();
+    }
+
+    /// <summary>
+    /// The service mode under systemd (<c>Type=notify</c>: ready once started, stopping on <c>SIGTERM</c>) or the
+    /// Windows service control manager. Neither does anything when the agent runs in a console.
+    /// </summary>
+    public static void AddServiceIntegration(IServiceCollection services)
+    {
+        services.AddSystemd();
+        services.AddWindowsService();
     }
 
     public static void AddAgentServices(IServiceCollection services, IConfiguration configuration)
@@ -62,6 +78,7 @@ public static class AgentHost
         services.AddSingleton<ToolVersionDetector>();
         services.AddSingleton<AgentHelloFactory>();
         services.AddSingleton<DiskUsageProbe>();
+        services.AddSingleton<CertificateRenewer>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();
     }

@@ -51,4 +51,7 @@ public enum AuditAction
 
     /// <summary>An enrollment was refused. <c>Details.reason</c>: <c>token</c> (unknown, expired or used) or <c>request</c> (certificate request).</summary>
     AgentEnrollmentRefused,
+
+    /// <summary>An agent renewed its certificate. <c>Details.serialNumber</c>, <c>Details.notAfter</c> of the new certificate.</summary>
+    AgentCertificateRenewed,
 }

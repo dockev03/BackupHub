@@ -153,6 +153,7 @@ message Welcome {
   uint32 protocol_version = 2;          // version parlée par le serveur
   uint32 heartbeat_interval_seconds = 3;
   int64 server_time_unix_ms = 4;
+  uint64 certificate_renewal_window_seconds = 5;  // renouveler quand il reste moins que cette durée
 }
 
 message SyncSchedule {
@@ -212,6 +213,25 @@ message FsEntry {
   bool readable = 5;
 }
 ```
+
+## Renouvellement du certificat
+
+```proto
+message RenewCertificateRequest {
+  bytes csr_der = 1;            // CSR PKCS#10 d'une clé générée pour ce renouvellement
+}
+
+message RenewCertificateResponse {
+  bytes certificate_der = 1;    // signé par la CA épinglée à l'enrôlement, CN = agent_id
+}
+```
+
+- **Quand** : `Welcome` donne la fenêtre de renouvellement (`BackupHub:Agents:CertificateRenewalWindow`, 30 jours par défaut). L'agent vérifie son certificat après chaque `Welcome`, puis au moment où la fenêtre s'ouvre (au plus tard toutes les heures), et le renouvelle dès qu'il lui reste moins que cette durée. Une fenêtre absente (`0`) ne déclenche aucun renouvellement.
+- **Nouvelle clé** à chaque renouvellement : ECDSA P-256 générée sur la machine. Le serveur refuse une requête pour la clé du certificat présenté.
+- **Réponse vérifiée** comme à l'enrôlement (nom de l'agent, clé générée, client auth, signature par la CA épinglée), puis écrite dans `agent.next.key` et `agent.next.crt` avant de remplacer la paire courante ; un renouvellement interrompu est terminé ou abandonné au démarrage suivant. L'agent rouvre alors `Connect` avec le nouveau certificat.
+- **Un certificat en usage** : le premier `Hello` authentifié par un certificat révoque tous les autres certificats de l'agent (le prédécesseur après un renouvellement, ou un successeur jamais reçu si l'agent continue avec l'ancien). Un renouvellement révoque de même un successeur encore inutilisé. L'agent a donc au plus deux certificats valides, et seulement entre le renouvellement et la reconnexion.
+- **Erreurs** : plus que la fenêtre restante -> `FAILED_PRECONDITION` ; requête invalide ou même clé -> `INVALID_ARGUMENT` ; agent ou certificat révoqué -> `UNAUTHENTICATED`. Un échec côté agent n'est jamais fatal tant que le certificat courant est valide : nouvel essai après 5 min, flux conservé.
+- **Audit** : `AgentCertificateRenewed` (numéro de série et fin de validité du nouveau certificat). Ni clé ni certificat dans les logs.
 
 ## Secrets
 
@@ -275,6 +295,8 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Keepalive HTTP/2 (agent) | PING après 15 s de silence, timeout 5 s |
 | Attente de `Welcome` | 30 s |
 | Détection des versions restic/rclone | 5 s par binaire |
+| Fenêtre de renouvellement du certificat | 30 jours avant expiration (certificats de 90 jours) |
+| Nouvel essai après un renouvellement échoué | 5 min |
 | Runs simultanés par agent | 1 (file d'attente ; `ERROR_BUSY` pour un `RunJobNow` si la file est pleine) |
 
 ## Extensions par phase

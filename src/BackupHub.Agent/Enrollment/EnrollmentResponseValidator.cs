@@ -15,8 +15,6 @@ public sealed record EnrolledCertificate(Guid AgentId, byte[] CertificateDer, by
 /// </summary>
 public static class EnrollmentResponseValidator
 {
-    private const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
-
     /// <exception cref="EnrollmentException">With <see cref="EnrollmentFailure.InvalidResponse"/>.</exception>
     public static EnrolledCertificate Validate(EnrollResponse response, ECDsa key, ReadOnlySpan<byte> caFingerprint)
     {
@@ -38,25 +36,9 @@ public static class EnrollmentResponseValidator
             throw Invalid("the CA is not the one whose fingerprint was given.");
         }
 
-        if (!string.Equals(certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false), agentId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+        if (IssuedCertificateCheck.Problem(certificate, agentId, key, ca) is { } problem)
         {
-            throw Invalid("the certificate does not name this agent.");
-        }
-
-        if (!certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
-        {
-            throw Invalid("the certificate is not for the key of this agent.");
-        }
-
-        var usages = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().SingleOrDefault()?.EnhancedKeyUsages;
-        if (usages is null || !usages.Cast<Oid>().Any(o => o.Value == ClientAuthenticationOid))
-        {
-            throw Invalid("the certificate is not for client authentication.");
-        }
-
-        if (!AgentChannelTrust.ChainsTo(certificate, ca))
-        {
-            throw Invalid("the certificate is not signed by the CA or is not valid now.");
+            throw Invalid(problem);
         }
 
         return new EnrolledCertificate(agentId, certificateDer, caDer);
@@ -76,4 +58,36 @@ public static class EnrollmentResponseValidator
 
     private static EnrollmentException Invalid(string reason, Exception? inner = null) =>
         new(EnrollmentFailure.InvalidResponse, "The server answered with an unacceptable certificate: " + reason, inner);
+}
+
+/// <summary>Checks of a certificate the server issued to this agent, at enrolment and at each renewal.</summary>
+public static class IssuedCertificateCheck
+{
+    private const string ClientAuthenticationOid = "1.3.6.1.5.5.7.3.2";
+
+    /// <returns>Why the certificate is unacceptable, or null when it names the agent, holds its new key, is for client
+    /// authentication and is signed by the pinned CA.</returns>
+    public static string? Problem(X509Certificate2 certificate, Guid agentId, ECDsa key, X509Certificate2 ca)
+    {
+        ArgumentNullException.ThrowIfNull(certificate);
+        ArgumentNullException.ThrowIfNull(key);
+        ArgumentNullException.ThrowIfNull(ca);
+        if (!string.Equals(certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false), agentId.ToString("D"), StringComparison.OrdinalIgnoreCase))
+        {
+            return "the certificate does not name this agent.";
+        }
+
+        if (!certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo()))
+        {
+            return "the certificate is not for the key of this agent.";
+        }
+
+        var usages = certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().SingleOrDefault()?.EnhancedKeyUsages;
+        if (usages is null || !usages.Cast<Oid>().Any(o => o.Value == ClientAuthenticationOid))
+        {
+            return "the certificate is not for client authentication.";
+        }
+
+        return AgentChannelTrust.ChainsTo(certificate, ca) ? null : "the certificate is not signed by the CA or is not valid now.";
+    }
 }

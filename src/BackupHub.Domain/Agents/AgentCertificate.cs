@@ -30,6 +30,8 @@ public sealed class AgentCertificate
 
     public DateTimeOffset? RevokedAt { get; private set; }
 
+    public bool IsRevoked => RevokedAt is not null;
+
     public static AgentCertificate Create(Guid id, Guid agentId, string thumbprint, string serialNumber, DateTimeOffset notBefore, DateTimeOffset notAfter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(thumbprint);
@@ -59,4 +61,10 @@ public sealed class AgentCertificate
             NotAfter = notAfter.ToUniversalTime(),
         };
     }
+
+    /// <summary>The certificate is refused from now on (agent revoked, or replaced by a renewal). Keeps the first date.</summary>
+    public void Revoke(DateTimeOffset now) => RevokedAt ??= now.ToUniversalTime();
+
+    /// <summary>Less than <paramref name="window"/> remains before expiry: the agent may ask for a new certificate.</summary>
+    public bool IsRenewalDue(DateTimeOffset now, TimeSpan window) => NotAfter - now.ToUniversalTime() < window;
 }

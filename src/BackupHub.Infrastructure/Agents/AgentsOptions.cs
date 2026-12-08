@@ -21,6 +21,13 @@ public sealed class AgentsOptions
     [Range(typeof(TimeSpan), "00:05:00", "365.00:00:00")]
     public TimeSpan CertificateLifetime { get; set; } = TimeSpan.FromDays(90);
 
+    /// <summary>
+    /// An agent renews its certificate once less than this remains (SECURITY.md S3: 30 days by default). Sent to the
+    /// agents in <c>Welcome</c>; shorter than <see cref="CertificateLifetime"/>.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:01:00", "364.00:00:00")]
+    public TimeSpan CertificateRenewalWindow { get; set; } = TimeSpan.FromDays(30);
+
     /// <summary>Validity of an enrollment token (SECURITY.md S3: 60 minutes by default).</summary>
     [Range(typeof(TimeSpan), "00:01:00", "7.00:00:00")]
     public TimeSpan EnrollmentTokenLifetime { get; set; } = TimeSpan.FromMinutes(60);

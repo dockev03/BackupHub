@@ -24,6 +24,7 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IEnrollmentTokens, EfEnrollmentTokens>();
         services.AddScoped<IAgentEnrollment, EfAgentEnrollment>();
         services.AddScoped<IAgentPresence, EfAgentPresence>();
+        services.AddScoped<IAgentCertificateRenewal, EfAgentCertificateRenewal>();
         services.AddSingleton<IConnectedAgents, ConnectedAgents>();
         return services;
     }

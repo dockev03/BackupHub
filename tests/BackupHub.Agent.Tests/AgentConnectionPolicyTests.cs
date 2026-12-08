@@ -100,7 +100,7 @@ public sealed class AgentConnectionPolicyTests
 
     private static readonly Guid AgentId = Guid.NewGuid();
 
-    private static ServerMessage Welcome(string? agentId = null, uint version = AgentProtocol.Version, uint interval = 30) => new()
+    private static ServerMessage Welcome(string? agentId = null, uint version = AgentProtocol.Version, uint interval = 30, ulong window = 30 * 86400) => new()
     {
         Welcome = new Welcome
         {
@@ -108,16 +108,26 @@ public sealed class AgentConnectionPolicyTests
             ProtocolVersion = version,
             HeartbeatIntervalSeconds = interval,
             ServerTimeUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            CertificateRenewalWindowSeconds = window,
         },
     };
 
     [Fact]
     public void Welcome_GivesTheHeartbeatInterval()
     {
-        WelcomeValidator.Validate(Welcome(interval: 45), AgentId).Should().Be(Seconds(45));
+        WelcomeValidator.Validate(Welcome(interval: 45), AgentId).Should().Be(new WelcomeTerms(Seconds(45), TimeSpan.FromDays(30)));
     }
 
-    public static TheoryData<string> InvalidWelcomes => new() { "not-welcome", "other-agent", "not-a-guid", "version", "interval-low", "interval-high" };
+    [Fact]
+    public void Welcome_WithoutWindow_AsksNoRenewal()
+    {
+        WelcomeValidator.Validate(Welcome(window: 0), AgentId).RenewalWindow.Should().BeNull();
+    }
+
+    public static TheoryData<string> InvalidWelcomes => new()
+    {
+        "not-welcome", "other-agent", "not-a-guid", "version", "interval-low", "interval-high", "window-low", "window-high",
+    };
 
     [Theory]
     [MemberData(nameof(InvalidWelcomes))]
@@ -131,6 +141,8 @@ public sealed class AgentConnectionPolicyTests
             "version" => Welcome(version: AgentProtocol.Version + 1),
             "interval-low" => Welcome(interval: 4),
             "interval-high" => Welcome(interval: 601),
+            "window-low" => Welcome(window: 59),
+            "window-high" => Welcome(window: (366 * 86400)),
             _ => throw new ArgumentOutOfRangeException(nameof(invalidCase)),
         };
 
@@ -170,5 +182,30 @@ public sealed class AgentConnectionPolicyTests
         var disks = DiskUsageProbe.Select(volumes.Select(v => v.MountPoint), volumes);
 
         disks.Should().HaveCount(DiskUsageProbe.MaxDisks);
+    }
+}
+
+public sealed class RenewalScheduleTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 8, 10, 0, 0, TimeSpan.Zero);
+    private static readonly TimeSpan Window = TimeSpan.FromDays(30);
+
+    [Fact]
+    public void WithinTheWindow_RenewsNow()
+    {
+        RenewalSchedule.DelayBeforeCheck(Now.AddDays(29), Window, Now).Should().Be(TimeSpan.Zero);
+        RenewalSchedule.DelayBeforeCheck(Now.AddDays(-1), Window, Now).Should().Be(TimeSpan.Zero, "an expired certificate is due too");
+    }
+
+    [Fact]
+    public void JustBeforeTheWindow_ChecksWhenItOpens()
+    {
+        RenewalSchedule.DelayBeforeCheck(Now.AddDays(30).AddMinutes(10), Window, Now).Should().Be(TimeSpan.FromMinutes(10));
+    }
+
+    [Fact]
+    public void FarFromTheWindow_ChecksAgainWithinAnHour()
+    {
+        RenewalSchedule.DelayBeforeCheck(Now.AddDays(90), Window, Now).Should().Be(RenewalSchedule.MaxCheckInterval);
     }
 }
