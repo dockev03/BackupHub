@@ -39,13 +39,14 @@ Pouvoir enrôler un agent Linux et un agent Windows, les voir en ligne dans l'UI
 
 ## Découpage en sous-étapes
 
-La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six sous-étapes regroupées par code touché. `v0.2.0` marque la phase complète.
+La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en sept sous-étapes regroupées par code touché (2b-1 redécoupée en 2b-1a serveur et 2b-1b agent). `v0.2.0` marque la phase complète.
 
 | Sous-étape | Code touché | Contenu |
 |---|---|---|
 | 2a-1 CA et enrôlement (serveur) | Domain, Application, Infrastructure, Server, Contracts | CA interne (ECDSA P-256, 10 ans) et certificat du canal agents ; jetons d'enrôlement (`POST/GET /api/v1/enrollment-tokens`, audit) ; RPC `Enroll` (signature de CSR, limitation de débit, refus générique, tenant du jeton) |
 | 2a-2 Enrôlement (agent) | Agent | Hôte générique, `agent.json` validé ; clé privée et CSR, stockage protégé ; enrôlement avec vérification de l'empreinte CA avant envoi du jeton |
-| 2b-1 Canal mTLS | Server, Agent | `AgentGateway` en mTLS ; `Connect`, `Hello`, `Heartbeat`, `Welcome`, registre à flux unique ; boucle de connexion de l'agent, versions restic/rclone |
+| 2b-1a Canal mTLS (serveur) | Domain, Application, Infrastructure, Server, Contracts | `AgentGateway` en mTLS ; `Connect`, `Hello`, `Heartbeat`, `Welcome`, registre à flux unique |
+| 2b-1b Connexion (agent) | Agent | Boucle de connexion (keepalive, backoff, gigue, `Unauthenticated` fatal), versions restic/rclone, test bout en bout « en ligne en moins de 5 s » |
 | 2b-2 Cycle de vie | Server, Agent, web | `RenewCertificate` ; révocation et hors ligne ; temps réel vers le front ; intégration systemd et service Windows |
 | 2c Distribution | deploy, CI, Agent | Scripts d'installation, agent rebrandable (W04), multi-architecture (W05) |
 | 2d Interface | Server, web | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) |
@@ -57,8 +58,8 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six s
 - [x] Jeton expiré, inconnu ou déjà consommé : refus avec message générique (tests).
 - [x] Enrôlement avec une mauvaise empreinte de CA : l'agent refuse de se connecter et n'envoie pas le jeton (test).
 - [x] Enrôlement fonctionnel avec un serveur adressé par IP (sans nom de domaine).
-- [ ] RPC `AgentGateway` sans certificat, avec certificat d'une autre CA ou révoqué : refus (tests d'intégration).
-- [ ] L'identité de l'agent est issue du certificat : un message prétendant un autre `agent_id` n'a aucun effet (test).
+- [x] RPC `AgentGateway` sans certificat, avec certificat d'une autre CA ou révoqué : refus (tests d'intégration).
+- [x] L'identité de l'agent est issue du certificat : un message prétendant un autre `agent_id` n'a aucun effet (test).
 - [ ] Arrêt de l'agent : passage « hors ligne » dans l'UI sous 90 s ; redémarrage : retour en ligne automatique.
 - [ ] Révocation : flux coupé immédiatement, reconnexion refusée.
 - [ ] Renouvellement de certificat testé (durée de validité réduite en test).
@@ -91,3 +92,12 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en six s
 - **Contrôle de la réponse** : rien n'est stocké si la CA renvoyée n'a pas l'empreinte attendue, si le certificat ne nomme pas l'`agent_id`, ne porte pas la clé générée, n'est pas en client auth ou n'est pas signé par la CA (tests).
 - **Mode service** : `run` refuse de démarrer tant que l'agent n'est pas enrôlé, ou si l'identité est incomplète ou incohérente (certificat d'une autre clé). La connexion `Connect` arrive en 2b-1, `UseSystemd` et `UseWindowsService` en 2b-2.
 - **Couverture des critères** : mauvaise empreinte (jeton non envoyé, non consommé), serveur adressé par IP, nom absent du certificat, jeton refusé, agent déjà enrôlé et absence du jeton dans les logs de l'agent et du serveur sont testés de bout en bout (`AgentEnrollmentTests`). Le critère « aucun secret dans les logs » reste ouvert jusqu'au canal mTLS (2b-1), qui fera transiter d'autres secrets.
+
+### 2b-1a Canal mTLS (serveur)
+
+- **Contrat** : `agent_gateway.proto` ne déclare que `Connect` ; `GetJobSecrets` et `RenewCertificate` arrivent avec les sous-étapes qui les utilisent. `AgentMessage` porte `Hello` et `Heartbeat`, `ServerMessage` porte `Welcome { agent_id, protocol_version, heartbeat_interval_seconds, server_time_unix_ms }`. `DiskUsage { mount_point, total_bytes, free_bytes }`. Aucun message ne contient d'identifiant d'agent émis par l'agent : l'identité est le certificat.
+- **Authentification** : schéma `AgentCertificate` (paquet `Microsoft.AspNetCore.Authentication.Certificate`, déjà épinglé et validé par le spike de la phase 00), réservé à `AgentGateway` par une politique dédiée ; `Enroll` reste anonyme sur le même port. Chaîne vers la seule CA interne (`CustomRootTrust`, jamais le magasin de l'OS), période de validité, EKU client auth, puis recherche de l'empreinte SHA-256 en base (recherche de plateforme `ResolveActiveAgentByCertificateAsync`, identifiants seulement) : certificat connu et non révoqué, agent `Active`, `CN` égal à l'identifiant de l'agent. Les claims `agent_id` et `tenant_id` viennent de la base via le certificat, jamais de la requête (S19). Tout refus répond 401, soit `UNAUTHENTICATED`, que l'agent traitera comme fatal (2b-1b). La recherche en base a lieu à chaque connexion (pas de cache) : une révocation en base refuse la connexion suivante.
+- **`Connect`** : `Hello` obligatoire en premier (`INVALID_ARGUMENT` sinon). `protocol_version` = `1` ; une autre version majeure reçoit `FAILED_PRECONDITION` avec un message explicite. `AgentInfo` est validé comme à l'enrôlement, racines (64 au plus, 4096 caractères) et noms de hooks (64 au plus, 64 caractères) sont validés puis enregistrés pour affichage (lecture seule, S2). `Hello` et chaque `Heartbeat` mettent à jour `LastSeenAt` (jamais en arrière). Les disques du heartbeat sont validés et bornés (64, libre inférieur ou égal au total) mais pas stockés ; `running_run_id` vide ou UUID. Tout autre message : `INVALID_ARGUMENT`.
+- **Registre** : `IConnectedAgents` en mémoire (verrou, opérations courtes). Un seul flux par agent : un nouveau flux ferme le précédent, qui se termine en `ABORTED` ; un flux remplacé qui se termine tard ne retire pas son successeur (tests unitaires et d'intégration). L'état en ligne affiché viendra de ce registre et de `LastSeenAt` (2b-2, 2d).
+- **Configuration** : `BackupHub:Agents:HeartbeatInterval` (30 s par défaut, de 5 s à 10 min), transmis dans `Welcome`.
+- **Couverture des critères** : refus sans certificat, avec un certificat d'une autre CA (même sujet), signé par la CA mais inconnu en base, nommant un autre agent, révoqué, agent révoqué ; identité issue du certificat (un `Hello` décrivant une autre machine ne modifie que l'émetteur) ; tenant de l'agent (`AgentGatewayTests`). Le critère « en ligne en moins de 5 s » attend la boucle de l'agent (2b-1b) ; « aucun secret dans les logs » reste ouvert jusqu'à `GetJobSecrets` et `RenewCertificate`.

@@ -102,6 +102,12 @@ message Heartbeat {
   string running_run_id = 3;               // vide si aucun run en cours
 }
 
+message DiskUsage {
+  string mount_point = 1;
+  uint64 total_bytes = 2;
+  uint64 free_bytes = 3;                   // <= total_bytes
+}
+
 message JobEvent {
   string run_id = 1;                       // généré par l'agent (UUID v7)
   string job_id = 2;
@@ -115,6 +121,8 @@ message JobEvent {
 ```
 
 Les `JobEvent` produits hors connexion sont persistés localement et rejoués à la reconnexion, dans l'ordre. Le serveur les traite de façon **idempotente** (clé `run_id` + `type`).
+
+Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en premier, `AgentInfo`, racines, hooks ou heartbeat invalides, message inattendu -> `INVALID_ARGUMENT` ; version majeure incompatible -> `FAILED_PRECONDITION` avec la version parlée par le serveur ; certificat absent, d'une autre CA, inconnu, révoqué ou agent non `Active` -> `UNAUTHENTICATED` (fatal pour l'agent) ; flux remplacé par une connexion plus récente du même agent -> `ABORTED`.
 
 ### Messages serveur -> agent
 
@@ -136,6 +144,13 @@ message ListDirectory {
   string path = 1;              // chemin absolu ; vide = liste des racines autorisées
   uint32 page_size = 2;         // borné côté agent (max 500)
   string page_token = 3;
+}
+
+message Welcome {
+  string agent_id = 1;                  // issu du certificat client
+  uint32 protocol_version = 2;          // version parlée par le serveur
+  uint32 heartbeat_interval_seconds = 3;
+  int64 server_time_unix_ms = 4;
 }
 
 message SyncSchedule {
