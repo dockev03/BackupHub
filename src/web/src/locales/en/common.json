@@ -374,7 +374,10 @@
       "BrandAssetUploaded": "Brand image uploaded",
       "BrandAssetRejected": "Brand image rejected",
       "BrandAssetRemoved": "Brand image removed",
-      "BrandReset": "Brand reset"
+      "BrandReset": "Brand reset",
+      "EnrollmentTokenCreated": "Enrollment token created",
+      "AgentEnrolled": "Agent enrolled",
+      "AgentEnrollmentRefused": "Enrollment refused"
     },
     "total_one": "{{count}} event"
   }

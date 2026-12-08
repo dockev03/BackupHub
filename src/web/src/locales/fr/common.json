@@ -374,7 +374,10 @@
       "BrandAssetUploaded": "Image de marque téléversée",
       "BrandAssetRejected": "Image de marque refusée",
       "BrandAssetRemoved": "Image de marque supprimée",
-      "BrandReset": "Marque réinitialisée"
+      "BrandReset": "Marque réinitialisée",
+      "EnrollmentTokenCreated": "Jeton d'enrôlement créé",
+      "AgentEnrolled": "Agent enrôlé",
+      "AgentEnrollmentRefused": "Enrôlement refusé"
     },
     "total_one": "{{count}} événement"
   }
