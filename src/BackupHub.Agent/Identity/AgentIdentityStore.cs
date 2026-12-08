@@ -23,6 +23,8 @@ public sealed class AgentIdentity(Guid agentId, X509Certificate2 certificate, X5
 /// Stores the agent identity in <c>&lt;dataDirectory&gt;/identity</c>: <c>agent.key</c> (protected, see
 /// <see cref="PrivateKeyProtection"/>), <c>ca.crt</c>, then <c>agent.crt</c>, written last: its presence marks a
 /// complete enrolment. Leftovers of an interrupted enrolment are overwritten by the next one.
+/// A renewal writes <c>agent.next.key</c> then <c>agent.next.crt</c>, then renames them over the current pair; a
+/// renewal interrupted at any point is completed or dropped by the next <see cref="Load"/>.
 /// </summary>
 public sealed class AgentIdentityStore(string dataDirectory)
 {
@@ -30,6 +32,8 @@ public sealed class AgentIdentityStore(string dataDirectory)
     public const string KeyFileName = "agent.key";
     public const string CertificateFileName = "agent.crt";
     public const string CaFileName = "ca.crt";
+    public const string NextKeyFileName = "agent.next.key";
+    public const string NextCertificateFileName = "agent.next.crt";
 
     public string IdentityDirectory { get; } = Path.Combine(dataDirectory, DirectoryName);
 
@@ -38,6 +42,10 @@ public sealed class AgentIdentityStore(string dataDirectory)
     private string CertificatePath => Path.Combine(IdentityDirectory, CertificateFileName);
 
     private string CaPath => Path.Combine(IdentityDirectory, CaFileName);
+
+    private string NextKeyPath => Path.Combine(IdentityDirectory, NextKeyFileName);
+
+    private string NextCertificatePath => Path.Combine(IdentityDirectory, NextCertificateFileName);
 
     public bool IsEnrolled => File.Exists(CertificatePath);
 
@@ -50,6 +58,18 @@ public sealed class AgentIdentityStore(string dataDirectory)
         SecureFiles.WriteAtomically(CertificatePath, System.Text.Encoding.ASCII.GetBytes(PemEncoding.WriteString("CERTIFICATE", certificateDer)));
     }
 
+    /// <summary>
+    /// Replaces the key and certificate after a renewal (the CA stays the one pinned at enrolment). The new pair is
+    /// complete on disk before the current one is replaced.
+    /// </summary>
+    public void SaveRenewed(ECDsa key, ReadOnlySpan<byte> certificateDer)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        SecureFiles.WriteAtomically(NextKeyPath, PrivateKeyProtection.Protect(key));
+        SecureFiles.WriteAtomically(NextCertificatePath, System.Text.Encoding.ASCII.GetBytes(PemEncoding.WriteString("CERTIFICATE", certificateDer)));
+        CompletePendingRenewal();
+    }
+
     /// <summary>The stored identity, or null when the agent is not enrolled.</summary>
     /// <exception cref="InvalidOperationException">The identity is incomplete or inconsistent.</exception>
     public AgentIdentity? Load()
@@ -58,6 +78,8 @@ public sealed class AgentIdentityStore(string dataDirectory)
         {
             return null;
         }
+
+        CompletePendingRenewal();
 
         if (!File.Exists(KeyPath) || !File.Exists(CaPath))
         {
@@ -88,6 +110,49 @@ public sealed class AgentIdentityStore(string dataDirectory)
         {
             ca.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>
+    /// <c>agent.next.crt</c> is written last: when present, the renewed pair is complete and is moved over the current
+    /// one, key first. Its key is <c>agent.next.key</c>, or <c>agent.key</c> when an interrupted promotion already
+    /// moved it. A pair that does not match is dropped: the agent keeps its current certificate and renews again.
+    /// </summary>
+    private void CompletePendingRenewal()
+    {
+        if (!File.Exists(NextCertificatePath))
+        {
+            File.Delete(NextKeyPath);
+            return;
+        }
+
+        var keyPath = File.Exists(NextKeyPath) ? NextKeyPath : KeyPath;
+        if (!PairMatches(NextCertificatePath, keyPath))
+        {
+            File.Delete(NextKeyPath);
+            File.Delete(NextCertificatePath);
+            return;
+        }
+
+        if (keyPath == NextKeyPath)
+        {
+            File.Move(NextKeyPath, KeyPath, overwrite: true);
+        }
+
+        File.Move(NextCertificatePath, CertificatePath, overwrite: true);
+    }
+
+    private static bool PairMatches(string certificatePath, string keyPath)
+    {
+        try
+        {
+            using var certificate = X509Certificate2.CreateFromPem(File.ReadAllText(certificatePath));
+            using var key = PrivateKeyProtection.Unprotect(File.ReadAllBytes(keyPath));
+            return certificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(key.ExportSubjectPublicKeyInfo());
+        }
+        catch (Exception e) when (e is CryptographicException or IOException or ArgumentException)
+        {
+            return false;
         }
     }
 }

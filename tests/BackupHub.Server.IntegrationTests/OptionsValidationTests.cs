@@ -97,6 +97,20 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
         AgentsValidator().Validate(null, new AgentsOptions { Port = port, SubjectAltNames = names }).Failed.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(30, 30)]
+    [InlineData(10, 30)]
+    public void RenewalWindow_NotShorterThanTheLifetime_IsRejected(int lifetimeDays, int windowDays)
+    {
+        var options = new AgentsOptions
+        {
+            CertificateLifetime = TimeSpan.FromDays(lifetimeDays),
+            CertificateRenewalWindow = TimeSpan.FromDays(windowDays),
+        };
+
+        AgentsValidator().Validate(null, options).Failed.Should().BeTrue();
+    }
+
     [Fact]
     public void AgentChannelNames_DefaultToThePublicHostAndLocalNames()
     {

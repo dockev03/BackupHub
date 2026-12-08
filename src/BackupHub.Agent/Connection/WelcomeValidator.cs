@@ -7,6 +7,10 @@ namespace BackupHub.Agent.Connection;
 /// <summary>The server broke the protocol of the agents channel; the agent reconnects.</summary>
 public sealed class AgentProtocolException(string message) : Exception(message);
 
+/// <summary>What the server asks of the agent in <c>Welcome</c>.</summary>
+/// <param name="RenewalWindow">Renew the certificate once less than this remains; null when the server does not say.</param>
+public sealed record WelcomeTerms(TimeSpan HeartbeatInterval, TimeSpan? RenewalWindow);
+
 /// <summary>Checks the answer to <c>Hello</c> before the agent relies on it.</summary>
 public static class WelcomeValidator
 {
@@ -15,9 +19,13 @@ public static class WelcomeValidator
 
     public static readonly TimeSpan MaxHeartbeatInterval = TimeSpan.FromMinutes(10);
 
-    /// <returns>The heartbeat interval asked by the server.</returns>
-    /// <exception cref="AgentProtocolException">Not a <c>Welcome</c>, another agent, another protocol or an interval out of bounds.</exception>
-    public static TimeSpan Validate(ServerMessage message, Guid agentId)
+    /// <summary>Bounds of the renewal window (the server option allows 1 min to 364 days).</summary>
+    public static readonly TimeSpan MinRenewalWindow = TimeSpan.FromMinutes(1);
+
+    public static readonly TimeSpan MaxRenewalWindow = TimeSpan.FromDays(365);
+
+    /// <exception cref="AgentProtocolException">Not a <c>Welcome</c>, another agent, another protocol, an interval or a window out of bounds.</exception>
+    public static WelcomeTerms Validate(ServerMessage message, Guid agentId)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (message.PayloadCase != ServerMessage.PayloadOneofCase.Welcome)
@@ -44,6 +52,18 @@ public static class WelcomeValidator
                 CultureInfo.InvariantCulture, $"Heartbeat interval {welcome.HeartbeatIntervalSeconds} s out of bounds."));
         }
 
-        return interval;
+        TimeSpan? window = null;
+        if (welcome.CertificateRenewalWindowSeconds != 0)
+        {
+            if (welcome.CertificateRenewalWindowSeconds < MinRenewalWindow.TotalSeconds || welcome.CertificateRenewalWindowSeconds > MaxRenewalWindow.TotalSeconds)
+            {
+                throw new AgentProtocolException(string.Create(
+                    CultureInfo.InvariantCulture, $"Certificate renewal window {welcome.CertificateRenewalWindowSeconds} s out of bounds."));
+            }
+
+            window = TimeSpan.FromSeconds(welcome.CertificateRenewalWindowSeconds);
+        }
+
+        return new WelcomeTerms(interval, window);
     }
 }

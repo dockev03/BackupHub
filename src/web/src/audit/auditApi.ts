@@ -23,6 +23,7 @@ export const auditActions = [
   'EnrollmentTokenCreated',
   'AgentEnrolled',
   'AgentEnrollmentRefused',
+  'AgentCertificateRenewed',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

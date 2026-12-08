@@ -87,6 +87,11 @@ internal sealed class AgentsOptionsValidator(IOptions<UiOptions> ui) : IValidate
             failures.Add("BackupHub:Agents:Port must differ from the UI ports.");
         }
 
+        if (options.CertificateRenewalWindow >= options.CertificateLifetime)
+        {
+            failures.Add("BackupHub:Agents:CertificateRenewalWindow must be shorter than BackupHub:Agents:CertificateLifetime.");
+        }
+
         foreach (var entry in ConfigurationLists.Split(options.SubjectAltNames))
         {
             if (!IPAddress.TryParse(entry, out _) && Uri.CheckHostName(entry) != UriHostNameType.Dns)

@@ -1,9 +1,12 @@
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using BackupHub.Application.Agents;
 using BackupHub.Application.Tenants;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
 using BackupHub.Infrastructure.Agents;
+using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
 using DiskUsage = BackupHub.Domain.Agents.DiskUsage;
@@ -14,9 +17,11 @@ namespace BackupHub.Server.Agents;
 /// <c>AgentGateway.Connect</c>: the agent's main stream (PROTOCOL.md). <c>Hello</c> first, answered by
 /// <c>Welcome</c>, then heartbeats. The agent is the one named by its certificate: no message field can designate
 /// another agent or another tenant (S3, S19). One stream per agent: a newer stream closes this one.
+/// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
 /// </summary>
 internal sealed partial class AgentGatewayGrpcService(
     IAgentPresence presence,
+    IAgentCertificateRenewal renewal,
     IConnectedAgents connectedAgents,
     ITenantScope tenantScope,
     IOptions<AgentsOptions> options,
@@ -31,8 +36,7 @@ internal sealed partial class AgentGatewayGrpcService(
         ArgumentNullException.ThrowIfNull(requestStream);
         ArgumentNullException.ThrowIfNull(responseStream);
         ArgumentNullException.ThrowIfNull(context);
-        var owner = AgentCertificateAuthentication.FromPrincipal(context.GetHttpContext().User)
-            ?? throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent certificate required."));
+        var (owner, certificate) = Authenticated(context);
         var agentId = owner.AgentId;
         tenantScope.Enter(owner.TenantId);
         var cancellationToken = context.CancellationToken;
@@ -48,6 +52,8 @@ internal sealed partial class AgentGatewayGrpcService(
         }
 
         await HandleHelloAsync(agentId, requestStream.Current.Hello, cancellationToken);
+        // The agent uses this certificate: its predecessor (renewal) or an unused successor is revoked.
+        await renewal.RetireOthersAsync(agentId, Thumbprint(certificate), cancellationToken);
 
         using var connection = connectedAgents.Register(agentId, owner.TenantId);
         using var stream = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, connection.Closed);
@@ -63,6 +69,7 @@ internal sealed partial class AgentGatewayGrpcService(
                         ProtocolVersion = AgentProtocol.Version,
                         HeartbeatIntervalSeconds = (uint)options.Value.HeartbeatInterval.TotalSeconds,
                         ServerTimeUnixMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                        CertificateRenewalWindowSeconds = (ulong)options.Value.CertificateRenewalWindow.TotalSeconds,
                     },
                 },
                 stream.Token);
@@ -96,6 +103,43 @@ internal sealed partial class AgentGatewayGrpcService(
             LogDisconnected(logger, agentId);
         }
     }
+
+    public override async Task<RenewCertificateResponse> RenewCertificate(RenewCertificateRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var (owner, certificate) = Authenticated(context);
+        tenantScope.Enter(owner.TenantId);
+
+        var result = await renewal.RenewAsync(
+            new CertificateRenewalRequest(owner.AgentId, Thumbprint(certificate), certificate.PublicKey.ExportSubjectPublicKeyInfo(), request.CsrDer.Memory),
+            context.CancellationToken);
+        switch (result.Outcome)
+        {
+            case CertificateRenewalOutcome.Renewed:
+                LogRenewed(logger, owner.AgentId);
+                return new RenewCertificateResponse { CertificateDer = ByteString.CopyFrom(result.CertificateDer) };
+            case CertificateRenewalOutcome.NotDue:
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "The certificate is not within its renewal window yet."));
+            case CertificateRenewalOutcome.InvalidRequest:
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid certificate request: a valid request for a new key is required."));
+            default:
+                throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
+        }
+    }
+
+    private static (AgentCertificateOwner Owner, X509Certificate2 Certificate) Authenticated(ServerCallContext context)
+    {
+        var http = context.GetHttpContext();
+        var owner = AgentCertificateAuthentication.FromPrincipal(http.User);
+        var certificate = http.Connection.ClientCertificate;
+        return owner is null || certificate is null
+            ? throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent certificate required."))
+            : (owner, certificate);
+    }
+
+    private static string Thumbprint(X509Certificate2 certificate) =>
+        certificate.GetCertHashString(HashAlgorithmName.SHA256);
 
     private async Task HandleHelloAsync(Guid agentId, Hello hello, CancellationToken cancellationToken)
     {
@@ -137,6 +181,9 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} stream replaced by a newer connection")]
     private static partial void LogReplaced(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} renewed its certificate")]
+    private static partial void LogRenewed(ILogger logger, Guid agentId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);

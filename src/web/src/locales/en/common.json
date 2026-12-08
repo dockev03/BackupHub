@@ -377,7 +377,8 @@
       "BrandReset": "Brand reset",
       "EnrollmentTokenCreated": "Enrollment token created",
       "AgentEnrolled": "Agent enrolled",
-      "AgentEnrollmentRefused": "Enrollment refused"
+      "AgentEnrollmentRefused": "Enrollment refused",
+      "AgentCertificateRenewed": "Agent certificate renewed"
     },
     "total_one": "{{count}} event"
   }

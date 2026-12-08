@@ -13,12 +13,14 @@ namespace BackupHub.Agent.Connection;
 /// Keeps the <c>Connect</c> stream open (PROTOCOL.md, "Flux principal Connect"): <c>Hello</c>, <c>Welcome</c>, then a
 /// heartbeat at the interval the server asked for. When the stream ends the agent reconnects after an exponential
 /// backoff with jitter (<see cref="ReconnectBackoff"/>); a refused identity (<c>UNAUTHENTICATED</c>) stops it with
-/// <see cref="AgentExitStatus.IdentityRefused"/>.
+/// <see cref="AgentExitStatus.IdentityRefused"/>. Once the certificate is within the renewal window given in
+/// <c>Welcome</c>, the agent renews it (<see cref="CertificateRenewer"/>) and reopens the stream with the new one.
 /// </summary>
 public sealed partial class AgentConnectionService(
     IOptions<AgentOptions> options,
     AgentHelloFactory helloFactory,
     DiskUsageProbe disks,
+    CertificateRenewer renewer,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -39,7 +41,13 @@ public sealed partial class AgentConnectionService(
             ConnectionOutcome outcome;
             try
             {
-                await ConnectOnceAsync(stoppingToken);
+                if (await ConnectOnceAsync(stoppingToken))
+                {
+                    // The certificate was renewed: reconnect at once with the new one.
+                    LogReconnectingWithRenewedCertificate(logger);
+                    continue;
+                }
+
                 LogStreamClosed(logger);
                 outcome = ConnectionOutcome.Retry;
             }
@@ -80,10 +88,12 @@ public sealed partial class AgentConnectionService(
         }
     }
 
-    private async Task ConnectOnceAsync(CancellationToken stoppingToken)
+    /// <returns>True when the stream was closed to use a renewed certificate.</returns>
+    private async Task<bool> ConnectOnceAsync(CancellationToken stoppingToken)
     {
         var settings = options.Value;
-        using var identity = new AgentIdentityStore(settings.DataDirectory).Load()
+        var store = new AgentIdentityStore(settings.DataDirectory);
+        using var identity = store.Load()
             ?? throw new InvalidOperationException("The agent is not enrolled: run the enroll command first.");
         using var channel = AgentChannelFactory.Create(settings.ServerUrl!, identity);
         var hello = await helloFactory.CreateAsync(stoppingToken);
@@ -91,14 +101,15 @@ public sealed partial class AgentConnectionService(
 
         using var call = new AgentGateway.AgentGatewayClient(channel).Connect(cancellationToken: stoppingToken);
         await call.RequestStream.WriteAsync(new AgentMessage { Hello = hello }, stoppingToken);
-        var interval = WelcomeValidator.Validate(await ReadWelcomeAsync(call.ResponseStream, stoppingToken), identity.AgentId);
+        var terms = WelcomeValidator.Validate(await ReadWelcomeAsync(call.ResponseStream, stoppingToken), identity.AgentId);
         _backoff.Reset();
-        LogConnected(logger, identity.AgentId, interval.TotalSeconds);
+        LogConnected(logger, identity.AgentId, terms.HeartbeatInterval.TotalSeconds);
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         var reading = ReadAsync(call.ResponseStream, streamEnded.Token);
-        var heartbeating = HeartbeatAsync(call.RequestStream, interval, streamEnded.Token);
-        var first = await Task.WhenAny(reading, heartbeating);
+        var heartbeating = HeartbeatAsync(call.RequestStream, terms.HeartbeatInterval, streamEnded.Token);
+        var renewing = RenewWhenDueAsync(channel, store, identity, terms.RenewalWindow, streamEnded.Token);
+        var first = await Task.WhenAny(reading, heartbeating, renewing);
         if (first == heartbeating && heartbeating.IsFaulted)
         {
             // A failed write says little: the status of the call (ABORTED, UNAUTHENTICATED...) is in the response stream.
@@ -113,6 +124,51 @@ public sealed partial class AgentConnectionService(
         }
 
         await heartbeating;
+        return await renewing;
+    }
+
+    /// <summary>Waits until the certificate is within the window, then renews it; retries while it stays valid.</summary>
+    /// <returns>True once renewed; false when the stream ended first.</returns>
+    private async Task<bool> RenewWhenDueAsync(Grpc.Net.Client.GrpcChannel channel, AgentIdentityStore store, AgentIdentity identity, TimeSpan? window, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (window is not { } renewalWindow)
+            {
+                await Task.Delay(Timeout.InfiniteTimeSpan, timeProvider, cancellationToken);
+                return false;
+            }
+
+            var notAfter = new DateTimeOffset(identity.Certificate.NotAfter.ToUniversalTime());
+            while (true)
+            {
+                var delay = RenewalSchedule.DelayBeforeCheck(notAfter, renewalWindow, timeProvider.GetUtcNow());
+                if (delay > TimeSpan.Zero)
+                {
+                    await Task.Delay(delay, timeProvider, cancellationToken);
+                    continue;
+                }
+
+                try
+                {
+                    LogRenewing(logger, notAfter);
+                    await renewer.RenewAsync(channel, store, identity, cancellationToken);
+                    return true;
+                }
+                catch (Exception e) when (!cancellationToken.IsCancellationRequested
+                    && e is RpcException or CertificateRenewalException or IOException or UnauthorizedAccessException)
+                {
+                    // The current certificate stays valid: keep the stream and try again later.
+                    LogRenewalFailed(logger, Describe(e), RenewalSchedule.RetryDelay.TotalMinutes);
+                    await Task.Delay(RenewalSchedule.RetryDelay, timeProvider, cancellationToken);
+                }
+            }
+        }
+        catch (Exception e) when (cancellationToken.IsCancellationRequested
+            && e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
+        {
+            return false;
+        }
     }
 
     private static async Task<ServerMessage> ReadWelcomeAsync(IAsyncStreamReader<ServerMessage> responses, CancellationToken stoppingToken)
@@ -168,7 +224,7 @@ public sealed partial class AgentConnectionService(
         }
     }
 
-    /// <summary>The status and its detail, never a message content: nothing secret transits on this stream yet.</summary>
+    /// <summary>The status and its detail, never a message content (no key or certificate is ever logged).</summary>
     private static string Describe(Exception e) => e switch
     {
         RpcException rpc => $"{rpc.StatusCode}: {rpc.Status.Detail}",
@@ -192,6 +248,15 @@ public sealed partial class AgentConnectionService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Connection lost or refused: {Reason}")]
     private static partial void LogStreamFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Certificate valid until {NotAfter:O} is within the renewal window: renewing")]
+    private static partial void LogRenewing(ILogger logger, DateTimeOffset notAfter);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Certificate renewal failed: {Reason}. Next attempt in {Minutes} min")]
+    private static partial void LogRenewalFailed(ILogger logger, string reason, double minutes);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reconnecting with the renewed certificate")]
+    private static partial void LogReconnectingWithRenewedCertificate(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Reconnecting in {Seconds:0.0} s")]
     private static partial void LogReconnecting(ILogger logger, double seconds);
