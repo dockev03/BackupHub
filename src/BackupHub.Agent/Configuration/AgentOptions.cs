@@ -24,6 +24,12 @@ public sealed class AgentOptions
     /// <summary>Hooks a job may reference by name; the server never sends a command.</summary>
     public IDictionary<string, AgentHookOptions> Hooks { get; } = new Dictionary<string, AgentHookOptions>(StringComparer.Ordinal);
 
+    /// <summary>Absolute path of <c>restic</c>; by default the file next to the agent executable. Never searched in PATH.</summary>
+    public string? ResticPath { get; set; }
+
+    /// <summary>Absolute path of <c>rclone</c>; by default the file next to the agent executable. Never searched in PATH.</summary>
+    public string? RclonePath { get; set; }
+
     /// <summary>Docker integration, disabled by default (SECURITY.md S10).</summary>
     public AgentDockerOptions Docker { get; } = new();
 }

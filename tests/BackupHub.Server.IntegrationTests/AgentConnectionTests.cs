@@ -1,0 +1,216 @@
+using System.Diagnostics;
+using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Enrollment;
+using BackupHub.Agent.Hosting;
+using BackupHub.Agent.Identity;
+using BackupHub.Application.Agents;
+using BackupHub.Contracts;
+using BackupHub.Contracts.V1;
+using BackupHub.Domain.Agents;
+using BackupHub.Infrastructure.Persistence;
+using BackupHub.Server.IntegrationTests.Infrastructure;
+using Grpc.Core;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Server.IntegrationTests;
+
+/// <summary>
+/// Phase 02, sub-step 02b-1b: the real agent, in service mode, connects to the real server and stays connected. It is
+/// online within 5 s of its start, sends heartbeats at the interval of the Welcome, reconnects when its stream is
+/// replaced and stops for good when the server refuses its identity.
+/// </summary>
+[Trait(Traits.Category, Traits.RequiresDocker)]
+public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly string _agentData = Directory.CreateTempSubdirectory("bh-agent-").FullName;
+    private readonly TestLogSink _agentLogs = new();
+    private ILoggerFactory? _loggerFactory;
+
+    public void Dispose() => _loggerFactory?.Dispose();
+
+    private static async Task<ServerFactory> StartServerAsync(PostgresFixture postgres)
+    {
+        var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Agents:SubjectAltNames"] = "127.0.0.1",
+            ["BackupHub:Agents:HeartbeatInterval"] = "00:00:05",
+        });
+        factory.StartKestrel();
+        return factory;
+    }
+
+    private Dictionary<string, string?> AgentSettings(ServerFactory factory, string caFingerprint, string? resticPath = null)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["serverUrl"] = $"https://127.0.0.1:{factory.AgentsPort}",
+            ["caFingerprint"] = caFingerprint,
+            ["dataDirectory"] = _agentData,
+            ["allowedRoots:0"] = _agentData,
+            ["rclonePath"] = Path.Combine(_agentData, "missing-rclone"),
+        };
+        if (resticPath is not null)
+        {
+            settings["resticPath"] = resticPath;
+        }
+
+        return settings;
+    }
+
+    /// <summary>Enrols the agent through the real <c>Enroll</c> RPC, as the <c>enroll</c> command does.</summary>
+    private async Task<(Guid AgentId, string CaFingerprint)> EnrollAsync(ServerFactory factory)
+    {
+        CreatedEnrollmentToken token;
+        await using (var scope = TestTenants.Scope(factory))
+        {
+            token = await scope.ServiceProvider.GetRequiredService<IEnrollmentTokens>().CreateAsync("agent", Guid.NewGuid(), Ct);
+        }
+
+        _loggerFactory ??= LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(_agentLogs));
+        var options = new AgentOptions
+        {
+            ServerUrl = new Uri($"https://127.0.0.1:{factory.AgentsPort}"),
+            CaFingerprint = token.CaFingerprint,
+            DataDirectory = _agentData,
+        };
+        var agentId = await new AgentEnroller(Options.Create(options), _loggerFactory.CreateLogger<AgentEnroller>()).EnrollAsync(token.Token, Ct);
+        return (agentId, token.CaFingerprint);
+    }
+
+    /// <summary>The agent in service mode (<c>run</c>), configured as by <c>agent.json</c>.</summary>
+    private IHost AgentService(Dictionary<string, string?> settings)
+    {
+        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings { EnvironmentName = Environments.Production });
+        builder.Configuration.AddInMemoryCollection(settings);
+        builder.Logging.SetMinimumLevel(LogLevel.Trace).AddProvider(_agentLogs);
+        AgentHost.AddAgentServices(builder.Services, builder.Configuration);
+        AgentHost.AddRunServices(builder.Services);
+        return builder.Build();
+    }
+
+    private static async Task<T> InTenantAsync<T>(ServerFactory factory, Func<BackupHubDbContext, Task<T>> query)
+    {
+        await using var scope = TestTenants.Scope(factory);
+        return await query(scope.ServiceProvider.GetRequiredService<BackupHubDbContext>());
+    }
+
+    private static Task<Domain.Agents.Agent> StoredAgentAsync(ServerFactory factory, Guid agentId) =>
+        InTenantAsync(factory, db => db.Agents.AsNoTracking().SingleAsync(a => a.Id == agentId, Ct));
+
+    private static async Task EventuallyAsync(Func<Task<bool>> condition, TimeSpan within)
+    {
+        var deadline = DateTime.UtcNow.Add(within);
+        while (!await condition())
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, $"the condition should be met within {within.TotalSeconds} s");
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    private int Count(string fragment) => _agentLogs.AllMessages.Count(m => m.Contains(fragment, StringComparison.Ordinal));
+
+    /// <summary>A stand-in for restic (Linux and macOS: Windows does not run shell scripts).</summary>
+    private string? FakeRestic()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        var path = Path.Combine(_agentData, "restic");
+        File.WriteAllText(path, "#!/bin/sh\necho 'restic 0.18.0 compiled with go1.24.1 on linux/amd64'\n");
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        return path;
+    }
+
+    [Fact]
+    public async Task Agent_IsOnlineWithinFiveSecondsOfItsStart_ThenSendsHeartbeats()
+    {
+        await using var factory = await StartServerAsync(postgres);
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        var restic = FakeRestic();
+        using var agent = AgentService(AgentSettings(factory, caFingerprint, restic));
+        var connected = factory.Services.GetRequiredService<IConnectedAgents>();
+
+        var watch = Stopwatch.StartNew();
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(
+            async () => connected.IsConnected(agentId) && (await StoredAgentAsync(factory, agentId)).LastSeenAt is not null,
+            TimeSpan.FromSeconds(10));
+        watch.Stop();
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5), "an agent must be online within 5 s of its start (PHASE-02)");
+        var afterHello = await StoredAgentAsync(factory, agentId);
+        afterHello.ResticVersion.Should().Be(restic is null ? string.Empty : "0.18.0");
+        afterHello.RcloneVersion.Should().BeEmpty("a missing rclone is reported empty, without error");
+        afterHello.AllowedRoots.Should().Equal(_agentData);
+
+        // The Welcome asks for a heartbeat every 5 s.
+        await EventuallyAsync(
+            async () => (await StoredAgentAsync(factory, agentId)).LastSeenAt > afterHello.LastSeenAt,
+            TimeSpan.FromSeconds(10));
+        Count("Heartbeat sent").Should().BeGreaterThanOrEqualTo(1);
+
+        await agent.StopAsync(Ct);
+        agent.Services.GetRequiredService<AgentExitStatus>().ExitCode.Should().Be(AgentExitStatus.Success);
+        await EventuallyAsync(() => Task.FromResult(!connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task ReplacedStream_IsAbortedAndTheAgentReconnects()
+    {
+        await using var factory = await StartServerAsync(postgres);
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        using var agent = AgentService(AgentSettings(factory, caFingerprint));
+        var connected = factory.Services.GetRequiredService<IConnectedAgents>();
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(Count("connected, heartbeat every") == 1), TimeSpan.FromSeconds(10));
+
+        // Another stream with the same identity replaces the agent's one; the agent comes back and replaces it in turn.
+        using var identity = new AgentIdentityStore(_agentData).Load();
+        using var intruder = AgentChannelClient.Create("127.0.0.1", factory.AgentsPort, caFingerprint, identity!.Certificate);
+        using var call = intruder.Gateway.Connect(cancellationToken: Ct);
+        await call.RequestStream.WriteAsync(new AgentMessage
+        {
+            Hello = new Hello { ProtocolVersion = AgentProtocol.Version, Info = AgentInfoFactory.Create() },
+        }, Ct);
+        (await call.ResponseStream.MoveNext(Ct)).Should().BeTrue();
+
+        await EventuallyAsync(() => Task.FromResult(Count("connected, heartbeat every") == 2), TimeSpan.FromSeconds(10));
+        Count("Aborted").Should().BeGreaterThanOrEqualTo(1);
+        var read = async () => await call.ResponseStream.MoveNext(Ct);
+        (await read.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.Aborted);
+        connected.IsConnected(agentId).Should().BeTrue();
+
+        await agent.StopAsync(Ct);
+    }
+
+    [Fact]
+    public async Task RefusedIdentity_StopsTheAgentWithoutRetrying()
+    {
+        await using var factory = await StartServerAsync(postgres);
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        await InTenantAsync(factory, db => db.Agents
+            .Where(a => a.Id == agentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, AgentStatus.Revoked), Ct));
+        using var agent = AgentService(AgentSettings(factory, caFingerprint));
+        var stopping = agent.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(stopping.IsCancellationRequested), TimeSpan.FromSeconds(10));
+        await agent.StopAsync(Ct);
+
+        agent.Services.GetRequiredService<AgentExitStatus>().ExitCode.Should().Be(AgentExitStatus.IdentityRefused);
+        Count("Connecting to").Should().Be(1, "a refused identity is not retried");
+        Count("Reconnecting").Should().Be(0);
+        _agentLogs.Messages.Should().Contain(m => m.Contains("refuses the identity", StringComparison.Ordinal));
+        (await StoredAgentAsync(factory, agentId)).LastSeenAt.Should().BeNull();
+    }
+}

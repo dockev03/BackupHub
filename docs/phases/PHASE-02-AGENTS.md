@@ -53,7 +53,7 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en sept 
 
 ## Critères d'acceptation
 
-- [ ] Agent Linux enrôlé et visible « en ligne » en moins de 5 s après démarrage.
+- [x] Agent Linux enrôlé et visible « en ligne » en moins de 5 s après démarrage.
 - [ ] Agent Windows 11 enrôlé et visible « en ligne ».
 - [x] Jeton expiré, inconnu ou déjà consommé : refus avec message générique (tests).
 - [x] Enrôlement avec une mauvaise empreinte de CA : l'agent refuse de se connecter et n'envoie pas le jeton (test).
@@ -101,3 +101,13 @@ La phase dépasse 3 fonctionnalités par sous-étape : elle est livrée en sept 
 - **Registre** : `IConnectedAgents` en mémoire (verrou, opérations courtes). Un seul flux par agent : un nouveau flux ferme le précédent, qui se termine en `ABORTED` ; un flux remplacé qui se termine tard ne retire pas son successeur (tests unitaires et d'intégration). L'état en ligne affiché viendra de ce registre et de `LastSeenAt` (2b-2, 2d).
 - **Configuration** : `BackupHub:Agents:HeartbeatInterval` (30 s par défaut, de 5 s à 10 min), transmis dans `Welcome`.
 - **Couverture des critères** : refus sans certificat, avec un certificat d'une autre CA (même sujet), signé par la CA mais inconnu en base, nommant un autre agent, révoqué, agent révoqué ; identité issue du certificat (un `Hello` décrivant une autre machine ne modifie que l'émetteur) ; tenant de l'agent (`AgentGatewayTests`). Le critère « en ligne en moins de 5 s » attend la boucle de l'agent (2b-1b) ; « aucun secret dans les logs » reste ouvert jusqu'à `GetJobSecrets` et `RenewCertificate`.
+
+### 2b-1b Connexion (agent)
+
+- **Canal** : `run` ouvre `Connect` en mTLS avec le certificat de `<dataDirectory>/identity`, rechargé à chaque tentative (prépare le renouvellement en 2b-2). Le serveur n'est accepté que signé par la CA **épinglée à l'enrôlement** (`ca.crt`) et avec un nom conforme à l'adresse (`AgentChannelTrust`), jamais d'après `caFingerprint` relu dans `agent.json`. Keepalive HTTP/2 : PING après 15 s de silence, connexion fermée sans réponse sous 5 s ; connexion TCP limitée à 15 s ; messages de 4 Mo au plus.
+- **Séquence** : `Hello` (version de protocole, `AgentInfo`, racines et noms de hooks d'`agent.json`), puis `Welcome` attendu 30 s au plus et vérifié (même `agent_id` que le certificat, même version majeure, intervalle de 5 s à 10 min), puis un `Heartbeat` à l'intervalle reçu. Les disques du heartbeat sont les volumes qui portent les racines autorisées et le dossier de données (sans doublon, 64 au plus, libre borné par le total).
+- **Reconnexion** : backoff exponentiel 1 s, 2 s, 4 s... plafonné à 60 s, chaque délai multiplié par un facteur aléatoire de 0,8 à 1,2 ; remis à 1 s après un `Welcome` valide. `ABORTED` (flux remplacé), coupure réseau, keepalive sans réponse, serveur non reconnu, `Welcome` invalide ou absent et fin normale du flux : reconnexion. `FAILED_PRECONDITION` (version incompatible) : reconnexion directement au palier de 60 s, une mise à jour du serveur pouvant résoudre le problème.
+- **Identité refusée** : `UNAUTHENTICATED` est fatal. L'agent journalise une erreur critique, s'arrête sans nouvelle tentative et sort avec le code `4` (à déclarer en `RestartPreventExitStatus` dans l'unité systemd en 2c).
+- **Versions restic et rclone** : `<binaire> version` lancé sans shell, avec ce seul argument, sortie lue sur 4 Ko au plus, arrêt du processus après 5 s. Binaire absent, en échec, muet ou trop lent : version vide et avertissement, sans erreur fatale. Détection à chaque `Hello`, pour qu'une mise à jour des binaires soit vue à la reconnexion. Emplacement : `resticPath` et `rclonePath` d'`agent.json` (absolus), sinon le fichier à côté de l'exécutable de l'agent ; jamais de recherche dans le `PATH` (l'agent tourne en root).
+- **Configuration** : `agent.json` refuse désormais plus de 64 racines, une racine de plus de 4096 caractères et plus de 64 hooks, que le serveur refuserait dans `Hello` (l'agent ne pourrait jamais se connecter).
+- **Couverture des critères** : « en ligne en moins de 5 s » mesuré de bout en bout du démarrage du service à sa présence dans le registre avec `LastSeenAt` renseigné, puis heartbeat à l'intervalle de `Welcome` ; reconnexion après un flux remplacé ; arrêt définitif avec le code `4` pour un agent révoqué (`AgentConnectionTests`). Backoff, gigue, classement des erreurs, validation de `Welcome`, choix des disques et détection des versions (sorties réelles, binaire absent, en échec, bloqué, bavard) en tests unitaires.

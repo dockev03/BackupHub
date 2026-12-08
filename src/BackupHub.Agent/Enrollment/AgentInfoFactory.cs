@@ -17,7 +17,7 @@ public static class AgentInfoFactory
         OsVersion = Clean(RuntimeInformation.OSDescription, MaxVersionLength),
         Arch = Architecture(RuntimeInformation.OSArchitecture),
         AgentVersion = Clean(AgentVersion(), MaxVersionLength),
-        // Detected from 02b-1 on; empty means "not installed".
+        // Filled in by the Hello of each connection (AgentHelloFactory); empty means "not detected".
         ResticVersion = string.Empty,
         RcloneVersion = string.Empty,
     };

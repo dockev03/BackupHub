@@ -28,7 +28,7 @@ internal static class Program
             if (commandLine!.Verb == AgentVerb.Run)
             {
                 await host.RunAsync().ConfigureAwait(false);
-                return Success;
+                return host.Services.GetRequiredService<AgentExitStatus>().ExitCode;
             }
 
             return await EnrollAsync(host, commandLine).ConfigureAwait(false);

@@ -124,6 +124,8 @@ Les `JobEvent` produits hors connexion sont persistés localement et rejoués à
 
 Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en premier, `AgentInfo`, racines, hooks ou heartbeat invalides, message inattendu -> `INVALID_ARGUMENT` ; version majeure incompatible -> `FAILED_PRECONDITION` avec la version parlée par le serveur ; certificat absent, d'une autre CA, inconnu, révoqué ou agent non `Active` -> `UNAUTHENTICATED` (fatal pour l'agent) ; flux remplacé par une connexion plus récente du même agent -> `ABORTED`.
 
+Côté agent : keepalive HTTP/2 (PING après 15 s de silence, réponse attendue sous 5 s) ; `Welcome` attendu 30 s au plus et vérifié (même `agent_id` que le certificat, même version majeure, intervalle de 5 s à 10 min). Seul `UNAUTHENTICATED` est fatal : l'agent s'arrête sans nouvelle tentative (code de sortie `4`). `FAILED_PRECONDITION` reconnecte au délai maximal ; `ABORTED`, coupure réseau, keepalive sans réponse, serveur non reconnu et fin du flux reconnectent avec le backoff ci-dessous, remis à zéro après chaque `Welcome` valide.
+
 ### Messages serveur -> agent
 
 ```proto
@@ -270,6 +272,9 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Taille page `ListDirectory` | 200 (max 500) |
 | Taille max message gRPC | 4 Mo |
 | Reconnexion agent | backoff exponentiel 1 s -> 60 s, jitter ±20 % |
+| Keepalive HTTP/2 (agent) | PING après 15 s de silence, timeout 5 s |
+| Attente de `Welcome` | 30 s |
+| Détection des versions restic/rclone | 5 s par binaire |
 | Runs simultanés par agent | 1 (file d'attente ; `ERROR_BUSY` pour un `RunJobNow` si la file est pleine) |
 
 ## Extensions par phase

@@ -1,8 +1,11 @@
 using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Connection;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
+using BackupHub.Agent.Tools;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -38,7 +41,7 @@ public static class AgentHost
         AddAgentServices(builder.Services, builder.Configuration);
         if (commandLine.Verb == AgentVerb.Run)
         {
-            builder.Services.AddHostedService<AgentIdentityGate>();
+            AddRunServices(builder.Services);
         }
 
         return builder.Build();
@@ -49,6 +52,18 @@ public static class AgentHost
         services.AddSingleton<IValidateOptions<AgentOptions>, AgentOptionsValidator>();
         services.AddOptions<AgentOptions>().Bind(configuration).ValidateOnStart();
         services.AddSingleton<AgentEnroller>();
+    }
+
+    /// <summary>The service mode: refuse to start without identity, then keep the <c>Connect</c> stream open.</summary>
+    public static void AddRunServices(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<AgentExitStatus>();
+        services.AddSingleton<ToolVersionDetector>();
+        services.AddSingleton<AgentHelloFactory>();
+        services.AddSingleton<DiskUsageProbe>();
+        services.AddHostedService<AgentIdentityGate>();
+        services.AddHostedService<AgentConnectionService>();
     }
 }
 
@@ -68,4 +83,15 @@ public sealed partial class AgentIdentityGate(IOptions<AgentOptions> options, IL
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} ready, certificate valid until {NotAfter:u}")]
     private static partial void LogReady(ILogger logger, Guid agentId, DateTime notAfter);
+}
+
+/// <summary>Exit code of the service mode, set by whatever stops the agent on purpose.</summary>
+public sealed class AgentExitStatus
+{
+    public const int Success = 0;
+
+    /// <summary>The server refuses the identity (revoked or unknown): restarting cannot help (systemd RestartPreventExitStatus).</summary>
+    public const int IdentityRefused = 4;
+
+    public int ExitCode { get; set; } = Success;
 }
