@@ -87,6 +87,13 @@ Fichier `branding/<marque>/agent-brand.json` lu par le build :
 }
 ```
 
+Mise en œuvre (sous-étape 02c) :
+- Le fichier est lu par `build/AgentBrand.props` et `build/AgentBrand.targets` (tâche MSBuild en ligne, sans paquet) : `-p:Brand=<marque>` choisit `branding/<marque>/agent-brand.json` (`default` par défaut), `-p:AgentBrandFile=<chemin>` un fichier quelconque. `binaryName` donne le nom de l'assembly (`<binaryName>` ou `<binaryName>.exe`), `windowsCompany`, `windowsProductName` et `displayName` les ressources de version.
+- Les scripts d'installation et l'unité systemd sont **générés** depuis `deploy/agent/templates/` avec ces valeurs et les versions épinglées de `deploy/agent/tools.json` (`dotnet msbuild deploy/agent/Agent.Distribution.proj -p:Rid=<rid>`), ou en une commande avec `deploy/agent/package.sh <rid> <dossier> --brand <marque>`. L'unité s'appelle `<serviceName>.service`.
+- Les dossiers Windows sont dérivés : `%ProgramFiles%\<windowsProductName>` pour les binaires, `%ProgramData%\<windowsCompany>` pour la configuration et les données.
+- Ces valeurs finissent dans des scripts exécutés en root ou Administrateur : elles sont validées par motifs fermés (`serviceName` et `binaryName` en `[a-z][a-z0-9-]`, 2 à 41 caractères ; libellés en lettres, chiffres, espace, `.`, `_` et `-` ; dossiers Linux absolus normalisés sans espace ni `..`). Aucun guillemet, antislash, dollar, apostrophe inverse ni point-virgule ne passe. Une clé inconnue, manquante ou une valeur hors motif fait échouer la construction avant tout rendu. Les scripts rendus sont en ASCII pur.
+- `trayName`, `trayIcon` et `msiUpgradeCode` sont facultatifs et validés, mais inutilisés avant la phase 09.
+
 Le workflow de release accepte un paramètre de marque et produit binaires, scripts d'installation, MSI et image serveur aux couleurs choisies.
 
 ## i18n (F46)
