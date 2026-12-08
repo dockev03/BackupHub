@@ -101,7 +101,9 @@ public sealed class KestrelTests(PostgresFixture postgres)
         factory.StartKestrel();
 
         (await GetOverHttpsAsync(factory.HttpsPort, "/health/live")).Status.Should().Be(HttpStatusCode.OK);
-        ListeningAddresses(factory).Should().ContainSingle().Which.Should().StartWith("https://");
+        // HTTPS only: the UI port and the agents channel port.
+        ListeningAddresses(factory).Should().OnlyContain(address => address.StartsWith("https://", StringComparison.Ordinal))
+            .And.HaveCount(2);
     }
 
     [Fact]

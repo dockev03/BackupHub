@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\BackupHub.Application\BackupHub.Application.csproj" />
+    <ProjectReference Include="..\BackupHub.Contracts\BackupHub.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- Server-side only: hosting and logging abstractions come from the shared framework, not from extra packages. -->

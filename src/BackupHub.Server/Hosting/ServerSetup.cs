@@ -1,10 +1,13 @@
 using System.Net;
 using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
+using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Branding;
 using BackupHub.Infrastructure.Persistence;
+using BackupHub.Infrastructure.Pki;
 using BackupHub.Infrastructure.Tls;
 using BackupHub.Server.Admin;
+using BackupHub.Server.Agents;
 using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
@@ -30,6 +33,8 @@ internal static class ServerSetup
         services.AddOptions<UiOptions>().BindConfiguration(UiOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<IValidateOptions<ServerOptions>, ServerOptionsValidator>();
         services.AddSingleton<IValidateOptions<UiOptions>, UiOptionsValidator>();
+        services.AddOptions<AgentsOptions>().BindConfiguration(AgentsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AgentsOptions>, AgentsOptionsValidator>();
 
         var connectionString = builder.Configuration.GetConnectionString("Default");
         if (string.IsNullOrWhiteSpace(connectionString))
@@ -54,6 +59,17 @@ internal static class ServerSetup
             return TlsSetup.CreateSettings(server, ui, builder.Environment.ContentRootPath);
         });
         services.AddSingleton<TlsCertificateProvider>();
+
+        services.AddBackupHubAgents(sp => AgentChannelSetup.CreateSettings(
+            sp.GetRequiredService<IOptions<ServerOptions>>().Value,
+            sp.GetRequiredService<IOptions<AgentsOptions>>().Value,
+            builder.Environment.ContentRootPath));
+        services.AddSingleton<EnrollmentRateLimiter>();
+        services.AddGrpc(grpc =>
+        {
+            grpc.MaxReceiveMessageSize = 4 * 1024 * 1024;
+            grpc.EnableDetailedErrors = false;
+        });
 
         services.AddOptions<ForwardedHeadersOptions>().Configure<IOptions<ServerOptions>>((forwarded, server) =>
         {
@@ -99,6 +115,8 @@ internal static class ServerSetup
             {
                 kestrel.ListenAnyIP(httpPort);
             }
+
+            AgentChannelSetup.Listen(kestrel, sp.GetRequiredService<IOptions<AgentsOptions>>().Value, sp.GetRequiredService<AgentChannelCertificateProvider>());
         });
 
         return builder;
@@ -107,7 +125,9 @@ internal static class ServerSetup
     public static WebApplication UseBackupHubServer(this WebApplication app)
     {
         var ui = app.Services.GetRequiredService<IOptions<UiOptions>>().Value;
+        var agents = app.Services.GetRequiredService<IOptions<AgentsOptions>>().Value;
 
+        app.UseAgentChannelIsolation(agents.Port);
         app.UseForwardedHeaders();
         app.UseMiddleware<SecurityHeadersMiddleware>();
         if (!ui.AllowInsecureHttp)
@@ -127,6 +147,9 @@ internal static class ServerSetup
         app.MapAuditEndpoints();
         app.MapBrandingEndpoints();
         app.MapServerInfoEndpoints();
+        app.MapEnrollmentTokenEndpoints();
+        // Reached without a client certificate nor a session; the token is the credential (S3).
+        app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();
 
         app.MapSpaFallback();
         return app;

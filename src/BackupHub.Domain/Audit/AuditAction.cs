@@ -42,4 +42,13 @@ public enum AuditAction
 
     /// <summary>Every brand override and uploaded image was dropped.</summary>
     BrandReset,
+
+    /// <summary>An enrollment token was created. <c>Details.tokenId</c>, <c>Details.expiresAt</c> (never the token).</summary>
+    EnrollmentTokenCreated,
+
+    /// <summary>An agent enrolled with a token. <c>Details.tokenId</c>, <c>Details.os</c>, <c>Details.arch</c>.</summary>
+    AgentEnrolled,
+
+    /// <summary>An enrollment was refused. <c>Details.reason</c>: <c>token</c> (unknown, expired or used) or <c>request</c> (certificate request).</summary>
+    AgentEnrollmentRefused,
 }

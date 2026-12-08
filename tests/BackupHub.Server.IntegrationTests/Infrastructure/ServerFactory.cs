@@ -57,6 +57,8 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
 
     public int HttpPort => int.Parse(_settings["BackupHub:Ui:HttpPort"]!, System.Globalization.CultureInfo.InvariantCulture);
 
+    public int AgentsPort => int.Parse(_settings["BackupHub:Agents:Port"]!, System.Globalization.CultureInfo.InvariantCulture);
+
     /// <summary>Creates a server on a fresh database. Pass <paramref name="dataDirectory"/> to simulate a restart.</summary>
     public static async Task<ServerFactory> CreateAsync(
         PostgresFixture postgres,
@@ -70,6 +72,7 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         {
             ["BackupHub:Ui:HttpsPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
             ["BackupHub:Ui:HttpPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Agents:Port"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
             // Tests sign in many times from the same address; RateLimitingTests lowers it again.
             ["BackupHub:Auth:RateLimitPermitLimit"] = "100000",
         };

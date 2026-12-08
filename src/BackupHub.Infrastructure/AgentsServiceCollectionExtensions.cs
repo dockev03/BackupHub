@@ -1,0 +1,25 @@
+using BackupHub.Application.Agents;
+using BackupHub.Application.Tenants;
+using BackupHub.Infrastructure.Agents;
+using BackupHub.Infrastructure.Pki;
+using BackupHub.Infrastructure.Tenants;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BackupHub.Infrastructure;
+
+public static class AgentsServiceCollectionExtensions
+{
+    /// <summary>Internal CA, agents channel certificate, enrollment tokens and the <c>Enroll</c> use case.</summary>
+    public static IServiceCollection AddBackupHubAgents(this IServiceCollection services, Func<IServiceProvider, CertificateAuthoritySettings> settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        services.AddSingleton(settings);
+        services.AddSingleton<InternalCertificateAuthority>();
+        services.AddSingleton<ICertificateAuthority>(sp => sp.GetRequiredService<InternalCertificateAuthority>());
+        services.AddSingleton<AgentChannelCertificateProvider>();
+        services.AddScoped<IPlatformAgentDirectory, PlatformAgentDirectory>();
+        services.AddScoped<IEnrollmentTokens, EfEnrollmentTokens>();
+        services.AddScoped<IAgentEnrollment, EfAgentEnrollment>();
+        return services;
+    }
+}

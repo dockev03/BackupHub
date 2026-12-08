@@ -1,0 +1,34 @@
+using System.ComponentModel.DataAnnotations;
+
+namespace BackupHub.Infrastructure.Agents;
+
+/// <summary>Section <c>BackupHub:Agents</c>: the agents channel (gRPC, mTLS) and the enrollment.</summary>
+public sealed class AgentsOptions
+{
+    public const string SectionName = "BackupHub:Agents";
+
+    /// <summary>Dedicated port of the agents channel, TLS terminated by the server itself (ADR-0002).</summary>
+    [Range(1, 65535)]
+    public int Port { get; set; } = 9443;
+
+    /// <summary>
+    /// IP addresses and DNS names the agents use to reach the server, comma-separated, written in the channel
+    /// certificate. Empty: the host of the public URL, plus localhost.
+    /// </summary>
+    public string SubjectAltNames { get; set; } = string.Empty;
+
+    /// <summary>Validity of the agent certificates (SECURITY.md S3: 90 days by default).</summary>
+    [Range(typeof(TimeSpan), "00:05:00", "365.00:00:00")]
+    public TimeSpan CertificateLifetime { get; set; } = TimeSpan.FromDays(90);
+
+    /// <summary>Validity of an enrollment token (SECURITY.md S3: 60 minutes by default).</summary>
+    [Range(typeof(TimeSpan), "00:01:00", "7.00:00:00")]
+    public TimeSpan EnrollmentTokenLifetime { get; set; } = TimeSpan.FromMinutes(60);
+
+    /// <summary>Enroll calls accepted per client address and window.</summary>
+    [Range(1, 1_000_000)]
+    public int EnrollRateLimitPermitLimit { get; set; } = 10;
+
+    [Range(typeof(TimeSpan), "00:00:01", "1.00:00:00")]
+    public TimeSpan EnrollRateLimitWindow { get; set; } = TimeSpan.FromMinutes(1);
+}

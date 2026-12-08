@@ -1,0 +1,33 @@
+// Enrollment of an agent: the only RPC of the agents channel reachable without a client certificate.
+// Reference: docs/PROTOCOL.md, section "Enrôlement".
+syntax = "proto3";
+
+package backuphub.v1;
+
+option csharp_namespace = "BackupHub.Contracts.V1";
+
+service Enrollment {
+  rpc Enroll (EnrollRequest) returns (EnrollResponse);
+}
+
+message EnrollRequest {
+  string enrollment_token = 1;  // one-time token given at installation
+  bytes  csr_der = 2;           // PKCS#10 request generated locally by the agent
+  AgentInfo info = 3;
+}
+
+message EnrollResponse {
+  string agent_id = 1;          // UUID assigned by the server
+  bytes  certificate_der = 2;   // signed by the internal CA
+  bytes  ca_certificate_der = 3;// to pin the CA on the agent
+}
+
+message AgentInfo {
+  string hostname = 1;
+  string os = 2;                // "linux" | "windows"
+  string os_version = 3;
+  string arch = 4;              // "x64" | "arm64"
+  string agent_version = 5;
+  string restic_version = 6;
+  string rclone_version = 7;
+}

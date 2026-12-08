@@ -1,4 +1,5 @@
 using BackupHub.Application.Tenants;
+using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
 using BackupHub.Domain.Tenants;
@@ -36,6 +37,12 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<BrandSettings> BrandSettings => Set<BrandSettings>();
 
     public DbSet<BrandAsset> BrandAssets => Set<BrandAsset>();
+
+    public DbSet<Agent> Agents => Set<Agent>();
+
+    public DbSet<AgentCertificate> AgentCertificates => Set<AgentCertificate>();
+
+    public DbSet<EnrollmentToken> EnrollmentTokens => Set<EnrollmentToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -82,6 +89,55 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             audit.HasIndex(e => new { e.TenantId, e.UserId });
             // A platform entry (no tenant) is shown to the default tenant in v1.
             audit.HasQueryFilter(e => e.TenantId == CurrentTenantId || (e.TenantId == null && CurrentTenantId == Tenant.DefaultId));
+        });
+
+        builder.Entity<Agent>(agent =>
+        {
+            agent.ToTable("Agents");
+            agent.HasKey(a => a.Id);
+            agent.Property(a => a.Id).ValueGeneratedNever();
+            agent.Property(a => a.Name).HasMaxLength(Agent.NameMaxLength);
+            agent.Property(a => a.Hostname).HasMaxLength(AgentDescription.HostnameMaxLength);
+            agent.Property(a => a.Os).HasMaxLength(16);
+            agent.Property(a => a.Arch).HasMaxLength(16);
+            agent.Property(a => a.OsVersion).HasMaxLength(AgentDescription.VersionMaxLength);
+            agent.Property(a => a.AgentVersion).HasMaxLength(AgentDescription.VersionMaxLength);
+            agent.Property(a => a.ResticVersion).HasMaxLength(AgentDescription.VersionMaxLength);
+            agent.Property(a => a.RcloneVersion).HasMaxLength(AgentDescription.VersionMaxLength);
+            agent.Property(a => a.Status).HasConversion<string>().HasMaxLength(16);
+            agent.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).OnDelete(DeleteBehavior.Restrict);
+            agent.HasIndex(a => a.TenantId);
+            agent.HasQueryFilter(a => a.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentCertificate>(certificate =>
+        {
+            certificate.ToTable("AgentCertificates");
+            certificate.HasKey(c => c.Id);
+            certificate.Property(c => c.Id).ValueGeneratedNever();
+            certificate.Property(c => c.Thumbprint).HasMaxLength(AgentCertificate.ThumbprintLength).IsFixedLength();
+            certificate.Property(c => c.SerialNumber).HasMaxLength(AgentCertificate.SerialNumberMaxLength);
+            certificate.HasOne<Agent>().WithMany().HasForeignKey(c => c.AgentId).OnDelete(DeleteBehavior.Restrict);
+            certificate.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+            certificate.HasIndex(c => c.Thumbprint).IsUnique();
+            certificate.HasIndex(c => new { c.TenantId, c.AgentId });
+            certificate.HasQueryFilter(c => c.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<EnrollmentToken>(token =>
+        {
+            token.ToTable("EnrollmentTokens");
+            token.HasKey(t => t.Id);
+            token.Property(t => t.Id).ValueGeneratedNever();
+            token.Property(t => t.TokenHash).HasMaxLength(EnrollmentToken.HashLength).IsFixedLength();
+            token.Property(t => t.Label).HasMaxLength(EnrollmentToken.LabelMaxLength);
+            // Optimistic check: two concurrent enrolments with the same token cannot both consume it.
+            token.Property(t => t.ConsumedAt).IsConcurrencyToken();
+            token.HasOne<Agent>().WithMany().HasForeignKey(t => t.ConsumedByAgentId).OnDelete(DeleteBehavior.Restrict);
+            token.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            token.HasIndex(t => t.TokenHash).IsUnique();
+            token.HasIndex(t => new { t.TenantId, t.CreatedAt });
+            token.HasQueryFilter(t => t.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>
