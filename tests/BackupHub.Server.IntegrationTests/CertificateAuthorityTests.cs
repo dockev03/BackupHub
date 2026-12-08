@@ -229,8 +229,9 @@ public sealed class CertificateAuthorityTests : IDisposable
     public void ExtensionOid_ArcsFitIn32Bits()
     {
         // Windows CryptoAPI fails on larger arcs (a 2.25 UUID arc made every extension of the certificate unreadable).
-        AgentChannelTrust.CaCertificateExtensionOid.Split('.')
-            .Should().OnlyContain(arc => uint.TryParse(arc, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _));
+        var arcs = AgentChannelTrust.CaCertificateExtensionOid.Split('.');
+        arcs.Where(arc => !uint.TryParse(arc, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var _))
+            .Should().BeEmpty();
     }
 
     [Theory]
