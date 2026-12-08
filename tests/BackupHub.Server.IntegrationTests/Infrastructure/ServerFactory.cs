@@ -68,11 +68,12 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
     {
         connectionString ??= await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken);
         dataDirectory ??= Directory.CreateTempSubdirectory("bh-data-").FullName;
+        var ports = FreePorts(3);
         var merged = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["BackupHub:Ui:HttpsPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["BackupHub:Ui:HttpPort"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["BackupHub:Agents:Port"] = FreePort().ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Ui:HttpsPort"] = ports[0].ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Ui:HttpPort"] = ports[1].ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Agents:Port"] = ports[2].ToString(System.Globalization.CultureInfo.InvariantCulture),
             // Tests sign in many times from the same address; RateLimitingTests lowers it again.
             ["BackupHub:Auth:RateLimitPermitLimit"] = "100000",
         };
@@ -104,10 +105,21 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(Logs));
     }
 
-    private static int FreePort()
+    /// <summary>
+    /// Distinct free ports: the listeners stay open until all are picked, otherwise the system can hand out the same
+    /// port twice.
+    /// </summary>
+    private static int[] FreePorts(int count)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
+        var listeners = Enumerable.Range(0, count).Select(_ => new TcpListener(IPAddress.Loopback, 0)).ToList();
+        try
+        {
+            listeners.ForEach(l => l.Start());
+            return [.. listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port)];
+        }
+        finally
+        {
+            listeners.ForEach(l => l.Dispose());
+        }
     }
 }
