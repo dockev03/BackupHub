@@ -1,0 +1,125 @@
+using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Hosting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Agent.Tests;
+
+/// <summary>Phase 02, sub-step 02a-2: agent.json is loaded and validated before the agent does anything.</summary>
+public sealed class AgentOptionsTests
+{
+    private static readonly string Root = OperatingSystem.IsWindows() ? @"C:\" : "/";
+
+    private static string Abs(params string[] parts) => Path.Combine([Root, .. parts]);
+
+    private static readonly string Fingerprint = new('A', 64);
+
+    private static AgentOptions Valid()
+    {
+        var options = new AgentOptions
+        {
+            ServerUrl = new Uri("https://192.168.1.10:9443"),
+            CaFingerprint = Fingerprint,
+            DataDirectory = Abs("var", "lib", "agent"),
+        };
+        options.AllowedRoots.Add(Abs("srv"));
+        options.Hooks["pre-maintenance"] = new AgentHookOptions { Command = Abs("usr", "local", "sbin", "pre.sh"), TimeoutSeconds = 600 };
+        return options;
+    }
+
+    private static ValidateOptionsResult Validate(AgentOptions options) => new AgentOptionsValidator().Validate(null, options);
+
+    [Fact]
+    public void ValidOptions_AreAccepted()
+    {
+        Validate(Valid()).Succeeded.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Fingerprint_WithColons_IsAccepted()
+    {
+        var options = Valid();
+        options.CaFingerprint = string.Join(':', Enumerable.Repeat("AB", 32));
+
+        Validate(options).Succeeded.Should().BeTrue();
+    }
+
+    public static TheoryData<string> InvalidCases => new()
+    {
+        "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",
+        "dotted-root", "relative-hook", "hook-timeout", "hook-name", "docker-exec-without-docker", "relative-restore",
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidCases))]
+    public void InvalidOptions_AreRejected(string invalidCase)
+    {
+        var options = Valid();
+        switch (invalidCase)
+        {
+            case "http-url": options.ServerUrl = new Uri("http://192.168.1.10:9443"); break;
+            case "url-with-path": options.ServerUrl = new Uri("https://192.168.1.10:9443/agents"); break;
+            case "url-with-credentials": options.ServerUrl = new Uri("https://user:pw@192.168.1.10:9443"); break;
+            case "no-url": options.ServerUrl = null; break;
+            case "short-fingerprint": options.CaFingerprint = "ABCD"; break;
+            case "relative-data": options.DataDirectory = "data"; break;
+            case "relative-root": options.AllowedRoots.Add("srv"); break;
+            case "dotted-root": options.AllowedRoots.Add(Abs("srv", "..", "etc")); break;
+            case "relative-hook": options.Hooks["x"] = new AgentHookOptions { Command = "pre.sh" }; break;
+            case "hook-timeout": options.Hooks["pre-maintenance"].TimeoutSeconds = 0; break;
+            case "hook-name": options.Hooks["bad name"] = new AgentHookOptions { Command = Abs("bin", "true") }; break;
+            case "docker-exec-without-docker": options.Docker.AllowExec = true; break;
+            case "relative-restore": options.RestoreDirectory = "restore"; break;
+            default: throw new ArgumentOutOfRangeException(nameof(invalidCase));
+        }
+
+        Validate(options).Failed.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AgentJson_IsBoundAsDocumented()
+    {
+        var json = $$"""
+            {
+              "serverUrl": "https://192.168.1.10:9443",
+              "caFingerprint": "{{Fingerprint}}",
+              "dataDirectory": {{Quote(Abs("var", "lib", "agent"))}},
+              "allowedRoots": [ {{Quote(Abs("srv"))}}, {{Quote(Abs("etc"))}} ],
+              "hooks": { "pre-maintenance": { "command": {{Quote(Abs("usr", "local", "sbin", "pre.sh"))}}, "timeoutSeconds": 120 } },
+              "docker": { "enabled": true, "allowExec": true },
+              "tray": { "allowRunNow": "admins" }
+            }
+            """;
+        var path = Path.Combine(Directory.CreateTempSubdirectory("bh-agent-").FullName, "agent.json");
+        File.WriteAllText(path, json);
+        var configuration = new ConfigurationBuilder().AddJsonFile(path).Build();
+        var services = new ServiceCollection().AddLogging();
+        AgentHost.AddAgentServices(services, configuration);
+        using var provider = services.BuildServiceProvider();
+
+        var options = provider.GetRequiredService<IOptions<AgentOptions>>().Value;
+
+        options.ServerUrl.Should().Be(new Uri("https://192.168.1.10:9443"));
+        options.AllowedRoots.Should().Equal(Abs("srv"), Abs("etc"));
+        options.Hooks.Should().ContainKey("pre-maintenance").WhoseValue.TimeoutSeconds.Should().Be(120);
+        options.Docker.Enabled.Should().BeTrue();
+        options.Docker.AllowExec.Should().BeTrue();
+        options.Docker.AllowStopContainers.Should().BeFalse();
+    }
+
+    [Fact]
+    public void InvalidAgentJson_FailsOnFirstUse()
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["serverUrl"] = "http://x" }).Build();
+        var services = new ServiceCollection().AddLogging();
+        AgentHost.AddAgentServices(services, configuration);
+        using var provider = services.BuildServiceProvider();
+
+        var read = () => provider.GetRequiredService<IOptions<AgentOptions>>().Value;
+
+        read.Should().Throw<OptionsValidationException>().Which.Failures.Should().Contain(f => f.Contains("serverUrl", StringComparison.Ordinal));
+    }
+
+    private static string Quote(string value) => System.Text.Json.JsonSerializer.Serialize(value);
+}

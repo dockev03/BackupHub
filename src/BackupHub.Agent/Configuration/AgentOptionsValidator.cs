@@ -1,0 +1,95 @@
+using System.Text.RegularExpressions;
+using BackupHub.Contracts;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Agent.Configuration;
+
+/// <summary>Refuses an <c>agent.json</c> that is incomplete or ambiguous, before the agent does anything.</summary>
+public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOptions>
+{
+    public const int MaxHookTimeoutSeconds = 24 * 3600;
+
+    public ValidateOptionsResult Validate(string? name, AgentOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var failures = new List<string>();
+
+        if (options.ServerUrl is not { IsAbsoluteUri: true } url
+            || url.Scheme != Uri.UriSchemeHttps
+            || string.IsNullOrEmpty(url.Host)
+            || !string.IsNullOrEmpty(url.UserInfo)
+            || url.AbsolutePath != "/"
+            || !string.IsNullOrEmpty(url.Query)
+            || !string.IsNullOrEmpty(url.Fragment))
+        {
+            failures.Add("serverUrl must be an https address without path, for example https://192.168.1.10:9443.");
+        }
+
+        try
+        {
+            AgentChannelTrust.ParseFingerprint(options.CaFingerprint);
+        }
+        catch (FormatException)
+        {
+            failures.Add("caFingerprint must be the SHA-256 of the CA (64 hexadecimal digits, colons allowed).");
+        }
+
+        if (!IsAbsoluteNormalized(options.DataDirectory))
+        {
+            failures.Add("dataDirectory must be an absolute, normalized path.");
+        }
+
+        if (options.RestoreDirectory is not null && !IsAbsoluteNormalized(options.RestoreDirectory))
+        {
+            failures.Add("restoreDirectory must be an absolute, normalized path.");
+        }
+
+        foreach (var root in options.AllowedRoots)
+        {
+            if (!IsAbsoluteNormalized(root))
+            {
+                failures.Add($"allowedRoots: '{root}' must be an absolute, normalized path.");
+            }
+        }
+
+        foreach (var (hookName, hook) in options.Hooks)
+        {
+            if (!HookName().IsMatch(hookName))
+            {
+                failures.Add($"hooks: '{hookName}' is not a valid name (letters, digits, '.', '_' or '-', 64 characters at most).");
+            }
+
+            if (!IsAbsoluteNormalized(hook.Command))
+            {
+                failures.Add($"hooks.{hookName}.command must be the absolute path of an executable.");
+            }
+
+            if (hook.TimeoutSeconds is < 1 or > MaxHookTimeoutSeconds)
+            {
+                failures.Add($"hooks.{hookName}.timeoutSeconds must be between 1 and {MaxHookTimeoutSeconds}.");
+            }
+        }
+
+        if (!options.Docker.Enabled && (options.Docker.AllowExec || options.Docker.AllowStopContainers))
+        {
+            failures.Add("docker.allowExec and docker.allowStopContainers require docker.enabled.");
+        }
+
+        return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
+    }
+
+    /// <summary>Absolute and already in canonical form: no relative segment can widen a root.</summary>
+    private static bool IsAbsoluteNormalized(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Contains('\0', StringComparison.Ordinal) || !Path.IsPathFullyQualified(path))
+        {
+            return false;
+        }
+
+        var trimmed = Path.TrimEndingDirectorySeparator(path);
+        return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), trimmed, StringComparison.Ordinal);
+    }
+
+    [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant)]
+    private static partial Regex HookName();
+}

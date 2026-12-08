@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\..\src\BackupHub.Server\BackupHub.Server.csproj" />
+    <ProjectReference Include="..\..\src\BackupHub.Agent\BackupHub.Agent.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
