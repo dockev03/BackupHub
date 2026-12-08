@@ -411,7 +411,7 @@
           "xunit.v3.runner.common": "[4.0.4]"
         }
       },
-      "backuphub.agent": {
+      "backuphub-agent": {
         "type": "Project",
         "dependencies": {
           "BackupHub.Agent.Ipc": "[1.0.0, )",

@@ -1,0 +1,10 @@
+{
+  "serviceName": "backuphub-agent",
+  "displayName": "BackupHub Agent",
+  "binaryName": "backuphub-agent",
+  "linuxInstallDir": "/opt/backuphub-agent",
+  "linuxConfigDir": "/etc/backuphub-agent",
+  "linuxDataDir": "/var/lib/backuphub-agent",
+  "windowsCompany": "BackupHub",
+  "windowsProductName": "BackupHub Agent"
+}

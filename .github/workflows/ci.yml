@@ -128,6 +128,137 @@ jobs:
             --ignore-unfixed \
             --exit-code 1
 
+  agent-packages:
+    # W05: the agent package of each runtime (self-contained single file, install scripts rendered for the brand).
+    name: Agent package (${{ matrix.rid }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [linux-x64, linux-arm64, win-x64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Package
+        run: deploy/agent/package.sh ${{ matrix.rid }} artifacts/agent --version 0.0.0-ci
+      - name: Checksums
+        working-directory: artifacts/agent
+        run: sha256sum -- * | tee SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        with:
+          name: agent-${{ matrix.rid }}
+          path: artifacts/agent
+          retention-days: 7
+          if-no-files-found: error
+
+  agent-install:
+    # The packaged install scripts, run for real on the target platforms: pinned restic and rclone downloaded and
+    # verified, files, permissions, service. linux-arm64 runs on a real aarch64 runner.
+    name: Agent install (${{ matrix.rid }})
+    needs: agent-packages
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - rid: linux-x64
+            os: ubuntu-latest
+          - rid: linux-arm64
+            os: ubuntu-24.04-arm
+          - rid: win-x64
+            os: windows-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: agent-${{ matrix.rid }}
+          path: pkg
+      - name: Install, check and uninstall (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tar -xzf pkg/*.tar.gz -C pkg
+          cd pkg/backuphub-agent-*-${{ matrix.rid }}
+          shellcheck --shell=bash install.sh
+          fingerprint=$(printf 'ab%.0s' {1..32})
+
+          sudo ./install.sh --server https://127.0.0.1:9443 --ca-fingerprint "$fingerprint" --allowed-root /srv --no-enroll
+
+          /opt/backuphub-agent/restic version
+          /opt/backuphub-agent/rclone version
+          file /opt/backuphub-agent/backuphub-agent
+          test "$(sudo stat -c %a /etc/backuphub-agent/agent.json)" = 600
+          test "$(sudo stat -c %a /var/lib/backuphub-agent)" = 700
+          systemd-analyze verify /etc/systemd/system/backuphub-agent.service
+          systemctl is-enabled backuphub-agent
+          systemctl show backuphub-agent --property=RestartPreventExitStatus | grep -E '=4$'
+          test "$(systemctl is-active backuphub-agent || true)" = inactive
+
+          # Not enrolled: the agent refuses to start, cleanly (exit code 1).
+          status=0
+          sudo /opt/backuphub-agent/backuphub-agent run --config /etc/backuphub-agent/agent.json >/dev/null 2>&1 || status=$?
+          test "$status" -eq 1
+
+          # A second run keeps the configuration.
+          sudo cp /etc/backuphub-agent/agent.json "$RUNNER_TEMP/agent.json"
+          sudo ./install.sh --no-enroll
+          sudo cmp /etc/backuphub-agent/agent.json "$RUNNER_TEMP/agent.json"
+
+          sudo ./install.sh --uninstall --purge
+          test ! -e /opt/backuphub-agent
+          test ! -e /etc/backuphub-agent
+          test ! -e /var/lib/backuphub-agent
+          test ! -e /etc/systemd/system/backuphub-agent.service
+      - name: Install, check and uninstall (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Expand-Archive -Path (Get-ChildItem pkg -Filter *.zip).FullName -DestinationPath pkgx
+          $dir = (Get-ChildItem pkgx -Directory | Select-Object -First 1).FullName
+          $script = Join-Path $dir 'install.ps1'
+          $installDir = 'C:\Program Files\BackupHub Agent'
+          $dataRoot = 'C:\ProgramData\BackupHub'
+
+          function Invoke-Installer {
+            & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script @args
+            if ($LASTEXITCODE -ne 0) { throw "install.ps1 failed with exit code $LASTEXITCODE" }
+          }
+
+          Invoke-Installer -Server https://127.0.0.1:9443 -CaFingerprint ('ab' * 32) -AllowedRoot 'D:\Data' -NoEnroll
+
+          & "$installDir\restic.exe" version
+          & "$installDir\rclone.exe" version
+          $service = Get-CimInstance Win32_Service -Filter "Name='backuphub-agent'"
+          if ($service.StartName -ne 'LocalSystem') { throw "Account: $($service.StartName)" }
+          if ($service.StartMode -ne 'Auto' -or -not $service.DelayedAutoStart) { throw 'The service must start automatically (delayed).' }
+          $expected = '"' + $installDir + '\backuphub-agent.exe" run --config "' + $dataRoot + '\agent.json"'
+          if ($service.PathName -ne $expected) { throw "Command line: $($service.PathName)" }
+          if ($service.State -ne 'Stopped') { throw 'An agent that is not enrolled must not be started.' }
+          if ((sc.exe qfailure backuphub-agent | Out-String) -notmatch 'RESTART') { throw 'No recovery action.' }
+          $acl = (& icacls.exe $dataRoot | Out-String)
+          if ($acl -match 'Users|Everyone|Authenticated') { throw "The data folder is readable by others: $acl" }
+          $config = Get-Content "$dataRoot\agent.json" -Raw | ConvertFrom-Json
+          if ($config.allowedRoots -ne 'D:\Data' -or $config.dataDirectory -ne "$dataRoot\data") { throw 'agent.json is not as expected.' }
+
+          # Not enrolled: the agent refuses to start, cleanly (exit code 1).
+          $ErrorActionPreference = 'Continue'
+          & "$installDir\backuphub-agent.exe" run --config "$dataRoot\agent.json" *> $null
+          $exitCode = $LASTEXITCODE
+          $ErrorActionPreference = 'Stop'
+          if ($exitCode -ne 1) { throw "Exit code $exitCode instead of 1." }
+
+          # A second run keeps the configuration.
+          $before = (Get-FileHash "$dataRoot\agent.json").Hash
+          Invoke-Installer -NoEnroll
+          if ((Get-FileHash "$dataRoot\agent.json").Hash -ne $before) { throw 'agent.json was rewritten.' }
+
+          Invoke-Installer -Uninstall -Purge
+          if (Get-Service -Name backuphub-agent -ErrorAction SilentlyContinue) { throw 'The service is still registered.' }
+          if ((Test-Path $installDir) -or (Test-Path $dataRoot)) { throw 'Files are left behind.' }
+
   licenses:
     name: Dependency licenses
     runs-on: ubuntu-latest

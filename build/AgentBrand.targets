@@ -1,0 +1,278 @@
+<Project>
+  <!--
+    AgentBrandTask validates branding/<brand>/agent-brand.json and, when Templates are given, renders the install
+    templates (deploy/agent/templates) with the brand and the pinned tools (deploy/agent/tools.json).
+
+    The values end up in scripts that run as root or Administrator, so they are checked against closed patterns:
+    no quote, backslash, dollar sign, backtick, semicolon or control character can get through. Unknown keys,
+    unknown template tokens and non-ASCII output are errors. The task is inline (RoslynCodeTaskFactory, part of
+    the SDK): it needs no package.
+  -->
+  <UsingTask TaskName="AgentBrandTask" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <BrandFile ParameterType="System.String" Required="true" />
+      <ToolsFile ParameterType="System.String" />
+      <Rid ParameterType="System.String" />
+      <Templates ParameterType="Microsoft.Build.Framework.ITaskItem[]" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Collections.Generic" />
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        // Minimal strict JSON reader (objects and strings only): the files read here hold nothing else, and the
+        // SDK's MSBuild does not ship System.Text.Json for inline tasks.
+        Func<string, Dictionary<string, object>> parseJson = text =>
+        {
+            var pos = 0;
+            Action skip = () => { while (pos < text.Length && (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n')) pos++; };
+            Func<string> parseString = null;
+            Func<object> parseValue = null;
+            parseString = () =>
+            {
+                if (pos >= text.Length || text[pos] != '"') throw new FormatException("a string was expected at position " + pos);
+                pos++;
+                var sb = new StringBuilder();
+                while (pos < text.Length && text[pos] != '"')
+                {
+                    var c = text[pos++];
+                    if (c < ' ') throw new FormatException("control character in a string at position " + pos);
+                    if (c != '\\') { sb.Append(c); continue; }
+                    if (pos >= text.Length) break;
+                    var e = text[pos++];
+                    switch (e)
+                    {
+                        case '"': sb.Append('"'); break;
+                        case '\\': sb.Append('\\'); break;
+                        case '/': sb.Append('/'); break;
+                        case 'b': sb.Append('\b'); break;
+                        case 'f': sb.Append('\f'); break;
+                        case 'n': sb.Append('\n'); break;
+                        case 'r': sb.Append('\r'); break;
+                        case 't': sb.Append('\t'); break;
+                        case 'u':
+                            if (pos + 4 > text.Length) throw new FormatException("bad unicode escape");
+                            sb.Append((char)Convert.ToInt32(text.Substring(pos, 4), 16));
+                            pos += 4;
+                            break;
+                        default: throw new FormatException("bad escape at position " + pos);
+                    }
+                }
+                if (pos >= text.Length) throw new FormatException("unterminated string");
+                pos++;
+                return sb.ToString();
+            };
+            parseValue = () =>
+            {
+                skip();
+                if (pos < text.Length && text[pos] == '"') return parseString();
+                if (pos >= text.Length || text[pos] != '{') throw new FormatException("only objects and strings are supported (position " + pos + ")");
+                pos++;
+                var obj = new Dictionary<string, object>();
+                skip();
+                if (pos < text.Length && text[pos] == '}') { pos++; return obj; }
+                while (true)
+                {
+                    skip();
+                    var key = parseString();
+                    skip();
+                    if (pos >= text.Length || text[pos] != ':') throw new FormatException("':' expected at position " + pos);
+                    pos++;
+                    if (obj.ContainsKey(key)) throw new FormatException("duplicate key " + key);
+                    obj[key] = parseValue();
+                    skip();
+                    if (pos < text.Length && text[pos] == ',') { pos++; continue; }
+                    if (pos < text.Length && text[pos] == '}') { pos++; return obj; }
+                    throw new FormatException("',' or '}' expected at position " + pos);
+                }
+            };
+            var root = parseValue() as Dictionary<string, object>;
+            skip();
+            if (root == null || pos != text.Length) throw new FormatException("the root must be a single object");
+            return root;
+        };
+
+        var errors = new List<string>();
+        var simpleName = new Regex("^[a-z][a-z0-9-]{1,40}$");
+        var label = new Regex("^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}$");
+        var unixDir = new Regex("^/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$");
+        var fileName = new Regex("^[A-Za-z0-9._-]{1,64}$");
+        var guid = new Regex("^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$");
+        var required = new[] { "serviceName", "displayName", "binaryName", "linuxInstallDir", "linuxConfigDir", "linuxDataDir", "windowsCompany", "windowsProductName" };
+        var optional = new[] { "trayName", "trayIcon", "msiUpgradeCode" };
+
+        var values = new Dictionary<string, string>();
+        if (!File.Exists(BrandFile))
+        {
+            Log.LogError("Agent brand file not found: " + BrandFile);
+            return false;
+        }
+
+        try
+        {
+            foreach (var property in parseJson(File.ReadAllText(BrandFile)))
+            {
+                if (!(property.Value is string))
+                {
+                    errors.Add(property.Key + " must be a string");
+                }
+                else if (Array.IndexOf(required, property.Key) < 0 && Array.IndexOf(optional, property.Key) < 0)
+                {
+                    errors.Add("unknown key " + property.Key);
+                }
+                else
+                {
+                    values[property.Key] = (string)property.Value;
+                }
+            }
+        }
+        catch (FormatException e)
+        {
+            Log.LogError("Agent brand file " + BrandFile + " is not valid JSON: " + e.Message);
+            return false;
+        }
+
+        foreach (var key in required)
+        {
+            if (!values.ContainsKey(key)) errors.Add(key + " is missing");
+        }
+
+        Func<string, Regex, bool> bad = (key, pattern) => values.ContainsKey(key) && !pattern.IsMatch(values[key]);
+        foreach (var key in new[] { "serviceName", "binaryName" })
+        {
+            if (bad(key, simpleName)) errors.Add(key + " must match ^[a-z][a-z0-9-]{1,40}$");
+        }
+        foreach (var key in new[] { "displayName", "windowsCompany", "windowsProductName", "trayName" })
+        {
+            if (bad(key, label)) errors.Add(key + " must match ^[A-Za-z0-9][A-Za-z0-9 ._-]{0,60}$");
+        }
+        foreach (var key in new[] { "linuxInstallDir", "linuxConfigDir", "linuxDataDir" })
+        {
+            if (bad(key, unixDir) || (values.ContainsKey(key) && values[key].Contains("..")))
+            {
+                errors.Add(key + " must be a normalized absolute path made of letters, digits, '.', '_' and '-'");
+            }
+        }
+        if (bad("trayIcon", fileName)) errors.Add("trayIcon must be a file name");
+        if (bad("msiUpgradeCode", guid)) errors.Add("msiUpgradeCode must be a GUID");
+
+        if (errors.Count > 0)
+        {
+            foreach (var error in errors) Log.LogError("Agent brand file " + BrandFile + ": " + error + ".");
+            return false;
+        }
+
+        var tokens = new Dictionary<string, string>();
+        foreach (var key in required) tokens[key] = values[key];
+
+        if (Templates != null && Templates.Length > 0)
+        {
+            if (string.IsNullOrEmpty(Rid) || string.IsNullOrEmpty(ToolsFile) || !File.Exists(ToolsFile))
+            {
+                Log.LogError("Rendering templates needs Rid and an existing ToolsFile.");
+                return false;
+            }
+
+            tokens["rid"] = Rid;
+            var url = new Regex("^https://[a-z0-9.-]+/[A-Za-z0-9._/+-]+$");
+            var sha = new Regex("^[0-9a-f]{64}$");
+            var version = new Regex("^[0-9]+\\.[0-9]+\\.[0-9]+$");
+            var entry = new Regex("^[A-Za-z0-9._/-]*$");
+            Dictionary<string, object> toolsRoot;
+            try
+            {
+                toolsRoot = parseJson(File.ReadAllText(ToolsFile));
+            }
+            catch (FormatException e)
+            {
+                Log.LogError("Tools file " + ToolsFile + " is not valid JSON: " + e.Message);
+                return false;
+            }
+
+            Func<object, string, object> member = (node, name) =>
+            {
+                var dictionary = node as Dictionary<string, object>;
+                object found;
+                if (dictionary == null || !dictionary.TryGetValue(name, out found)) return null;
+                return found;
+            };
+            foreach (var tool in new[] { "restic", "rclone" })
+            {
+                var node = member(toolsRoot, tool);
+                var toolVersion = member(node, "version") as string;
+                var asset = member(member(node, "assets"), Rid);
+                var assetUrl = member(asset, "url") as string;
+                var assetSha = member(asset, "sha256") as string;
+                var assetFormat = member(asset, "format") as string;
+                var assetEntry = member(asset, "entry") as string;
+                if (toolVersion == null || assetUrl == null || assetSha == null || assetFormat == null || assetEntry == null)
+                {
+                    errors.Add(tool + " is incomplete or has no asset for " + Rid);
+                    continue;
+                }
+                if (!version.IsMatch(toolVersion)) errors.Add(tool + ".version is not x.y.z");
+                if (!url.IsMatch(assetUrl)) errors.Add(tool + " url must be an https address");
+                if (!sha.IsMatch(assetSha)) errors.Add(tool + " sha256 must be 64 lowercase hexadecimal digits");
+                if (assetFormat != "bz2" && assetFormat != "zip") errors.Add(tool + " format must be bz2 or zip");
+                if (!entry.IsMatch(assetEntry) || assetEntry.Contains("..")) errors.Add(tool + " entry is not a plain relative path");
+                tokens[tool + "Version"] = toolVersion;
+                tokens[tool + "Url"] = assetUrl;
+                tokens[tool + "Sha256"] = assetSha;
+                tokens[tool + "Format"] = assetFormat;
+                tokens[tool + "Entry"] = assetEntry;
+            }
+
+            if (errors.Count > 0)
+            {
+                foreach (var error in errors) Log.LogError("Tools file " + ToolsFile + ": " + error + ".");
+                return false;
+            }
+
+            var token = new Regex("\\{\\{([A-Za-z0-9]+)\\}\\}");
+            foreach (var item in Templates)
+            {
+                var output = item.GetMetadata("Destination");
+                var text = File.ReadAllText(item.ItemSpec);
+                var unknown = new List<string>();
+                var rendered = token.Replace(text, m =>
+                {
+                    string value;
+                    if (tokens.TryGetValue(m.Groups[1].Value, out value)) return value;
+                    unknown.Add(m.Groups[1].Value);
+                    return m.Value;
+                });
+                if (unknown.Count > 0)
+                {
+                    Log.LogError(item.ItemSpec + ": unknown token(s) " + string.Join(", ", unknown) + ".");
+                    return false;
+                }
+                if (rendered.Contains("{{") || rendered.Contains("}}"))
+                {
+                    Log.LogError(item.ItemSpec + ": malformed token left after rendering.");
+                    return false;
+                }
+                foreach (var c in rendered)
+                {
+                    if (c > 126 || (c < 32 && c != '\n' && c != '\r' && c != '\t'))
+                    {
+                        Log.LogError(item.ItemSpec + ": the rendered script must be plain ASCII (found U+" + ((int)c).ToString("X4") + ").");
+                        return false;
+                    }
+                }
+                rendered = rendered.Replace("\r\n", "\n");
+                if (output.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase)) rendered = rendered.Replace("\n", "\r\n");
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output)));
+                File.WriteAllText(output, rendered, new UTF8Encoding(false));
+                Log.LogMessage(MessageImportance.High, "Rendered " + output);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <!-- Fails the build of the agent on an invalid brand, before anything is compiled with it. -->
+  <Target Name="ValidateAgentBrand" Condition="'$(AgentBrandValidate)' == 'true'" BeforeTargets="CoreCompile;ResolveAssemblyReferences">
+    <AgentBrandTask BrandFile="$(AgentBrandFile)" />
+  </Target>
+</Project>

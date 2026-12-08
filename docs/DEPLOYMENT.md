@@ -94,20 +94,29 @@ docker run --rm -v backuphub_server-data:/data:ro -v "$PWD":/backup alpine tar c
 
 Mode recommandé : **service systemd** (accès complet au système de fichiers, hooks pouvant appeler `docker exec` pour les dumps de bases).
 
+Le paquet de l'agent est une archive autonome par plateforme (`<binaire>-<version>-<rid>.tar.gz`) : le binaire de l'agent, `install.sh` et l'unité systemd, rendus pour la marque de construction. Seuls `restic` et `rclone` sont téléchargés à l'installation, à des versions épinglées dont la somme SHA-256 est vérifiée. Tant que la publication des releases n'existe pas (phase 10), l'archive est un artefact de la CI (jobs « Agent package ») ou se construit avec `deploy/agent/package.sh <rid> <dossier>`.
+
 ```bash
-# Phase 2+ : script d'installation fourni dans deploy/agent/install.sh
-sudo ./install.sh --server https://<ip-ou-domaine>:9443 --token <jeton-enrolement> --ca-fingerprint <empreinte-CA>
+# Vérifier l'archive avec SHA256SUMS, l'extraire, puis installer (le jeton arrive sur l'entrée standard)
+sha256sum --check --ignore-missing SHA256SUMS
+tar -xzf backuphub-agent-<version>-linux-x64.tar.gz && cd backuphub-agent-<version>-linux-x64
+echo '<jeton-enrolement>' | sudo ./install.sh --server https://<ip-ou-domaine>:9443 --ca-fingerprint <empreinte-CA> --allowed-root /srv --token-stdin
 ```
 
-Le script :
-1. Installe le binaire agent dans `/opt/backuphub-agent/`, plus `restic` et `rclone` aux versions épinglées (somme SHA-256 vérifiée).
-2. Crée `/etc/backuphub-agent/agent.json` (root:root, `0600`).
-3. Crée le dossier de données `/var/lib/backuphub-agent/` (`0700`).
-4. Installe et active `backuphub-agent.service`.
+Le jeton ne passe **jamais en argument** (visible dans `ps`) : `--token` est refusé ; il est lu sur l'entrée standard (`--token-stdin`) ou dans la variable `AGENT_ENROLL_TOKEN`. Le script :
+1. Valide ses entrées et vérifie les SHA-256 de `restic` et `rclone` **avant** de rien installer (somme erronée : arrêt, rien n'est modifié).
+2. Installe le binaire agent, `restic` et `rclone` dans `/opt/backuphub-agent/` (`0755`).
+3. Crée `/etc/backuphub-agent/agent.json` (root:root, `0600`) avec `serverUrl`, `caFingerprint`, `dataDirectory`, `allowedRoots` (`--allowed-root`, répétable ; aucune par défaut, donc rien de navigable tant qu'on n'en ajoute pas), `restoreDirectory`, `resticPath` et `rclonePath`.
+4. Crée le dossier de données `/var/lib/backuphub-agent/` (`0700`) et lance `enroll` (le jeton est transmis à l'agent par son entrée standard).
+5. Installe et active `backuphub-agent.service`, puis le démarre si l'agent est enrôlé.
+
+Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wget` (sauf `--tools-dir`). Options utiles : `--no-enroll`, `--no-service`, `--tools-dir <dossier>` (installation hors ligne : archives restic et rclone posées dans ce dossier, SHA-256 vérifié quand même). Relancer le script met à jour les binaires sans toucher à `agent.json` ni à l'identité. `sudo ./install.sh --uninstall` retire le service et les binaires et garde configuration et identité ; `--purge` supprime tout.
+
+**Unité systemd** : `Type=notify`, `Restart=on-failure` (5 s), `RestartPreventExitStatus=4` (identité refusée par le serveur : agent révoqué ou inconnu, un redémarrage n'y changerait rien, l'unité reste en échec jusqu'au ré-enrôlement) et un durcissement minimal (`NoNewPrivileges`, `PrivateTmp`, `ProtectKernel*`, `ProtectControlGroups`, `RestrictSUIDSGID`, `LockPersonality`). Ni `ProtectSystem` ni `ProtectHome` : l'agent lit tout ce qu'on lui demande de sauvegarder et restaure où on le lui demande.
 
 ### Plateformes des binaires agent
 
-`linux-x64`, `linux-arm64`, `win-x64`. Les noms de service, binaires et dossiers ci-dessous sont ceux de la marque par défaut ; ils changent avec la marque de construction (W04).
+`linux-x64`, `linux-arm64`, `win-x64`, publiés en binaire autonome (fichier unique, sans runtime .NET à installer). Les noms de service, binaires et dossiers ci-dessous sont ceux de la marque par défaut ; ils changent avec la marque de construction (W04, `branding/<marque>/agent-brand.json`, voir `WHITE-LABEL.md`).
 
 ### agent.json (exemple)
 
@@ -169,11 +178,23 @@ Possible pour les hôtes où l'on ne veut rien installer : montage de `/` en lec
 
 ## Agent Windows 11
 
-- Installation via **MSI** (service agent + client de barre des tâches), voir `WINDOWS-CLIENT.md`. Le script PowerShell `deploy/agent/install.ps1` reste disponible pour les phases antérieures à la phase 09.
-- Binaire et outils dans `C:\Program Files\BackupHub Agent\`, configuration et données dans `C:\ProgramData\BackupHub\` (ACL : SYSTEM et Administrateurs uniquement).
-- Service Windows exécuté en `LocalSystem`.
+- Installation via **MSI** (service agent + client de barre des tâches) à partir de la phase 09, voir `WINDOWS-CLIENT.md`. D'ici là, le paquet `<binaire>-<version>-win-x64.zip` contient l'agent et `install.ps1`.
+- Binaire et outils dans `C:\Program Files\BackupHub Agent\`, configuration (`agent.json`) et données (`data\`) dans `C:\ProgramData\BackupHub\` (ACL : SYSTEM et Administrateurs uniquement). Les noms viennent de `windowsProductName` et `windowsCompany` de la marque.
+- Service Windows exécuté en `LocalSystem`, démarrage automatique différé, redémarrage 60 s après un arrêt en erreur (pas de boucle serrée pour un agent dont l'identité est refusée, code de sortie `4`).
 - Restic est lancé avec `--use-fs-snapshot` (VSS) pour sauvegarder les fichiers ouverts.
 - Racines d'exemple : `C:\Users\<utilisateur>\Documents`, `D:\Data`.
+
+```powershell
+# PowerShell administrateur, depuis le dossier extrait du zip. Le jeton est lu dans AGENT_ENROLL_TOKEN
+# (ou sur l'entrée standard avec -TokenStdin, ou saisi masqué), jamais en paramètre.
+Unblock-File .\install.ps1   # si le zip vient d'Internet (marque de provenance)
+$env:AGENT_ENROLL_TOKEN = '<jeton-enrolement>'
+.\install.ps1 -Server https://<ip-ou-domaine>:9443 -CaFingerprint <empreinte-CA> -AllowedRoot 'D:\Data','C:\Users\<utilisateur>\Documents'
+```
+
+Le script vérifie les SHA-256 de `restic` et `rclone` (versions épinglées) avant d'installer quoi que ce soit, écrit `agent.json`, lance l'enrôlement, enregistre le service et le démarre. Relancé, il met à jour les binaires sans toucher à la configuration. `.\install.ps1 -Uninstall` retire le service et les binaires (`-Purge` supprime aussi configuration et identité). Options : `-NoEnroll`, `-NoService`, `-ToolsDirectory <dossier>` (hors ligne).
+
+Le MSI de la phase 09 devra appliquer la même règle (jeton hors ligne de commande) : l'exemple `ENROLL_TOKEN=` ci-dessous est provisoire.
 
 ```powershell
 msiexec /i BackupHub-Agent-x64.msi /qn SERVER_URL="https://<ip-ou-domaine>:9443" ENROLL_TOKEN="<jeton-enrolement>" CA_FINGERPRINT="<empreinte-CA>"

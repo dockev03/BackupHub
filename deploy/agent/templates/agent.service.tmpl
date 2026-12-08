@@ -1,0 +1,26 @@
+[Unit]
+Description={{displayName}}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+ExecStart={{linuxInstallDir}}/{{binaryName}} run --config {{linuxConfigDir}}/agent.json
+Restart=on-failure
+RestartSec=5
+# Exit status 4: the server refuses the identity of this agent (revoked or unknown). Restarting cannot help, the
+# agent has to be enrolled again: leave the unit in the failed state instead of retrying forever.
+RestartPreventExitStatus=4
+TimeoutStopSec=30
+
+# The agent reads any file it is allowed to back up and restores anywhere: no ProtectSystem or ProtectHome.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

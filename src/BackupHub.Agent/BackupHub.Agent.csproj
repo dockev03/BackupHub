@@ -1,6 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk.Worker">
+  <!-- White-label agent (W04): binary name and version resources come from branding/<Brand>/agent-brand.json. -->
+  <Import Project="..\..\build\AgentBrand.props" />
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <!-- The packaged targets (W05, deploy/agent/package.sh). Declared so that the locked restore knows their runtime packs. -->
+    <RuntimeIdentifiers>linux-x64;linux-arm64;win-x64</RuntimeIdentifiers>
+    <AgentBrandValidate>true</AgentBrandValidate>
+    <AssemblyName Condition="'$(AgentBinaryName)' != ''">$(AgentBinaryName)</AssemblyName>
+    <AssemblyTitle Condition="'$(AgentDisplayName)' != ''">$(AgentDisplayName)</AssemblyTitle>
+    <Company Condition="'$(AgentCompany)' != ''">$(AgentCompany)</Company>
+    <Product Condition="'$(AgentProductName)' != ''">$(AgentProductName)</Product>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\BackupHub.Contracts\BackupHub.Contracts.csproj" />
@@ -12,4 +21,5 @@
     <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" />
   </ItemGroup>
+  <Import Project="..\..\build\AgentBrand.targets" />
 </Project>
