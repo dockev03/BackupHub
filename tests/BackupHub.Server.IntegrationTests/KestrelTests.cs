@@ -34,16 +34,22 @@ public sealed class KestrelTests(PostgresFixture postgres)
     public async Task Https_SelfSignedCertificateSurvivesARestart()
     {
         string firstThumbprint;
+        string dataDirectory;
+        string connectionString;
         await using (var first = await ServerFactory.CreateAsync(postgres))
         {
             first.StartKestrel();
             firstThumbprint = (await GetOverHttpsAsync(first.HttpsPort, "/health/live")).Certificate.Thumbprint;
-            await using var second = await ServerFactory.CreateAsync(postgres, dataDirectory: first.DataDirectory, connectionString: first.ConnectionString);
-            await first.DisposeAsync();
-            second.StartKestrel();
-
-            (await GetOverHttpsAsync(second.HttpsPort, "/health/live")).Certificate.Thumbprint.Should().Be(firstThumbprint);
+            dataDirectory = first.DataDirectory;
+            connectionString = first.ConnectionString;
         }
+
+        // Ports are picked when the factory is created: create it right before starting it, so that no other test
+        // (or outgoing connection) takes them in between.
+        await using var second = await ServerFactory.CreateAsync(postgres, dataDirectory: dataDirectory, connectionString: connectionString);
+        second.StartKestrel();
+
+        (await GetOverHttpsAsync(second.HttpsPort, "/health/live")).Certificate.Thumbprint.Should().Be(firstThumbprint);
     }
 
     [Fact]
