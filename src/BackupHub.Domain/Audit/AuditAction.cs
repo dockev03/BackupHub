@@ -72,4 +72,12 @@ public enum AuditAction
 
     /// <summary>The groups or the tags of an agent were replaced. <c>Details.kind</c>, <c>Details.labels</c>: how many it now carries.</summary>
     AgentLabelsAssigned,
+
+    /// <summary>
+    /// A user browsed a directory of an agent and the agent answered (<c>Success</c> false when it refused).
+    /// <c>Target</c>: the path, empty for the list of roots. <c>Details.path</c>: the whole path,
+    /// <c>Details.status</c>: the agent's answer. Aggregated: at most one entry per minute per user, agent, path and
+    /// outcome.
+    /// </summary>
+    AgentDirectoryBrowsed,
 }

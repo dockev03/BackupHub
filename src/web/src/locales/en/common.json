@@ -384,7 +384,8 @@
       "AgentLabelCreated": "Group or tag created",
       "AgentLabelUpdated": "Group or tag updated",
       "AgentLabelDeleted": "Group or tag deleted",
-      "AgentLabelsAssigned": "Agent groups or tags changed"
+      "AgentLabelsAssigned": "Agent groups or tags changed",
+      "AgentDirectoryBrowsed": "Agent directory browsed"
     },
     "total_one": "{{count}} event"
   },

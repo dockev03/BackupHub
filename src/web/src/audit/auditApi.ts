@@ -30,6 +30,7 @@ export const auditActions = [
   'AgentLabelUpdated',
   'AgentLabelDeleted',
   'AgentLabelsAssigned',
+  'AgentDirectoryBrowsed',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

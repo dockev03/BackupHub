@@ -15,7 +15,7 @@ namespace BackupHub.Server.Agents;
 
 /// <summary>
 /// <c>AgentGateway.Connect</c>: the agent's main stream (PROTOCOL.md). <c>Hello</c> first, answered by
-/// <c>Welcome</c>, then heartbeats. The agent is the one named by its certificate: no message field can designate
+/// <c>Welcome</c>, then heartbeats and the answers to the server's requests (correlated by id, PROTOCOL.md). The agent is the one named by its certificate: no message field can designate
 /// another agent or another tenant (S3, S19). One stream per agent: a newer stream closes this one, a revocation
 /// ends it with <c>UNAUTHENTICATED</c>, and a stream silent for <c>OfflineAfter</c> is closed.
 /// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
@@ -87,24 +87,41 @@ internal sealed partial class AgentGatewayGrpcService(
                 },
                 stream.Token);
 
-            while (await requestStream.MoveNext(stream.Token))
+            // Welcome is written: from now on the pump is the only writer (gRPC allows one write at a time).
+            using var pumpStop = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
+            var pump = PumpAsync(agentId, connection.Outbox, responseStream, pumpStop.Token);
+            try
             {
-                silence.CancelAfter(offlineAfter);
-                var message = requestStream.Current;
-                if (message.PayloadCase != AgentMessage.PayloadOneofCase.Heartbeat)
+                while (await requestStream.MoveNext(stream.Token))
                 {
-                    throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
-                }
+                    silence.CancelAfter(offlineAfter);
+                    var message = requestStream.Current;
+                    switch (message.PayloadCase)
+                    {
+                        case AgentMessage.PayloadOneofCase.Heartbeat:
+                            if (!IsValid(message.Heartbeat))
+                            {
+                                throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid heartbeat."));
+                            }
 
-                if (!IsValid(message.Heartbeat))
-                {
-                    throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid heartbeat."));
-                }
+                            if (!await presence.HeartbeatAsync(agentId, stream.Token))
+                            {
+                                throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
+                            }
 
-                if (!await presence.HeartbeatAsync(agentId, stream.Token))
-                {
-                    throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
+                            break;
+                        case AgentMessage.PayloadOneofCase.Response:
+                            HandleResponse(agentId, connection, message.Response);
+                            break;
+                        default:
+                            throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
+                    }
                 }
+            }
+            finally
+            {
+                await pumpStop.CancelAsync();
+                await pump;
             }
         }
         catch (OperationCanceledException) when (connection.Closed.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -150,6 +167,54 @@ internal sealed partial class AgentGatewayGrpcService(
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid certificate request: a valid request for a new key is required."));
             default:
                 throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
+        }
+    }
+
+    /// <summary>
+    /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
+    /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
+    /// </summary>
+    private async Task PumpAsync(Guid agentId, System.Threading.Channels.ChannelReader<OutgoingAgentRequest> outbox, IServerStreamWriter<ServerMessage> responseStream, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var outgoing in outbox.ReadAllAsync(cancellationToken))
+            {
+                await responseStream.WriteAsync(AgentCommandMapping.ToServerMessage(outgoing), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The stream ended.
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or RpcException)
+        {
+            LogWriteFailed(logger, agentId, exception.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Routes an answer to the request waiting for it. An unreadable answer fails that request only: the stream stays
+    /// open. An answer nobody waits for (late, after its timeout) is dropped.
+    /// </summary>
+    private void HandleResponse(Guid agentId, IAgentRequestLink link, CommandResponse response)
+    {
+        var correlationId = response.CorrelationId;
+        if (correlationId.Length is 0 or > AgentCommandMapping.CorrelationIdMaxLength)
+        {
+            LogUnmatchedResponse(logger, agentId);
+            return;
+        }
+
+        var reply = AgentCommandMapping.ToReply(response);
+        var matched = reply is null ? link.TryReject(correlationId) : link.TryComplete(correlationId, reply);
+        if (!matched)
+        {
+            LogUnmatchedResponse(logger, agentId);
+        }
+        else if (reply is null)
+        {
+            LogInvalidResponse(logger, agentId);
         }
     }
 
@@ -215,6 +280,15 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} renewed its certificate")]
     private static partial void LogRenewed(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} stream: writing a request failed ({ExceptionType})")]
+    private static partial void LogWriteFailed(ILogger logger, Guid agentId, string exceptionType);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Agent {AgentId} answered a request nobody waits for (late or unknown)")]
+    private static partial void LogUnmatchedResponse(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an unreadable answer: the request failed, the stream stays open")]
+    private static partial void LogInvalidResponse(ILogger logger, Guid agentId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);
