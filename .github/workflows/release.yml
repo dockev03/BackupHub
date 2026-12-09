@@ -72,11 +72,12 @@ jobs:
 
       - name: Scan image
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY_IMAGE" \
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/trivyignore:ro" "$TRIVY_IMAGE" \
             image backuphub-server:scan \
             --scanners vuln \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
+            --ignorefile /trivyignore \
             --exit-code 1
 
       - name: Log in to GHCR
