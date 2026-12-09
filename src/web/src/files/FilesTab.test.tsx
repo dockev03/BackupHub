@@ -230,18 +230,16 @@ describe('Files tab', () => {
   })
 
   it('offers no "show more" in the tree once a page holds files: folders come first, none is left', async () => {
-    const user = userEvent.setup()
     server.fsTree['/srv/big'] = names(450)
     server.fsTree['/srv'] = [fsEntry('big', 'directory')]
     renderApp('/agents/a1?tab=files&path=%2Fsrv%2Fbig')
     await screen.findByText('200 éléments chargés')
     const tree = within(screen.getByRole('tree', { name: 'Racines autorisées' }))
 
-    await user.click(tree.getByRole('button', { name: 'Déplier /srv' }))
-    await user.click(await tree.findByRole('button', { name: 'Déplier big' }))
-    await waitFor(() => {
-      expect(fsCalls(calls, '/srv/big').length).toBeGreaterThan(0)
-    })
+    // The current folder is on the trail: the tree opened it by itself.
+    expect(await tree.findByRole('button', { name: 'Replier big' })).toBeInTheDocument()
+    // The list below does offer more (450 entries), the tree does not (no folder in it).
+    expect(screen.getByRole('button', { name: 'Afficher la suite' })).toBeInTheDocument()
     expect(tree.queryByRole('button', { name: 'Afficher la suite' })).not.toBeInTheDocument()
   })
 
