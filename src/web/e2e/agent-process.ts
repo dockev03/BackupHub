@@ -1,5 +1,15 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  chownSync,
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -12,6 +22,8 @@ export interface RunningAgent {
   /** Folder the agent is allowed to browse (its only root). */
   root: string
   stop: () => void
+  /** What the agent process wrote (its logs), for the report of a failed scenario. */
+  log: () => string
   /** Removes everything the agent and the fixtures left on disk. */
   cleanup: () => void
 }
@@ -97,12 +109,17 @@ export function startAgent(options: {
   }
 
   const run = command([agentDll, 'run', '--config', config])
-  const child: ChildProcess = spawn(run.file, run.args, { env, stdio: ['ignore', 'ignore', 'inherit'] })
+  const logPath = join(home, 'agent.log')
+  const logFile = openSync(logPath, 'w')
+  chmodSync(logPath, 0o666)
+  const child: ChildProcess = spawn(run.file, run.args, { env, stdio: ['ignore', logFile, logFile] })
+  closeSync(logFile)
   return {
     root: options.root,
     stop: () => {
       child.kill('SIGTERM')
     },
+    log: () => readFileSync(logPath, 'utf8'),
     cleanup: () => {
       child.kill('SIGKILL')
       rmSync(home, { recursive: true, force: true })

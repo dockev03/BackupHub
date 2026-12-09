@@ -83,6 +83,8 @@ jobs:
           cache-dependency-path: src/web/package-lock.json
       - name: Build the server
         run: dotnet build src/BackupHub.Server --configuration Release
+      - name: Build the agent (the file browser scenario enrolls a real one)
+        run: dotnet build src/BackupHub.Agent --configuration Release
       - name: Build the front
         working-directory: src/web
         run: |

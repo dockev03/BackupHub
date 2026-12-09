@@ -229,6 +229,21 @@ describe('Files tab', () => {
     })
   })
 
+  it('offers no "show more" in the tree once a page holds files: folders come first, none is left', async () => {
+    const user = userEvent.setup()
+    server.fsTree['/srv/big'] = names(450)
+    renderApp('/agents/a1?tab=files&path=%2Fsrv%2Fbig')
+    await screen.findByText('200 éléments chargés')
+    const tree = within(screen.getByRole('tree', { name: 'Racines autorisées' }))
+
+    await user.click(tree.getByRole('button', { name: 'Déplier /srv' }))
+    await user.click(await tree.findByRole('button', { name: 'Déplier big' }))
+    await waitFor(() => {
+      expect(fsCalls(calls, '/srv/big').length).toBeGreaterThan(0)
+    })
+    expect(tree.queryByRole('button', { name: 'Afficher la suite' })).not.toBeInTheDocument()
+  })
+
   it('says a folder is empty, and an agent without roots has nothing to browse', async () => {
     server.fsTree['/srv/empty'] = []
     renderApp('/agents/a1?tab=files&path=%2Fsrv%2Fempty')

@@ -25,7 +25,7 @@ const icons: Record<FsEntryType, LucideIcon> = {
 }
 
 const columns =
-  'grid grid-cols-[2.25rem_minmax(0,1fr)_5.5rem] min-[700px]:grid-cols-[2.25rem_minmax(0,1fr)_6rem_6rem_10rem]'
+  'grid gap-x-3 grid-cols-[2.25rem_minmax(0,1fr)_5.5rem] min-[700px]:grid-cols-[2.25rem_minmax(0,1fr)_6rem_6rem_10rem]'
 
 /**
  * The entries of a folder as a table. A folder of tens of thousands of entries stays smooth because only the rows in

@@ -82,6 +82,10 @@ function TreeNode({
         .filter((e) => e.type === 'directory' && e.readable) ?? [],
     [children.data],
   )
+  // Folders come first in a listing: once a page holds something else, no folder is left on the next ones.
+  const lastPage = children.data?.pages.at(-1)
+  const moreFolders =
+    children.hasNextPage && (lastPage?.entries.at(-1)?.type === 'directory' || lastPage === undefined)
   const current = currentPath !== '' && samePath(currentPath, path, style)
   const Icon = isRoot ? HardDrive : Folder
   const Chevron = expanded ? ChevronDown : ChevronRight
@@ -151,7 +155,7 @@ function TreeNode({
               onNavigate={onNavigate}
             />
           ))}
-          {children.hasNextPage && (
+          {moreFolders && (
             <li>
               <button
                 type="button"

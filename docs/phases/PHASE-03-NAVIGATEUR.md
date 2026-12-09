@@ -64,8 +64,8 @@ Depuis l'UI, parcourir l'arborescence de chaque agent (dans ses racines autoris�
 
 ## Critères d'acceptation
 
-- [ ] Navigation fluide sur un dossier de plus de 10 000 entrées (pagination, pas de blocage UI).
+- [x] Navigation fluide sur un dossier de plus de 10 000 entrées (pagination, pas de blocage UI). *(3c : liste fenêtrée, test Vitest à 10 050 entrées et E2E avec vrai agent : première page en moins de 5 s, 10 050 entrées chargées au défilement en environ 6 s, moins de 80 lignes dans le DOM)*
 - [x] Tous les cas d'évasion de racine listés ci-dessus sont rejetés (tests agent, Linux et Windows en CI matrix). *(3a : `PathGuardTests`, job .NET Ubuntu et Windows)*
-- [ ] Un fichier illisible n'empêche pas l'affichage du reste du dossier.
-- [ ] Agent hors ligne : message clair dans l'UI, pas d'attente infinie.
+- [x] Un fichier illisible n'empêche pas l'affichage du reste du dossier. *(3c : Vitest, et E2E avec un agent non privilégié et un fichier en mode 000)*
+- [x] Agent hors ligne : message clair dans l'UI, pas d'attente infinie. *(3c : état `agent_offline`, reprise automatique ; E2E : arrêt de l'agent, badge « Hors ligne » puis message)*
 - [x] Aucune commande permettant de lire le contenu d'un fichier n'existe dans le protocole (revue). *(3a : revue automatisée `BrowsingContractTests`)*

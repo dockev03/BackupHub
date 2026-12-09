@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { request } from 'node:https'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -131,6 +131,8 @@ export default async function globalSetup(): Promise<() => void> {
         reject(new Error('The server did not log a setup token in time.'))
       }, 180_000)
       lines.on('line', (line) => {
+        // E2E_SERVER_LOG=<file>: keeps the server's logs, to understand a failed scenario.
+        if (process.env.E2E_SERVER_LOG) appendFileSync(process.env.E2E_SERVER_LOG, `${line}\n`)
         const match =
           /valid until the first administrator is created\): (\S+?)"?[,}]/.exec(line) ??
           /administrator is created\): (\S+)/.exec(line)
