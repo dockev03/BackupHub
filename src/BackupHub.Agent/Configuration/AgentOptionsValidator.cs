@@ -66,6 +66,10 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             {
                 failures.Add($"allowedRoots: '{root}' must be an absolute, normalized path.");
             }
+            else if (OperatingSystem.IsWindows() && root is not null && (root.StartsWith(@"\\", StringComparison.Ordinal) || root.StartsWith("//", StringComparison.Ordinal)))
+            {
+                failures.Add($"allowedRoots: '{root}' must be on a local drive (no UNC or device path).");
+            }
         }
 
         if (options.Hooks.Count > MaxHooks)

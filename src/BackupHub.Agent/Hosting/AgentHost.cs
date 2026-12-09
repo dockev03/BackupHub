@@ -1,3 +1,4 @@
+using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Connection;
 using BackupHub.Agent.Enrollment;
@@ -79,6 +80,13 @@ public static class AgentHost
         services.AddSingleton<AgentHelloFactory>();
         services.AddSingleton<DiskUsageProbe>();
         services.AddSingleton<CertificateRenewer>();
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<IOptions<AgentOptions>>().Value;
+            return new PathGuard(settings.AllowedRoots, BrowsingExclusions.Default(settings.DataDirectory));
+        });
+        services.AddSingleton<DirectoryLister>();
+        services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();
     }

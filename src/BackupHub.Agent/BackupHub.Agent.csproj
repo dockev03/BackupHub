@@ -6,6 +6,8 @@
     <!-- The packaged targets (W05, deploy/agent/package.sh). Declared so that the locked restore knows their runtime packs. -->
     <RuntimeIdentifiers>linux-x64;linux-arm64;win-x64</RuntimeIdentifiers>
     <AgentBrandValidate>true</AgentBrandValidate>
+    <!-- LibraryImport (Browsing/NativePaths.cs): realpath/access on Unix, GetFinalPathNameByHandle on Windows. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName Condition="'$(AgentBinaryName)' != ''">$(AgentBinaryName)</AssemblyName>
     <AssemblyTitle Condition="'$(AgentDisplayName)' != ''">$(AgentDisplayName)</AssemblyTitle>
     <Company Condition="'$(AgentCompany)' != ''">$(AgentCompany)</Company>
