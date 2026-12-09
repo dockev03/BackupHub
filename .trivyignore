@@ -1,0 +1,7 @@
+# Temporary exceptions to the image scans (ci.yml, release.yml). Each entry expires: Trivy reports it again afterwards.
+# Every entry says why it is accepted and what removes it. Decided by the maintainer; never add one to get a build green.
+
+# libc6 2.39-0ubuntu8.12 in mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled (fixed in 2.39-0ubuntu8.13). No
+# corrected base image published on 2026-12-09. The flaw needs OUTPUT_CHARSET, which the server never reads or sets.
+# Remove once the pinned digest in deploy/Dockerfile.server carries libc6 >= 2.39-0ubuntu8.13.
+CVE-2026-136270 exp:2026-12-23
