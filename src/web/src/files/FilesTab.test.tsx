@@ -232,6 +232,7 @@ describe('Files tab', () => {
   it('offers no "show more" in the tree once a page holds files: folders come first, none is left', async () => {
     const user = userEvent.setup()
     server.fsTree['/srv/big'] = names(450)
+    server.fsTree['/srv'] = [fsEntry('big', 'directory')]
     renderApp('/agents/a1?tab=files&path=%2Fsrv%2Fbig')
     await screen.findByText('200 éléments chargés')
     const tree = within(screen.getByRole('tree', { name: 'Racines autorisées' }))
