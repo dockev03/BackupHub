@@ -57,11 +57,11 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 - **Jeu de commandes fermé** (voir `PROTOCOL.md`). Toute commande inconnue est rejetée et journalisée.
 - **Aucune exécution de commande arbitraire**, aucun champ « script » ou « commande » envoyé par le serveur.
-- **Racines navigables** définies dans `agent.json` local. Chaque chemin demandé est normalisé (`Path.GetFullPath`), les liens symboliques/jonctions sont résolus, puis vérifiés contre les racines. Rejet de tout chemin hors racine.
-- **Exclusions de navigation par défaut** non désactivables à distance : par exemple `/etc/shadow`, `/root/.ssh`, `/home/*/.ssh`, `C:\Windows\System32\config`, dossier de données de l'agent lui-même.
+- **Racines navigables** définies dans `agent.json` local. Chaque chemin demandé est normalisé (`Path.GetFullPath`), les liens symboliques/jonctions sont résolus, puis vérifiés contre les racines. Rejet de tout chemin hors racine. Racines sur un lecteur local uniquement sous Windows (UNC, `\\?\` et `\\.\` refusés dans `agent.json` comme dans les requêtes). Règles détaillées : `PROTOCOL.md`, « Navigateur de fichiers ».
+- **Exclusions de navigation par défaut** non désactivables à distance : par exemple `/etc/shadow`, `/root/.ssh`, `/home/*/.ssh`, `C:\Windows\System32\config`, dossier de données de l'agent lui-même. Liste complète dans `PROTOCOL.md` ; un chemin exclu est refusé qu'il existe ou non, et les entrées exclues n'apparaissent pas dans les listes.
 - **Sources de sauvegarde** également contraintes aux racines autorisées.
 - **Hooks** : déclarés localement par nom (`"dump-mariadb": { "command": "...", "timeoutSeconds": 300 }`). Le serveur ne peut que référencer un nom existant. Le contenu d'un hook n'est jamais transmis par le serveur.
-- Le navigateur de fichiers ne renvoie **que des métadonnées** (nom, type, taille, date de modification). Pas de lecture de contenu, pas de téléchargement de fichier via le canal.
+- Le navigateur de fichiers ne renvoie **que des métadonnées** (nom, type, taille, date de modification). Pas de lecture de contenu, pas de téléchargement de fichier via le canal. Aucun fichier n'est ouvert en lecture pour lister un dossier ; un test du descripteur protobuf vérifie qu'aucune commande du serveur ne porte ou ne demande de contenu. Risque résiduel accepté : un lien remplacé entre la vérification et le listage ne donne accès qu'à des métadonnées.
 - La restauration se fait **uniquement vers un dossier de restauration** déclaré localement, jamais en écrasement d'un chemin arbitraire en v1.
 
 ### S5. Secrets

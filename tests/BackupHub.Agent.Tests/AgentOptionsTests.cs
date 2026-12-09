@@ -95,6 +95,20 @@ public sealed class AgentOptionsTests
         Validate(options).Failed.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData(@"\\server\share")]
+    [InlineData(@"\\?\C:\data")]
+    [InlineData(@"\\.\C:\data")]
+    public void WindowsNetworkOrDeviceRoots_AreRefused(string root)
+    {
+        // Phase 03, sub-step 03a: only local drives are browsable.
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows paths.");
+        var options = Valid();
+        options.AllowedRoots.Add(root);
+
+        Validate(options).Failed.Should().BeTrue();
+    }
+
     [Fact]
     public void AbsoluteToolPaths_AreAccepted()
     {

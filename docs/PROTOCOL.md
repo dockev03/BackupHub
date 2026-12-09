@@ -197,24 +197,42 @@ message CommandResponse {
   string message = 3;                   // lisible, sans secret
   oneof result {
     DirectoryListing directory = 4;
-    Ack ack = 5;
+    Ack ack = 5;                        // phase 04
   }
 }
 
 message DirectoryListing {
-  string path = 1;
+  string path = 1;                      // chemin demandé ; vide pour la liste des racines
   repeated FsEntry entries = 2;
-  string next_page_token = 3;
+  string next_page_token = 3;           // vide sur la dernière page
 }
 
 message FsEntry {
-  string name = 1;
+  string name = 1;                      // nom du fichier ; chemin absolu de la racine dans la liste des racines
   FsEntryType type = 2;                 // FILE | DIRECTORY | SYMLINK | OTHER
-  int64 size_bytes = 3;                 // 0 pour un dossier
-  int64 modified_unix_ms = 4;
+  int64 size_bytes = 3;                 // 0 pour un dossier ou un lien
+  int64 modified_unix_ms = 4;           // 0 si inconnue
   bool readable = 5;
 }
 ```
+
+Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (`RESPONSE_STATUS_OK`, `FS_ENTRY_TYPE_FILE`...) et la valeur `0` est `..._UNSPECIFIED`. `Ack` est ajouté par la phase 04 : seul `DirectoryListing` existe depuis la sous-étape 03a.
+
+L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
+
+### Navigateur de fichiers (`ListDirectory`)
+
+Implémentation de référence : `src/BackupHub.Agent/Browsing` (`PathGuard`, `DirectoryLister`, `CommandDispatcher`). Règles appliquées par l'agent, jamais par le serveur (`SECURITY.md` S4) :
+
+- **Chemin vide** : liste des racines de `agent.json`, telles qu'écrites (sous Windows, seuls les lecteurs couverts par une racine apparaissent donc). `name` est le chemin absolu de la racine ; une racine absente est listée avec `readable = false`.
+- **Forme du chemin** : absolu et déjà canonique, c'est-à-dire inchangé par `Path.GetFullPath` (ni `.`, ni `..`, ni séparateur doublé, ni `/` sous Windows), 4 096 caractères au plus, sans caractère nul. Sous Windows sont aussi refusés : chemins UNC, `\\?\` et `\\.\`, chemins relatifs à un lecteur (`C:dir`, `\dir`), flux de données alternatifs (`:` après le lecteur), caractères `* ? " < > |`, segments finissant par un point ou une espace, noms de périphériques (`CON`, `NUL`, `COM1`...), noms courts 8.3 (`PROGRA~1`, dépliés par `GetFullPath`, donc non canoniques). Sinon `ERROR_INVALID`.
+- **Racines** : le chemin doit être sous une racine telle qu'écrite (frontière de segment : `/data2` n'est pas sous `/data`), puis, une fois résolu par le système (`realpath` sous Linux, `GetFinalPathNameByHandle` sous Windows : liens symboliques, jonctions, noms courts 8.3 et casse), sous le chemin résolu d'une racine. Comparaison sensible à la casse sous Linux, insensible sous Windows. Une cible résolue sur le réseau (`\\?\UNC\...`) ou hors d'un lecteur est refusée. Sinon `ERROR_FORBIDDEN_PATH`.
+- **Exclusions par défaut** (non désactivables, codées dans l'agent) : `/etc/shadow`, `/etc/shadow-`, `/etc/gshadow`, `/etc/gshadow-`, `/etc/ssh/ssh_host_*`, `/root/.ssh`, `/home/*/.ssh` ; `%SystemRoot%\System32\config` et `<lecteur système>\Users\*\.ssh` sous Windows ; le dossier de données de l'agent. Elles s'appliquent au chemin demandé et au chemin résolu, avant tout accès au disque pour le premier : demander un chemin exclu répond `ERROR_FORBIDDEN_PATH`, qu'il existe ou non, et les entrées exclues sont **absentes** des listes.
+- **Réponse** : `ERROR_NOT_FOUND` si le dossier n'existe pas, `ERROR_INVALID` si ce n'est pas un dossier, `ERROR_FORBIDDEN_PATH` si le système refuse de lister le dossier lui-même.
+- **Un seul niveau**, dossiers d'abord puis le reste, par nom sans tenir compte de la casse puis par nom exact. Un lien est listé comme `SYMLINK` (une jonction Windows aussi), avec les métadonnées du lien, trié avec les fichiers et **jamais suivi** pendant le listage ; l'ouvrir est une nouvelle requête, vérifiée comme les autres.
+- **Métadonnées seules** : nom, type, taille, date de modification et `readable`. Aucun fichier n'est ouvert en lecture : `readable` vient de `access(2)` sous Unix et, sous Windows, d'une ouverture sans lecture de données (`CreateFile`, refusée pour un fichier verrouillé en exclusif). Une entrée illisible ou dont les métadonnées échouent reste listée avec `readable = false`.
+- **Pagination** : `page_size` 0 = 200, plafonné à 500. Le jeton est la clé de la dernière entrée envoyée (rang, nom), encodée en base64url : l'agent ne garde aucun état et un dossier modifié entre deux pages ne répète ni ne saute les entrées restées en place. Jeton altéré, trop long (plus de 2 048 caractères) ou non canonique : `ERROR_INVALID`.
+- **Risque résiduel** : un lien remplacé entre la vérification et le listage (concurrence) ne donne accès qu'à des métadonnées, jamais au contenu ; le listage porte sur le chemin déjà résolu.
 
 ## Renouvellement du certificat
 

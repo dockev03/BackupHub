@@ -1,3 +1,4 @@
+using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Hosting;
 using BackupHub.Agent.Identity;
@@ -15,12 +16,15 @@ namespace BackupHub.Agent.Connection;
 /// backoff with jitter (<see cref="ReconnectBackoff"/>); a refused identity (<c>UNAUTHENTICATED</c>) stops it with
 /// <see cref="AgentExitStatus.IdentityRefused"/>. Once the certificate is within the renewal window given in
 /// <c>Welcome</c>, the agent renews it (<see cref="CertificateRenewer"/>) and reopens the stream with the new one.
+/// Requests of the server (<c>ListDirectory</c>) are answered by <see cref="CommandDispatcher"/>, alongside heartbeats;
+/// one write at a time goes to the stream.
 /// </summary>
 public sealed partial class AgentConnectionService(
     IOptions<AgentOptions> options,
     AgentHelloFactory helloFactory,
     DiskUsageProbe disks,
     CertificateRenewer renewer,
+    CommandDispatcher commands,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -106,8 +110,9 @@ public sealed partial class AgentConnectionService(
         LogConnected(logger, identity.AgentId, terms.HeartbeatInterval.TotalSeconds);
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        var reading = ReadAsync(call.ResponseStream, streamEnded.Token);
-        var heartbeating = HeartbeatAsync(call.RequestStream, terms.HeartbeatInterval, streamEnded.Token);
+        using var writer = new SerializedStreamWriter(call.RequestStream);
+        var reading = ReadAsync(call.ResponseStream, writer, streamEnded.Token);
+        var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
         var renewing = RenewWhenDueAsync(channel, store, identity, terms.RenewalWindow, streamEnded.Token);
         var first = await Task.WhenAny(reading, heartbeating, renewing);
         if (first == heartbeating && heartbeating.IsFaulted)
@@ -189,23 +194,49 @@ public sealed partial class AgentConnectionService(
     }
 
     /// <summary>Returns when the server ends the stream normally; throws its status otherwise.</summary>
-    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, CancellationToken cancellationToken)
+    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, SerializedStreamWriter writer, CancellationToken cancellationToken)
     {
+        var inFlight = new List<Task>();
         try
         {
             while (await responses.MoveNext(cancellationToken))
             {
-                // No other server message exists before phase 03.
-                LogIgnored(logger, responses.Current.PayloadCase);
+                // Answered aside: a long listing never holds back the next message.
+                inFlight.RemoveAll(task => task.IsCompleted);
+                inFlight.Add(AnswerAsync(responses.Current, writer, cancellationToken));
             }
         }
         catch (Exception e) when (cancellationToken.IsCancellationRequested
             && e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
         {
         }
+        finally
+        {
+            await Task.WhenAll(inFlight);
+        }
     }
 
-    private async Task HeartbeatAsync(IClientStreamWriter<AgentMessage> requests, TimeSpan interval, CancellationToken cancellationToken)
+    private async Task AnswerAsync(ServerMessage message, SerializedStreamWriter writer, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await commands.HandleAsync(message, cancellationToken);
+            if (response is null)
+            {
+                LogIgnored(logger, message.PayloadCase);
+                return;
+            }
+
+            await writer.WriteAsync(new AgentMessage { Response = response }, cancellationToken);
+        }
+        catch (Exception e) when (e is OperationCanceledException or RpcException or InvalidOperationException or IOException)
+        {
+            // The stream is closing: the reading loop reports why.
+            LogAnswerNotSent(logger, message.PayloadCase);
+        }
+    }
+
+    private async Task HeartbeatAsync(SerializedStreamWriter requests, TimeSpan interval, CancellationToken cancellationToken)
     {
         using var timer = new PeriodicTimer(interval, timeProvider);
         try
@@ -242,6 +273,9 @@ public sealed partial class AgentConnectionService(
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Server message {Payload} ignored")]
     private static partial void LogIgnored(ILogger logger, ServerMessage.PayloadOneofCase payload);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Answer to {Payload} not sent: the stream is closing")]
+    private static partial void LogAnswerNotSent(ILogger logger, ServerMessage.PayloadOneofCase payload);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The server closed the stream")]
     private static partial void LogStreamClosed(ILogger logger);

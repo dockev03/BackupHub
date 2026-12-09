@@ -106,7 +106,7 @@ echo '<jeton-enrolement>' | sudo ./install.sh --server https://<ip-ou-domaine>:9
 Le jeton ne passe **jamais en argument** (visible dans `ps`) : `--token` est refusé ; il est lu sur l'entrée standard (`--token-stdin`) ou dans la variable `AGENT_ENROLL_TOKEN`. Le script :
 1. Valide ses entrées et vérifie les SHA-256 de `restic` et `rclone` **avant** de rien installer (somme erronée : arrêt, rien n'est modifié).
 2. Installe le binaire agent, `restic` et `rclone` dans `/opt/backuphub-agent/` (`0755`).
-3. Crée `/etc/backuphub-agent/agent.json` (root:root, `0600`) avec `serverUrl`, `caFingerprint`, `dataDirectory`, `allowedRoots` (`--allowed-root`, répétable ; aucune par défaut, donc rien de navigable tant qu'on n'en ajoute pas), `restoreDirectory`, `resticPath` et `rclonePath`.
+3. Crée `/etc/backuphub-agent/agent.json` (root:root, `0600`) avec `serverUrl`, `caFingerprint`, `dataDirectory`, `allowedRoots` (`--allowed-root`, répétable ; aucune par défaut, donc rien de navigable tant qu'on n'en ajoute pas ; chemins absolus et canoniques, sur un lecteur local sous Windows), `restoreDirectory`, `resticPath` et `rclonePath`.
 4. Crée le dossier de données `/var/lib/backuphub-agent/` (`0700`) et lance `enroll` (le jeton est transmis à l'agent par son entrée standard).
 5. Installe et active `backuphub-agent.service`, puis le démarre si l'agent est enrôlé.
 

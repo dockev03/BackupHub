@@ -1,6 +1,7 @@
 // The agents channel with a client certificate (mTLS): the agent's identity is its certificate, never a field of a
 // message. Reference: docs/PROTOCOL.md, sections "Flux principal Connect" and "Renouvellement du certificat". Other
-// RPCs (GetJobSecrets) and message types are added by the phases that need them.
+// RPCs (GetJobSecrets) and message types are added by the phases that need them. The commands the server may send are
+// a closed set (SECURITY.md S4): none of them reads the content of a file.
 syntax = "proto3";
 
 package backuphub.v1;
@@ -29,6 +30,7 @@ message AgentMessage {
   oneof payload {
     Hello     hello = 1;        // mandatory first message
     Heartbeat heartbeat = 2;    // every heartbeat_interval_seconds (Welcome)
+    CommandResponse response = 3; // answer to a server request, same correlation_id
   }
 }
 
@@ -56,6 +58,7 @@ message ServerMessage {
   string correlation_id = 1;
   oneof payload {
     Welcome welcome = 2;                // answer to Hello
+    ListDirectory list_directory = 3;   // one level of a directory, metadata only
   }
 }
 
@@ -65,4 +68,54 @@ message Welcome {
   uint32 heartbeat_interval_seconds = 3;
   int64 server_time_unix_ms = 4;
   uint64 certificate_renewal_window_seconds = 5;  // renew when less than this remains on the certificate
+}
+
+// One level of a directory inside the roots of agent.json (PROTOCOL.md, "Navigateur de fichiers").
+message ListDirectory {
+  string path = 1;              // absolute and canonical; empty = the allowed roots
+  uint32 page_size = 2;         // 0 = 200; capped at 500 by the agent
+  string page_token = 3;        // next_page_token of the previous page, opaque
+}
+
+message CommandResponse {
+  string correlation_id = 1;
+  ResponseStatus status = 2;
+  string message = 3;           // human readable, never a secret
+  oneof result {
+    DirectoryListing directory = 4;
+  }
+}
+
+enum ResponseStatus {
+  RESPONSE_STATUS_UNSPECIFIED = 0;
+  RESPONSE_STATUS_OK = 1;
+  RESPONSE_STATUS_ERROR_INVALID = 2;          // malformed request (relative or non canonical path, bad token...)
+  RESPONSE_STATUS_ERROR_FORBIDDEN_PATH = 3;   // outside the roots, excluded, or refused by the system
+  RESPONSE_STATUS_ERROR_NOT_FOUND = 4;
+  RESPONSE_STATUS_ERROR_BUSY = 5;
+  RESPONSE_STATUS_ERROR_UNSUPPORTED = 6;      // unknown command: the set is closed
+  RESPONSE_STATUS_ERROR_DISABLED = 7;
+  RESPONSE_STATUS_ERROR_INTERNAL = 8;
+}
+
+message DirectoryListing {
+  string path = 1;              // the requested path; empty for the list of roots
+  repeated FsEntry entries = 2; // directories first, then the rest, by name
+  string next_page_token = 3;   // empty on the last page
+}
+
+message FsEntry {
+  string name = 1;              // file name; the absolute path of the root in the list of roots
+  FsEntryType type = 2;
+  int64 size_bytes = 3;         // 0 for a directory or a link
+  int64 modified_unix_ms = 4;   // 0 when unknown
+  bool readable = 5;            // false when the agent may not read it; the entry is listed anyway
+}
+
+enum FsEntryType {
+  FS_ENTRY_TYPE_UNSPECIFIED = 0;
+  FS_ENTRY_TYPE_FILE = 1;
+  FS_ENTRY_TYPE_DIRECTORY = 2;
+  FS_ENTRY_TYPE_SYMLINK = 3;    // symbolic link or Windows junction, never followed when listing
+  FS_ENTRY_TYPE_OTHER = 4;
 }
