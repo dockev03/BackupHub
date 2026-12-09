@@ -220,6 +220,41 @@ Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (
 
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
 
+### Envoi et corrélation côté serveur
+
+Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGatewayGrpcService` (Server), depuis la sous-étape 03b.
+
+- **File d'envoi par flux** : chaque flux `Connect` ouvert a une file bornée ; une tâche unique l'écrit sur le flux après le `Welcome` (gRPC n'autorise qu'une écriture à la fois). Au-delà de 32 requêtes en attente sur un flux, la requête est refusée sans attendre (HTTP 503).
+- **`correlation_id`** : un GUID généré par le serveur (32 caractères hexadécimaux), jamais repris d'une requête HTTP. Une réponse dont l'identifiant est vide, dépasse 64 caractères ou n'attend plus rien (arrivée après le timeout, ou inconnue) est ignorée et journalisée en `Debug`, sans le chemin.
+- **Timeout** : `BackupHub:Agents:CommandTimeout` (10 s par défaut) ; la requête échoue alors (HTTP 504), sa place est libérée, et sa réponse tardive est ignorée.
+- **Fin du flux** (remplacé, révoqué, muet ou fermé par l'agent) : toutes les requêtes en attente échouent aussitôt (HTTP 409), la file est fermée.
+- **Tenant** : l'agent est cherché dans le registre avec le tenant de la session (S19) ; un agent d'un autre tenant est « hors ligne » pour elle, et l'API répond 404 avant même ce point.
+- **Réponse illisible** (statut ou type d'entrée inconnu, résultat d'un autre type, plus de 500 entrées, chemin différent de celui demandé, nom vide ou contenant un caractère nul, taille négative, jeton de plus de 2 048 caractères, résultat joint à une erreur) : la requête échoue (HTTP 502), journalisée en `Warning` ; **le flux reste ouvert**, un agent fautif ne fait échouer que sa requête.
+- `AgentMessage.response` est accepté à tout moment après `Hello` ; un autre `Hello`, ou un message vide, ferme toujours le flux en `INVALID_ARGUMENT`.
+
+### API du navigateur : `GET /api/v1/agents/{id}/fs?path=&pageToken=`
+
+Lecture ouverte aux administrateurs et aux lecteurs. Le serveur ne fait que borner la forme (chemin de 4 096 caractères au plus, jeton de 2 048, sans caractère nul ; sinon 400) : les règles de chemin restent celles de l'agent. La taille de page est celle de l'agent (200).
+
+```json
+{ "path": "/srv", "entries": [ { "name": "data", "type": "directory", "sizeBytes": 0, "modifiedAt": "2026-12-09T10:00:00+00:00", "readable": true } ], "nextPageToken": "..." }
+```
+
+`type` vaut `file`, `directory`, `symlink` ou `other` ; `modifiedAt` et `nextPageToken` valent `null` quand ils sont inconnus ou sur la dernière page. Les erreurs sont des *problem details* avec un champ `code` stable :
+
+| Cas | HTTP | `code` |
+|---|---|---|
+| Agent inconnu ou d'un autre tenant | 404 | (aucun) |
+| Agent hors ligne, ou déconnecté pendant la requête | 409 | `agent_offline` |
+| `ERROR_FORBIDDEN_PATH` | 403 | `forbidden_path` |
+| `ERROR_NOT_FOUND` | 404 | `path_not_found` |
+| `ERROR_INVALID` | 400 | `invalid_path` |
+| `ERROR_BUSY`, ou file d'envoi pleine | 503, `Retry-After: 1` | `agent_busy` |
+| Pas de réponse dans `CommandTimeout` | 504 | `agent_timeout` |
+| Réponse illisible, `ERROR_UNSUPPORTED`, `ERROR_DISABLED`, `ERROR_INTERNAL` | 502 | `agent_error` |
+
+**Audit** : chaque réponse de l'agent est journalisée (`AgentDirectoryBrowsed`, cible = chemin, `Success` faux pour un refus), au plus une fois par minute pour un même utilisateur, agent, chemin et résultat : parcourir les pages d'un dossier ou le rafraîchir n'inonde pas le journal. Une requête qui n'a reçu aucune réponse (hors ligne, timeout, forme refusée) n'est pas auditée : rien n'a été consulté.
+
 ### Navigateur de fichiers (`ListDirectory`)
 
 Implémentation de référence : `src/BackupHub.Agent/Browsing` (`PathGuard`, `DirectoryLister`, `CommandDispatcher`). Règles appliquées par l'agent, jamais par le serveur (`SECURITY.md` S4) :
@@ -308,7 +343,8 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 |---|---|
 | Intervalle heartbeat | 30 s |
 | Agent considéré hors ligne | 90 s sans message (`OfflineAfter`, plus long que l'intervalle de heartbeat) ; flux fermé en `UNAVAILABLE` |
-| Timeout `ListDirectory` | 10 s |
+| Timeout `ListDirectory` (`CommandTimeout`) | 10 s (de 1 s à 1 min) |
+| Requêtes en attente par flux (serveur) | 32 |
 | Taille page `ListDirectory` | 200 (max 500) |
 | Taille max message gRPC | 4 Mo |
 | Reconnexion agent | backoff exponentiel 1 s -> 60 s, jitter ±20 % |
