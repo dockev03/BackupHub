@@ -131,7 +131,7 @@ public sealed class PathGuard
         }
 
         // A colon past the drive names an alternate data stream.
-        if (path.IndexOf(':', 2) >= 0 || path.IndexOfAny(['*', '?', '"', '<', '>', '|']) >= 0)
+        if ((path.Length > 2 && path.IndexOf(':', 2) >= 0) || path.IndexOfAny(['*', '?', '"', '<', '>', '|']) >= 0)
         {
             throw Invalid();
         }

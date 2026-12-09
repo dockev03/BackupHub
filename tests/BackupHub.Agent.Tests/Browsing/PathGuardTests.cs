@@ -61,6 +61,8 @@ public sealed class PathGuardTests : IDisposable
 
     [Theory]
     [InlineData("a")]
+    [InlineData("C")]
+    [InlineData("C:")]
     [InlineData("root")]
     [InlineData("./root")]
     [InlineData("../root")]
@@ -354,13 +356,26 @@ public sealed class PathGuardTests : IDisposable
     [Fact]
     public void WindowsShortName_OfAnExcludedDirectory_IsRefused()
     {
+        // GetFullPath expands 8.3 names: a short name is not canonical and is refused before any lookup; the resolved
+        // path would be caught by the exclusions anyway.
+        WindowsShortName_IsRefused(excluded: true);
+    }
+
+    [Fact]
+    public void WindowsShortName_OfAnAllowedDirectory_IsRefusedAsNotCanonical()
+    {
+        WindowsShortName_IsRefused(excluded: false);
+    }
+
+    private void WindowsShortName_IsRefused(bool excluded)
+    {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows only.");
         var secret = _tree.Dir("root", "averylongsecretdirectory");
         var shortName = ShortPath(secret);
         Assert.SkipWhen(string.Equals(shortName, secret, StringComparison.OrdinalIgnoreCase), "8.3 names are disabled on this volume.");
-        var guard = _tree.Guard(NativeRealPath(secret));
+        var guard = excluded ? _tree.Guard(NativeRealPath(secret)) : _tree.Guard();
 
-        StatusOf(shortName, guard).Should().Be(ResponseStatus.ErrorForbiddenPath);
+        StatusOf(shortName, guard).Should().BeOneOf(ResponseStatus.ErrorInvalid, ResponseStatus.ErrorForbiddenPath);
     }
 
     [Fact]
