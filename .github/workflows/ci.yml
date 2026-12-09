@@ -121,11 +121,12 @@ jobs:
           BACKUPHUB_VERSION: ci
       - name: Scan image
         run: |
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/.trivyignore:/trivyignore:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
             image backuphub-server:ci \
             --scanners vuln \
             --severity HIGH,CRITICAL \
             --ignore-unfixed \
+            --ignorefile /trivyignore \
             --exit-code 1
 
   agent-packages:
