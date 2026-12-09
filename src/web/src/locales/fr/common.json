@@ -105,6 +105,7 @@
     "tb": "To",
     "size": {
       "b": "{{value}} o",
+      "kb": "{{value}} Ko",
       "mb": "{{value}} Mo",
       "gb": "{{value}} Go",
       "tb": "{{value}} To"
@@ -473,7 +474,12 @@
       "revokeTitle": "Révoquer cet agent ?",
       "revokeWarning": "L'agent « {{name}} » sera déconnecté immédiatement et ne pourra plus se reconnecter. Cette action est irréversible : pour le réutiliser, il faudra le réinstaller avec un nouveau jeton.",
       "revokeConfirm": "Révoquer définitivement",
-      "revokeFailed": "La révocation a échoué."
+      "revokeFailed": "La révocation a échoué.",
+      "tabsLabel": "Sections de l'agent",
+      "tabs": {
+        "overview": "Aperçu",
+        "files": "Fichiers"
+      }
     },
     "labels": {
       "title": "Groupes et étiquettes",
@@ -534,6 +540,86 @@
       "enrolled": "Agent enrôlé : {{name}}",
       "enrolledUnnamed": "Agent enrôlé",
       "viewAgent": "Voir l'agent"
+    },
+    "files": {
+      "notice": "Métadonnées uniquement : aucun contenu de fichier n'est lu.",
+      "treeLabel": "Dossiers",
+      "rootsTitle": "Racines autorisées",
+      "rootsHome": "Racines",
+      "breadcrumbLabel": "Chemin",
+      "refresh": "Actualiser",
+      "expand": "Déplier {{name}}",
+      "collapse": "Replier {{name}}",
+      "loading": "Chargement du dossier…",
+      "loadMore": "Afficher la suite",
+      "loadingMore": "Chargement de la suite…",
+      "loaded_one": "{{n}} élément chargé",
+      "loaded_other": "{{n}} éléments chargés",
+      "empty": "Ce dossier est vide.",
+      "emptyRoots": "Aucune racine autorisée n'est définie sur cet agent.",
+      "listLabel": "Contenu du dossier",
+      "columns": {
+        "select": "Sélection",
+        "name": "Nom",
+        "type": "Type",
+        "size": "Taille",
+        "modified": "Modifié le"
+      },
+      "types": {
+        "file": "Fichier",
+        "directory": "Dossier",
+        "symlink": "Lien",
+        "other": "Autre"
+      },
+      "selectEntry": "Sélectionner {{name}}",
+      "open": "Ouvrir {{name}}",
+      "unreadable": "Illisible : cet élément ne peut pas être sauvegardé.",
+      "covered": "Inclus par un dossier sélectionné",
+      "stale": "L'agent est hors ligne : la liste affichée peut ne plus être à jour.",
+      "revoked": "Cet agent est révoqué : son arborescence n'est plus consultable.",
+      "retry": "Réessayer",
+      "backToRoots": "Revenir aux racines",
+      "backToParent": "Remonter au dossier parent",
+      "states": {
+        "offline": {
+          "title": "Agent hors ligne",
+          "body": "L'agent ne répond pas pour le moment. La liste reprendra d'elle-même dès qu'il sera de nouveau en ligne."
+        },
+        "timeout": {
+          "title": "L'agent ne répond pas",
+          "body": "La requête a dépassé le délai d'attente. L'agent est peut-être surchargé ou la connexion est lente."
+        },
+        "busy": {
+          "title": "Agent occupé",
+          "body": "L'agent traite déjà plusieurs demandes. Réessayez dans un instant."
+        },
+        "forbidden": {
+          "title": "Hors des racines autorisées",
+          "body": "Ce dossier n'est pas accessible : les racines et les exclusions sont définies localement sur l'agent."
+        },
+        "notFound": {
+          "title": "Dossier introuvable",
+          "body": "Ce dossier n'existe plus sur l'agent."
+        },
+        "invalid": {
+          "title": "Chemin invalide",
+          "body": "L'agent a refusé ce chemin."
+        },
+        "unavailable": {
+          "title": "Lecture impossible",
+          "body": "Le dossier n'a pas pu être lu. Réessayez ; si le problème persiste, consultez les journaux de l'agent."
+        }
+      },
+      "selection": {
+        "title": "Sélection",
+        "empty": "Cochez des dossiers ou des fichiers pour préparer les sources d'une sauvegarde. La sélection est conservée quand vous changez de dossier.",
+        "count_one": "{{count}} élément sélectionné",
+        "count_other": "{{count}} éléments sélectionnés",
+        "folderHint": "Un dossier sélectionné comprend tout son contenu.",
+        "remove": "Retirer {{path}} de la sélection",
+        "clear": "Tout désélectionner",
+        "listLabel": "Éléments sélectionnés"
+      }
     }
   }
 }

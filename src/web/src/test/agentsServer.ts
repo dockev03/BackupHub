@@ -1,3 +1,4 @@
+import type { FsEntry } from '@/files/filesApi'
 import type {
   AgentDetail,
   AgentLabel,
@@ -21,6 +22,28 @@ export interface FakeAgentsServer {
   failList?: boolean
   /** Token answered by the next POST /enrollment-tokens. */
   nextToken: CreatedEnrollmentToken
+  /** Folders of the agents' file trees, by path (`''` lists the roots). A path that is not here answers 404. */
+  fsTree: Record<string, FsEntry[]>
+  /** Problem answered for a path instead of its listing: HTTP status and stable `code`. */
+  fsErrors: Record<string, { status: number; code: string }>
+  /** Entries per page, 200 like the agent. */
+  fsPageSize: number
+}
+
+/** A folder entry for the fake file trees. */
+export function fsEntry(
+  name: string,
+  type: FsEntry['type'] = 'file',
+  overrides: Partial<FsEntry> = {},
+): FsEntry {
+  return {
+    name,
+    type,
+    sizeBytes: type === 'file' ? 1024 : 0,
+    modifiedAt: '2026-12-09T10:00:00+00:00',
+    readable: true,
+    ...overrides,
+  }
 }
 
 export function summary(id: string, name: string, overrides: Partial<AgentSummary> = {}): AgentSummary {
@@ -76,6 +99,9 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
       ),
       agentsPort: 9443,
     },
+    fsTree: {},
+    fsErrors: {},
+    fsPageSize: 200,
     ...overrides,
   }
 }
@@ -140,6 +166,21 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
           (a) => q === undefined || a.name.toLowerCase().includes(q) || a.hostname.toLowerCase().includes(q),
         )
       return respond(found)
+    }
+
+    if (/^\/api\/v1\/agents\/[^/]+\/fs$/.test(path)) {
+      const folder = params.get('path') ?? ''
+      const failure = server.fsErrors[folder]
+      if (failure !== undefined) return respond({ title: failure.code, code: failure.code }, failure.status)
+      const all = server.fsTree[folder]
+      if (all === undefined) return respond({ title: 'Not found', code: 'path_not_found' }, 404)
+      const start = Number(params.get('pageToken') ?? '0')
+      const next = start + server.fsPageSize
+      return respond({
+        path: folder,
+        entries: all.slice(start, next),
+        nextPageToken: next < all.length ? String(next) : null,
+      })
     }
 
     const agentMatch = /^\/api\/v1\/agents\/([^/]+)(?:\/(revoke|groups|tags))?$/.exec(path)

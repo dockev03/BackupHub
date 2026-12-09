@@ -8,18 +8,22 @@ export class ApiError extends Error {
   readonly errors: Readonly<Record<string, readonly string[]>>
   /** The `type` of the problem document, when the server gave one (for example `antiforgery`). */
   readonly problemType: string | undefined
+  /** The stable `code` extension of the problem document (for example `agent_offline`), when the server gave one. */
+  readonly code: string | undefined
 
   constructor(
     status: number,
     message: string,
     errors: Record<string, readonly string[]> = {},
     problemType?: string,
+    code?: string,
   ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.errors = errors
     this.problemType = problemType
+    this.code = code
   }
 }
 
@@ -93,13 +97,22 @@ async function toError(response: Response): Promise<ApiError> {
   let message = response.statusText
   let errors: Record<string, readonly string[]> = {}
   let problemType: string | undefined
+  let code: string | undefined
   try {
-    const problem = (await response.json()) as { title?: unknown; errors?: unknown; type?: unknown }
+    const problem = (await response.json()) as {
+      title?: unknown
+      errors?: unknown
+      type?: unknown
+      code?: unknown
+    }
     if (typeof problem.title === 'string') {
       message = problem.title
     }
     if (typeof problem.type === 'string') {
       problemType = problem.type
+    }
+    if (typeof problem.code === 'string') {
+      code = problem.code
     }
     if (typeof problem.errors === 'object' && problem.errors !== null) {
       errors = problem.errors as Record<string, readonly string[]>
@@ -107,7 +120,7 @@ async function toError(response: Response): Promise<ApiError> {
   } catch {
     // Not a JSON problem document: the status is enough.
   }
-  return new ApiError(response.status, message, errors, problemType)
+  return new ApiError(response.status, message, errors, problemType, code)
 }
 
 /** Calls the API (same origin, session cookie). Throws an ApiError for a non-success status. */

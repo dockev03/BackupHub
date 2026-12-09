@@ -84,6 +84,23 @@ describe('apiRequest', () => {
     expect((error as ApiError).errors).toEqual({ accent: ['Must be a color'] })
   })
 
+  it('carries the stable `code` of a problem document, and none when it is absent or not a string', async () => {
+    const answers = [
+      json({ title: 'Offline', code: 'agent_offline' }, 409),
+      json({ title: 'x', code: 4 }, 409),
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(answers.shift())),
+    )
+
+    const first = await apiRequest('/api/v1/x').catch((e: unknown) => e)
+    const second = await apiRequest('/api/v1/x').catch((e: unknown) => e)
+
+    expect((first as ApiError).code).toBe('agent_offline')
+    expect((second as ApiError).code).toBeUndefined()
+  })
+
   it('tolerates an error answer that is not JSON', async () => {
     vi.stubGlobal(
       'fetch',

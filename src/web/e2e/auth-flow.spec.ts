@@ -1,9 +1,13 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { join } from 'node:path'
+import { agentRunsAsRoot, createFixtures, startAgent } from './agent-process.ts'
 import { freshTotpCode } from './totp.ts'
 
 // A real server, a real database, the built front. The scenarios build on each other (one account, created once by
 // the first-run wizard) and run in order.
 test.describe.configure({ mode: 'serial' })
+// Sharp screenshots (E2E_SHOTS) and a width where the three columns of the file browser fit.
+test.use({ deviceScaleFactor: 2, viewport: { width: 1440, height: 900 } })
 
 const userName = 'e2e-admin'
 const password = 'E2e-Passw0rd!long'
@@ -286,4 +290,102 @@ test('agents page: groups, then the "Add an agent" wizard shows the archive comm
   await dialog.getByRole('button', { name: 'Fermer' }).click()
   await page.getByRole('button', { name: 'Ajouter un agent' }).click()
   await expect(page.getByTestId('install-command')).toHaveCount(0)
+})
+
+test('files browser: a real agent, a folder of more than 10 000 entries, an unreadable file, then the agent goes offline', async ({
+  page,
+}) => {
+  test.setTimeout(240_000)
+  // E2E_SHOTS=<folder>: keeps screenshots of the screens, to look at them.
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+  const root = createFixtures(10_050)
+
+  // The wizard hands out the token and the pinned fingerprint, exactly as an operator would use them.
+  await page.getByRole('link', { name: 'Agents' }).click()
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ajouter un agent' })
+  await dialog.getByLabel('Libellé du jeton').fill('Fichiers E2E')
+  await dialog.getByLabel('Dossiers à sauvegarder').fill(root)
+  await dialog.getByRole('button', { name: 'Générer le jeton' }).click()
+  const text = await dialog.getByTestId('install-command').innerText()
+  const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+  const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+  const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+  expect(token && fingerprint && server).toBeTruthy()
+
+  const agent = startAgent({
+    serverUrl: server ?? '',
+    caFingerprint: fingerprint ?? '',
+    token: token ?? '',
+    root,
+  })
+  try {
+    // The wizard notices the enrolment, then the agent opens the page of the agent.
+    await expect(dialog.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await dialog.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('tab', { name: 'Fichiers' }).click()
+
+    // Roots, then the small folder: the unreadable file does not hide the rest.
+    await shot('1-racines')
+    await page.getByRole('button', { name: `Ouvrir ${root}` }).click()
+    await page.getByRole('button', { name: 'Ouvrir small' }).click()
+    await expect(page.getByText('readme.txt')).toBeVisible()
+    await expect(page.getByText('private.key')).toBeVisible()
+    if (!agentRunsAsRoot()) {
+      await expect(page.getByRole('checkbox', { name: 'Sélectionner private.key' })).toBeDisabled()
+    }
+    await page.getByRole('checkbox', { name: 'Sélectionner readme.txt' }).check()
+    await shot('2-dossier-fichier-illisible')
+
+    // More than 10 000 entries: the first page is shown at once, the rest follows the scroll, the DOM stays small.
+    const trail = page.getByRole('navigation', { name: 'Chemin' })
+    await trail.getByRole('button', { name: root }).click()
+    const started = Date.now()
+    await page.getByRole('button', { name: 'Ouvrir big' }).click()
+    await expect(page.getByText('file-00000.txt')).toBeVisible()
+    expect(Date.now() - started).toBeLessThan(5_000)
+    const scroller = page.getByTestId('file-scroller')
+    const loaded = page.getByRole('status').filter({ hasText: 'chargé' })
+    const scrolling = Date.now()
+    await expect
+      .poll(
+        async () => {
+          await scroller.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+          })
+          return loaded.textContent()
+        },
+        { timeout: 90_000, intervals: [100] },
+      )
+      .toMatch(/^10\s?050 éléments chargés$/)
+    console.log(`10 050 entries loaded by scrolling in ${String(Date.now() - scrolling)} ms`)
+    await scroller.evaluate((element) => {
+      element.scrollTop = element.scrollHeight
+    })
+    await expect(page.getByText('file-10049.txt')).toBeVisible()
+    expect(await page.getByRole('row').count()).toBeLessThan(80)
+    await scroller.evaluate((element) => {
+      element.scrollTop = 4000 * 44
+    })
+    await expect(page.getByText('file-04000.txt')).toBeVisible()
+    await shot('3-gros-dossier')
+
+    // The selection made in another folder is still there.
+    await expect(page.getByRole('region', { name: 'Sélection' })).toContainText(`${root}/small/readme.txt`)
+
+    // The agent stops: the UI says so within the minute, and no request waits forever.
+    agent.stop()
+    await expect(page.getByText('Hors ligne').first()).toBeVisible({ timeout: 90_000 })
+    await page.getByRole('button', { name: 'Actualiser' }).click()
+    await expect(page.getByRole('heading', { name: 'Agent hors ligne' })).toBeVisible({ timeout: 15_000 })
+    await shot('4-agent-hors-ligne')
+  } catch (error) {
+    console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    agent.cleanup()
+  }
 })

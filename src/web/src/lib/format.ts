@@ -24,3 +24,29 @@ export function useFormatters() {
     }
   }, [locale])
 }
+
+/** A byte count as `12 Ko`, `3,4 Mo`... (units from the `units.size` keys, so they follow the language). */
+export function useFormatBytes() {
+  const { t } = useTranslation()
+  const { number } = useFormatters()
+  return (bytes: number): string => {
+    const units = [
+      ['b', 1],
+      ['kb', 1024],
+      ['mb', 1024 ** 2],
+      ['gb', 1024 ** 3],
+      ['tb', 1024 ** 4],
+    ] as const
+    let chosen: (typeof units)[number] = units[0]
+    for (const unit of units) {
+      if (bytes >= unit[1]) chosen = unit
+    }
+    const value = bytes / chosen[1]
+    return t(`units.size.${chosen[0]}`, {
+      value: number(
+        value,
+        chosen[0] === 'b' || value >= 100 || Math.abs(value - Math.round(value)) < 0.05 ? 0 : 1,
+      ),
+    })
+  }
+}

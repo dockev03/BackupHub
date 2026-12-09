@@ -1,10 +1,14 @@
 import { ArrowLeft, Pencil } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link, useParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useMe } from '@/auth/session'
 import { Dialog } from '@/components/ui/dialog'
+import { Tabs } from '@/components/ui/tabs'
+import { FilesTab, pathParam } from '@/files/FilesTab'
+import { pathStyle } from '@/files/paths'
+import { useSelection } from '@/files/selection/useSelection'
 import { formatRelative } from '@/lib/relativeTime'
 import {
   useAgent,
@@ -20,6 +24,10 @@ import { controlClass, dangerButtonClass, primaryButtonClass, secondaryButtonCla
 import { LabelChip } from './LabelChip'
 import { osName } from './osName'
 import { PresenceBadge } from './PresenceBadge'
+
+const tabParam = 'tab'
+const overviewTab = 'overview'
+const filesTab = 'files'
 
 /** Product names, the same in every language. */
 const toolNames = { restic: 'restic', rclone: 'rclone' } as const
@@ -64,6 +72,12 @@ function Detail({ detail }: { detail: AgentDetail }) {
   const { summary } = detail
   const [renaming, setRenaming] = useState(false)
   const [revoking, setRevoking] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // Kept here, not in the Files tab: the selection survives a trip to the other tab.
+  const selection = useSelection(pathStyle(summary.os))
+  // Phones and tablets have no file tree to browse (UI.md): they sync on their own schedule.
+  const canBrowse = summary.os !== 'android' && summary.os !== 'ios'
+  const tab = canBrowse && params.get(tabParam) === filesTab ? filesTab : overviewTab
   const dateTime = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })
   const revoked = summary.presence === 'Revoked'
   const os = [osName(summary.os, t), detail.osVersion].filter((part) => part !== '').join(' ')
@@ -111,59 +125,93 @@ function Detail({ detail }: { detail: AgentDetail }) {
           </>
         )}
       </header>
-      <div className="grid gap-4 min-[900px]:grid-cols-2">
-        <Section title={t('agents.detail.info')}>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-            <Field label={t('agents.detail.hostname')}>{summary.hostname}</Field>
-            <Field label={t('agents.detail.os')}>{os === '' ? none : os}</Field>
-            <Field label={t('agents.detail.arch')}>{summary.arch}</Field>
-            <Field label={t('agents.detail.agentVersion')}>{summary.agentVersion}</Field>
-            <Field label={toolNames.restic}>
-              {detail.resticVersion === '' ? none : detail.resticVersion}
-            </Field>
-            <Field label={toolNames.rclone}>
-              {detail.rcloneVersion === '' ? none : detail.rcloneVersion}
-            </Field>
-            <Field label={t('agents.detail.enrolledAt')}>
-              {dateTime.format(new Date(summary.enrolledAt))}
-            </Field>
-            <Field label={t('agents.detail.lastSeen')}>
-              {summary.lastSeenAt === null
-                ? t('agents.never')
-                : formatRelative(new Date(summary.lastSeenAt), new Date(), i18n.language)}
-            </Field>
-          </dl>
-        </Section>
-        <Section title={t('agents.detail.certificate')}>
-          {detail.certificate === null ? (
-            <p className="text-muted-foreground text-sm">{t('agents.detail.noCertificate')}</p>
-          ) : (
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
-              <Field label={t('agents.detail.expires')}>
-                {dateTime.format(new Date(detail.certificate.notAfter))}
-              </Field>
-              <Field label={t('agents.detail.serial')}>
-                <code className="font-mono text-xs break-all">{detail.certificate.serialNumber}</code>
-              </Field>
-              <Field label={t('agents.detail.thumbprint')}>
-                <code className="font-mono text-xs break-all">{detail.certificate.thumbprint}</code>
-              </Field>
-            </dl>
-          )}
-        </Section>
-        <Section title={t('agents.detail.roots')} hint={t('agents.detail.localHint')}>
-          <StringList items={detail.allowedRoots} empty={t('agents.detail.rootsEmpty')} />
-        </Section>
-        <Section title={t('agents.detail.hooks')} hint={t('agents.detail.localHint')}>
-          <StringList items={detail.availableHooks} empty={t('agents.detail.hooksEmpty')} />
-        </Section>
-        <Section title={t('agents.detail.labels')} className="min-[900px]:col-span-2">
-          <div className="grid gap-5 min-[700px]:grid-cols-2">
-            <LabelAssigner kind="group" agentId={summary.id} current={summary.groups} editable={isAdmin} />
-            <LabelAssigner kind="tag" agentId={summary.id} current={summary.tags} editable={isAdmin} />
+      <Tabs
+        label={t('agents.detail.tabsLabel')}
+        tabs={
+          canBrowse
+            ? [
+                { id: overviewTab, label: t('agents.detail.tabs.overview') },
+                { id: filesTab, label: t('agents.detail.tabs.files') },
+              ]
+            : [{ id: overviewTab, label: t('agents.detail.tabs.overview') }]
+        }
+        value={tab}
+        onChange={(next) => {
+          setParams(
+            (current) => {
+              const updated = new URLSearchParams(current)
+              updated.delete(pathParam)
+              if (next === overviewTab) updated.delete(tabParam)
+              else updated.set(tabParam, next)
+              return updated
+            },
+            { replace: true },
+          )
+        }}
+      >
+        {tab === filesTab ? (
+          <FilesTab agent={detail} selection={selection} />
+        ) : (
+          <div className="grid gap-4 min-[900px]:grid-cols-2">
+            <Section title={t('agents.detail.info')}>
+              <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+                <Field label={t('agents.detail.hostname')}>{summary.hostname}</Field>
+                <Field label={t('agents.detail.os')}>{os === '' ? none : os}</Field>
+                <Field label={t('agents.detail.arch')}>{summary.arch}</Field>
+                <Field label={t('agents.detail.agentVersion')}>{summary.agentVersion}</Field>
+                <Field label={toolNames.restic}>
+                  {detail.resticVersion === '' ? none : detail.resticVersion}
+                </Field>
+                <Field label={toolNames.rclone}>
+                  {detail.rcloneVersion === '' ? none : detail.rcloneVersion}
+                </Field>
+                <Field label={t('agents.detail.enrolledAt')}>
+                  {dateTime.format(new Date(summary.enrolledAt))}
+                </Field>
+                <Field label={t('agents.detail.lastSeen')}>
+                  {summary.lastSeenAt === null
+                    ? t('agents.never')
+                    : formatRelative(new Date(summary.lastSeenAt), new Date(), i18n.language)}
+                </Field>
+              </dl>
+            </Section>
+            <Section title={t('agents.detail.certificate')}>
+              {detail.certificate === null ? (
+                <p className="text-muted-foreground text-sm">{t('agents.detail.noCertificate')}</p>
+              ) : (
+                <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
+                  <Field label={t('agents.detail.expires')}>
+                    {dateTime.format(new Date(detail.certificate.notAfter))}
+                  </Field>
+                  <Field label={t('agents.detail.serial')}>
+                    <code className="font-mono text-xs break-all">{detail.certificate.serialNumber}</code>
+                  </Field>
+                  <Field label={t('agents.detail.thumbprint')}>
+                    <code className="font-mono text-xs break-all">{detail.certificate.thumbprint}</code>
+                  </Field>
+                </dl>
+              )}
+            </Section>
+            <Section title={t('agents.detail.roots')} hint={t('agents.detail.localHint')}>
+              <StringList items={detail.allowedRoots} empty={t('agents.detail.rootsEmpty')} />
+            </Section>
+            <Section title={t('agents.detail.hooks')} hint={t('agents.detail.localHint')}>
+              <StringList items={detail.availableHooks} empty={t('agents.detail.hooksEmpty')} />
+            </Section>
+            <Section title={t('agents.detail.labels')} className="min-[900px]:col-span-2">
+              <div className="grid gap-5 min-[700px]:grid-cols-2">
+                <LabelAssigner
+                  kind="group"
+                  agentId={summary.id}
+                  current={summary.groups}
+                  editable={isAdmin}
+                />
+                <LabelAssigner kind="tag" agentId={summary.id} current={summary.tags} editable={isAdmin} />
+              </div>
+            </Section>
           </div>
-        </Section>
-      </div>
+        )}
+      </Tabs>
       {revoking && (
         <RevokeDialog
           agentId={summary.id}

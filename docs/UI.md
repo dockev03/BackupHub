@@ -44,8 +44,8 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 
 ### Navigateur de fichiers (onglet du détail agent)
 - Arborescence à gauche (chargement paresseux par niveau), contenu du dossier à droite : nom, type, taille, date.
-- Fil d'Ariane, pagination ou défilement infini, indicateur « hors racine autorisée » grisé.
-- Sélection multiple de dossiers/fichiers -> « Créer un job avec cette sélection » ou « Ajouter à un job existant ».
+- Fil d'Ariane depuis les racines, chargement de la page suivante au défilement (liste fenêtrée : seules les lignes visibles sont dessinées, un dossier de plus de 10 000 entrées reste fluide), message « hors des racines autorisées » (avec retour aux racines) quand l'agent refuse un chemin. États vide, chargement, erreur, hors ligne, délai dépassé et occupé selon le champ `code` des réponses ; entrées illisibles affichées, grisées et non sélectionnables.
+- Sélection multiple de dossiers/fichiers, conservée entre dossiers et entre onglets, dans le panneau « Sélection » (composant isolé, réutilisé par l'éditeur de jobs). Un dossier sélectionné comprend tout son contenu. Les actions « Créer un job avec cette sélection » et « Ajouter à un job existant » arrivent avec les jobs (phases 04 et 05).
 - Rappel visible : métadonnées uniquement, aucun contenu de fichier n'est lu.
 
 ### Jobs

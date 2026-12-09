@@ -32,7 +32,7 @@ Depuis l'UI, parcourir l'arborescence de chaque agent (dans ses racines autoris�
 |---|---|---|
 | 3a | Contrat (`ListDirectory`, `CommandResponse`, `DirectoryListing`, `FsEntry`) ; agent : `PathGuard`, exclusions par défaut, `DirectoryLister`, `CommandDispatcher` dans la boucle `Connect` | Fait |
 | 3b | Serveur : file d'envoi par connexion, corrélation et timeout, `GET /api/v1/agents/{id}/fs`, audit agrégé, test de bout en bout | Fait |
-| 3c | Front : onglet « Fichiers », sélection multiple, panneau « Sélection » isolé | À faire |
+| 3c | Front : onglet « Fichiers », sélection multiple, panneau « Sélection » isolé | Fait |
 
 ### Notes de la sous-étape 3a
 
@@ -52,10 +52,20 @@ Depuis l'UI, parcourir l'arborescence de chaque agent (dans ses racines autoris�
 - Tests : `AgentCommandsTests` (corrélation, timeout, fin de flux, file pleine, tenant, réponses illisibles), `FileBrowserEndpointTests` (faux agent : codes HTTP, 504, 502 sans couper le flux, audit agrégé), `DirectoryBrowseAuditThrottleTests`, et `AgentConnectionTests.Ui_BrowsesTheRealAgent...` (vrai agent : racines, 2 pages pour 252 entrées, 403 hors racine et lien sortant, 404, 400 sur `..`, audit, aucun nom de fichier dans les logs, 409 une fois arrêté).
 - Côté serveur, un agent hors ligne répond 409 aussitôt et un agent muet 504 après 10 s : le critère « Agent hors ligne » sera coché en 3c avec le message de l'UI.
 
+### Notes de la sous-étape 3c
+
+- Code dans `src/web/src/files` : `paths.ts` (chemins Linux et Windows, fil d'Ariane), `filesApi.ts` (`useDirectory` en `useInfiniteQuery`, jeton `nextPageToken`, clé de cache hors de `['agents']` pour que les événements de présence ne rechargent pas les dossiers), `FileList` (tableau fenêtré), `DirectoryTree` (arbre paresseux), `FsState` (états d'erreur), `FilesTab`, et `selection/` (`selection.ts` pur, `useSelection`, `SelectionPanel`). `ApiError` porte désormais le champ `code` des problem details.
+- Onglets du détail agent (`?tab=files&path=...` : rechargement et retour arrière conservent la place). Pas d'onglet Fichiers pour un agent Android ou iOS ; pour un agent révoqué l'onglet explique que l'arborescence n'est plus consultable.
+- **10 000 entrées** : seules les lignes visibles (hauteur fixe 44 px, 8 lignes de marge) sont dans le DOM ; la page suivante est demandée quand la fin des lignes chargées approche, avec un bouton « Afficher la suite » de secours. Fenêtrage écrit à la main : aucun paquet ajouté.
+- **États** selon `code` : `agent_offline` (reprise automatique au retour en ligne, via l'événement SSE de présence), `agent_timeout`, `agent_busy` (3 nouvelles tentatives à 1 s puis message), `forbidden_path` (retour aux racines), `path_not_found` (remonter au parent), `invalid_path`, `agent_error`. Un dossier déjà chargé d'un agent hors ligne reste affiché avec un avertissement.
+- **Sélection** (décisions validées) : un dossier sélectionné couvre son contenu (les entrées en dessous sont cochées et verrouillées, les éléments déjà choisis en dessous sont absorbés) ; un lien n'en couvre aucun ; une entrée illisible est affichée mais non sélectionnable. La sélection vit dans le détail agent : elle survit aux changements de dossier et d'onglet, pas au rechargement de la page.
+- **Panneau « Sélection »** : composant sans dépendance à l'API ni à l'agent (`items`, `onRemove`, `onClear`, emplacement `actions`) ; les boutons « Créer un job avec cette sélection » et « Ajouter à un job existant » de `UI.md` arrivent avec les jobs (phases 04 et 05).
+- Tests : Vitest (`paths`, `selection`, `SelectionPanel` seul, `FilesTab` : navigation, arbre, pagination, 10 050 entrées, entrée illisible, 7 états d'erreur, reprise en ligne, sélection, Windows, mobile, révoqué) ; E2E sur serveur réel et **vrai agent** (`e2e/agent-process.ts`) : dossier de 10 050 fichiers, fichier illisible, arrêt de l'agent.
+
 ## Critères d'acceptation
 
-- [ ] Navigation fluide sur un dossier de plus de 10 000 entrées (pagination, pas de blocage UI).
+- [x] Navigation fluide sur un dossier de plus de 10 000 entrées (pagination, pas de blocage UI). *(3c : liste fenêtrée, test Vitest à 10 050 entrées et E2E avec vrai agent : première page en moins de 5 s, 10 050 entrées chargées au défilement en environ 6 s, moins de 80 lignes dans le DOM)*
 - [x] Tous les cas d'évasion de racine listés ci-dessus sont rejetés (tests agent, Linux et Windows en CI matrix). *(3a : `PathGuardTests`, job .NET Ubuntu et Windows)*
-- [ ] Un fichier illisible n'empêche pas l'affichage du reste du dossier.
-- [ ] Agent hors ligne : message clair dans l'UI, pas d'attente infinie.
+- [x] Un fichier illisible n'empêche pas l'affichage du reste du dossier. *(3c : Vitest, et E2E avec un agent non privilégié et un fichier en mode 000)*
+- [x] Agent hors ligne : message clair dans l'UI, pas d'attente infinie. *(3c : état `agent_offline`, reprise automatique ; E2E : arrêt de l'agent, badge « Hors ligne » puis message)*
 - [x] Aucune commande permettant de lire le contenu d'un fichier n'existe dans le protocole (revue). *(3a : revue automatisée `BrowsingContractTests`)*

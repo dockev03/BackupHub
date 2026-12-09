@@ -105,6 +105,7 @@
     "tb": "TB",
     "size": {
       "b": "{{value}} B",
+      "kb": "{{value}} KB",
       "mb": "{{value}} MB",
       "gb": "{{value}} GB",
       "tb": "{{value}} TB"
@@ -473,7 +474,12 @@
       "revokeTitle": "Revoke this agent?",
       "revokeWarning": "The agent “{{name}}” will be disconnected immediately and can no longer reconnect. This cannot be undone: to use the machine again, reinstall the agent with a new token.",
       "revokeConfirm": "Revoke permanently",
-      "revokeFailed": "The revocation failed."
+      "revokeFailed": "The revocation failed.",
+      "tabsLabel": "Agent sections",
+      "tabs": {
+        "overview": "Overview",
+        "files": "Files"
+      }
     },
     "labels": {
       "title": "Groups and tags",
@@ -534,6 +540,86 @@
       "enrolled": "Agent enrolled: {{name}}",
       "enrolledUnnamed": "Agent enrolled",
       "viewAgent": "View the agent"
+    },
+    "files": {
+      "notice": "Metadata only: no file content is ever read.",
+      "treeLabel": "Folders",
+      "rootsTitle": "Allowed roots",
+      "rootsHome": "Roots",
+      "breadcrumbLabel": "Path",
+      "refresh": "Refresh",
+      "expand": "Expand {{name}}",
+      "collapse": "Collapse {{name}}",
+      "loading": "Loading the folder…",
+      "loadMore": "Show more",
+      "loadingMore": "Loading more…",
+      "loaded_one": "{{n}} item loaded",
+      "loaded_other": "{{n}} items loaded",
+      "empty": "This folder is empty.",
+      "emptyRoots": "No allowed root is defined on this agent.",
+      "listLabel": "Folder contents",
+      "columns": {
+        "select": "Selection",
+        "name": "Name",
+        "type": "Type",
+        "size": "Size",
+        "modified": "Modified"
+      },
+      "types": {
+        "file": "File",
+        "directory": "Folder",
+        "symlink": "Link",
+        "other": "Other"
+      },
+      "selectEntry": "Select {{name}}",
+      "open": "Open {{name}}",
+      "unreadable": "Unreadable: this item cannot be backed up.",
+      "covered": "Included by a selected folder",
+      "stale": "The agent is offline: the list shown may be out of date.",
+      "revoked": "This agent is revoked: its file tree can no longer be browsed.",
+      "retry": "Try again",
+      "backToRoots": "Back to the roots",
+      "backToParent": "Go up to the parent folder",
+      "states": {
+        "offline": {
+          "title": "Agent offline",
+          "body": "The agent is not answering right now. The list will resume by itself as soon as it is back online."
+        },
+        "timeout": {
+          "title": "The agent is not answering",
+          "body": "The request timed out. The agent may be overloaded or the connection slow."
+        },
+        "busy": {
+          "title": "Agent busy",
+          "body": "The agent is already handling several requests. Try again in a moment."
+        },
+        "forbidden": {
+          "title": "Outside the allowed roots",
+          "body": "This folder cannot be reached: roots and exclusions are defined locally on the agent."
+        },
+        "notFound": {
+          "title": "Folder not found",
+          "body": "This folder no longer exists on the agent."
+        },
+        "invalid": {
+          "title": "Invalid path",
+          "body": "The agent refused this path."
+        },
+        "unavailable": {
+          "title": "Cannot read the folder",
+          "body": "The folder could not be read. Try again; if it keeps failing, check the agent's logs."
+        }
+      },
+      "selection": {
+        "title": "Selection",
+        "empty": "Tick folders or files to prepare the sources of a backup. The selection is kept when you change folder.",
+        "count_one": "{{count}} item selected",
+        "count_other": "{{count}} items selected",
+        "folderHint": "A selected folder includes everything inside it.",
+        "remove": "Remove {{path}} from the selection",
+        "clear": "Clear the selection",
+        "listLabel": "Selected items"
+      }
     }
   }
 }
