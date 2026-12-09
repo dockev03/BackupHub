@@ -31,7 +31,7 @@ Depuis l'UI, parcourir l'arborescence de chaque agent (dans ses racines autoris�
 | Sous-étape | Contenu | Statut |
 |---|---|---|
 | 3a | Contrat (`ListDirectory`, `CommandResponse`, `DirectoryListing`, `FsEntry`) ; agent : `PathGuard`, exclusions par défaut, `DirectoryLister`, `CommandDispatcher` dans la boucle `Connect` | Fait |
-| 3b | Serveur : file d'envoi par connexion, corrélation et timeout, `GET /api/v1/agents/{id}/fs`, audit agrégé, test de bout en bout | À faire |
+| 3b | Serveur : file d'envoi par connexion, corrélation et timeout, `GET /api/v1/agents/{id}/fs`, audit agrégé, test de bout en bout | Fait |
 | 3c | Front : onglet « Fichiers », sélection multiple, panneau « Sélection » isolé | À faire |
 
 ### Notes de la sous-étape 3a
@@ -42,6 +42,15 @@ Depuis l'UI, parcourir l'arborescence de chaque agent (dans ses racines autoris�
 - Jeton de page sans état (clé de la dernière entrée) ; la page est sélectionnée par un tas borné, sans trier tout le dossier en mémoire.
 - `readable` : `access(2)` sous Unix (rien n'est ouvert), ouverture sans lecture de données sous Windows. Test « FIFO » : lister un dossier contenant un tube nommé ne bloque pas, preuve qu'aucune entrée n'est ouverte en lecture.
 - Le serveur n'envoie encore aucune requête : le flux accepte `response` côté agent ; le serveur le traitera en 3b (aujourd'hui, un message autre que `Heartbeat` y ferme le flux en `INVALID_ARGUMENT`).
+
+### Notes de la sous-étape 3b
+
+- Règles détaillées dans `PROTOCOL.md`, « Envoi et corrélation côté serveur » et « API du navigateur ». Contrat applicatif `IAgentCommands` / `IAgentRequestLink` (`AgentCommandContracts.cs`) : aucun type protobuf hors de la couche gRPC du serveur.
+- Le registre `ConnectedAgents` porte, par flux, une file d'envoi bornée (32) et les requêtes en attente, indexées par un `correlation_id` généré par le serveur ; timeout `BackupHub:Agents:CommandTimeout` (10 s) ; la fin du flux fait échouer les requêtes en attente (409). La tâche d'écriture de `Connect` est seule à écrire sur le flux après le `Welcome`.
+- Décisions validées : lecture ouverte aux lecteurs (`ReaderPolicy`) ; réponse illisible de l'agent -> 502 sans fermer le flux ; pas de paramètre `pageSize` dans l'API (défaut de l'agent, 200).
+- Audit `AgentDirectoryBrowsed` agrégé en mémoire (`DirectoryBrowseAuditThrottle`) : une entrée par minute par tenant, utilisateur, agent, chemin (haché) et résultat ; au-delà de 10 000 clés vivantes, chaque consultation est écrite plutôt que perdue. Un redémarrage du serveur peut écrire une entrée en double.
+- Tests : `AgentCommandsTests` (corrélation, timeout, fin de flux, file pleine, tenant, réponses illisibles), `FileBrowserEndpointTests` (faux agent : codes HTTP, 504, 502 sans couper le flux, audit agrégé), `DirectoryBrowseAuditThrottleTests`, et `AgentConnectionTests.Ui_BrowsesTheRealAgent...` (vrai agent : racines, 2 pages pour 252 entrées, 403 hors racine et lien sortant, 404, 400 sur `..`, audit, aucun nom de fichier dans les logs, 409 une fois arrêté).
+- Côté serveur, un agent hors ligne répond 409 aussitôt et un agent muet 504 après 10 s : le critère « Agent hors ligne » sera coché en 3c avec le message de l'UI.
 
 ## Critères d'acceptation
 

@@ -67,6 +67,7 @@ internal static class ServerSetup
             sp.GetRequiredService<IOptions<AgentsOptions>>().Value,
             builder.Environment.ContentRootPath));
         services.AddSingleton<EnrollmentRateLimiter>();
+        services.AddSingleton<DirectoryBrowseAuditThrottle>();
         services.AddAgentCertificateAuthentication();
         services.AddGrpc(grpc =>
         {

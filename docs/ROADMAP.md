@@ -39,7 +39,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | Fait |
 | 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | Fait |
 | 03a | Contrat `ListDirectory`/`CommandResponse` ; agent : validation de chemin (racines, liens, exclusions), listage paginé de métadonnées, réponses sur le flux | L | Fait |
-| 03b | Serveur : envoi et corrélation des requêtes, `GET /api/v1/agents/{id}/fs`, audit agrégé | M | À faire |
+| 03b | Serveur : envoi et corrélation des requêtes, `GET /api/v1/agents/{id}/fs`, audit agrégé | M | Fait |
 | 03c | Front : onglet « Fichiers » (arbre, liste, fil d'Ariane, pagination), panneau « Sélection » | M | À faire |
 | 04a | Destination Google Drive : OAuth, repli `rclone authorize`, `TestDestination` | L | À faire |
 | 04b | Dépôts et secrets, `GetJobSecrets`, exécuteur restic (progression, annulation, file), bande passante (F12) | L | À faire |

@@ -1,5 +1,6 @@
 using BackupHub.Application.Agents;
 using BackupHub.Infrastructure.Agents;
+using Microsoft.Extensions.Options;
 
 namespace BackupHub.Server.IntegrationTests;
 
@@ -14,7 +15,7 @@ public sealed class ConnectedAgentsTests
 
     public ConnectedAgentsTests()
     {
-        _registry = new ConnectedAgents(TimeProvider.System, _events);
+        _registry = new ConnectedAgents(TimeProvider.System, _events, Options.Create(new AgentsOptions()));
     }
 
     private static List<AgentPresenceEvent> Drain(IAgentEventSubscription subscription)

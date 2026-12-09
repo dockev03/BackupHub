@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Hosting;
@@ -7,6 +10,8 @@ using BackupHub.Application.Agents;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Audit;
+using BackupHub.Domain.Security;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Server.IntegrationTests.Infrastructure;
@@ -25,7 +30,8 @@ namespace BackupHub.Server.IntegrationTests;
 /// online within 5 s of its start, sends heartbeats at the interval of the Welcome, reconnects when its stream is
 /// replaced and stops for good when the server refuses its identity. Sub-step 02b-2a: it renews its certificate alone
 /// once within the renewal window and reconnects with the new one; no key or token reaches the logs. Sub-step 02b-2b:
-/// a stopped agent goes offline, comes back online on restart, and stops for good once revoked.
+/// a stopped agent goes offline, comes back online on restart, and stops for good once revoked. Sub-step 03b: the UI
+/// browses the real agent's directories through the server, within its roots, page by page, audited once per minute.
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
@@ -33,11 +39,19 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private readonly string _agentData = Directory.CreateTempSubdirectory("bh-agent-").FullName;
+    private string? _browseRoot;
     private readonly TestLogSink _agentLogs = new();
     private ILoggerFactory? _loggerFactory;
     private string? _enrollmentToken;
 
-    public void Dispose() => _loggerFactory?.Dispose();
+    public void Dispose()
+    {
+        _loggerFactory?.Dispose();
+        if (_browseRoot is not null)
+        {
+            Directory.Delete(_browseRoot, recursive: true);
+        }
+    }
 
     private static async Task<ServerFactory> StartServerAsync(PostgresFixture postgres, IDictionary<string, string?>? more = null)
     {
@@ -328,6 +342,107 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
     }
 
     /// <summary>The base64 lines of the stored PKCS#8 key (these tests need Docker, hence Linux).</summary>
+    [Fact]
+    public async Task Ui_BrowsesTheRealAgent_WithinItsRoots_PageByPage_AndIsAuditedOncePerMinute()
+    {
+        await using var factory = await StartServerAsync(postgres, new Dictionary<string, string?>
+        {
+            // Plain HTTP for the UI: the test client does not trust the generated certificate.
+            ["BackupHub:Ui:AllowInsecureHttp"] = "true",
+            ["BackupHub:Ui:HttpsPort"] = string.Empty,
+        });
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        _browseRoot = Directory.CreateTempSubdirectory("bh-browse-").FullName;
+        Directory.CreateDirectory(Path.Combine(_browseRoot, "data"));
+        for (var i = 0; i < 250; i++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_browseRoot, $"file-{i:D4}.txt"), "secret content", Ct);
+        }
+
+        var escapes = !OperatingSystem.IsWindows();
+        if (escapes)
+        {
+            File.CreateSymbolicLink(Path.Combine(_browseRoot, "escape"), Path.GetDirectoryName(_agentData)!);
+        }
+
+        var settings = AgentSettings(factory, caFingerprint);
+        settings["allowedRoots:0"] = _browseRoot;
+        using var agent = AgentService(settings);
+        var connected = factory.Services.GetRequiredService<IConnectedAgents>();
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
+
+        var user = await TestUsers.CreateAsync(factory, Roles.Viewer);
+        using var ui = ApiClient.ForUrl(new Uri($"http://127.0.0.1:{factory.HttpPort}"));
+        await ui.SignInAsync(user);
+        string Url(string path, string? token = null) =>
+            $"/api/v1/agents/{agentId}/fs?path={Uri.EscapeDataString(path)}" + (token is null ? string.Empty : $"&pageToken={Uri.EscapeDataString(token)}");
+
+        // The roots, as written in agent.json.
+        using (var response = await ui.GetAsync($"/api/v1/agents/{agentId}/fs"))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var roots = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            roots.GetProperty("entries").EnumerateArray().Select(e => e.GetProperty("name").GetString()).Should().Equal(_browseRoot);
+        }
+
+        // Every entry, page by page: directories first, then the rest, nothing repeated or missed.
+        var names = new List<string>();
+        string? next = null;
+        var pages = 0;
+        do
+        {
+            using var response = await ui.GetAsync(Url(_browseRoot, next));
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var page = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            var entries = page.GetProperty("entries").EnumerateArray().ToList();
+            entries.Count.Should().BeLessThanOrEqualTo(200);
+            names.AddRange(entries.Select(e => e.GetProperty("name").GetString()!));
+            next = page.GetProperty("nextPageToken").GetString();
+            pages++;
+        }
+        while (next is not null);
+
+        pages.Should().Be(2);
+        names[0].Should().Be("data");
+        names.Should().OnlyHaveUniqueItems().And.HaveCount(escapes ? 252 : 251);
+        names.Where(n => n.StartsWith("file-", StringComparison.Ordinal)).Should().HaveCount(250);
+
+        async Task ShouldBeRefusedAsync(string path, HttpStatusCode status, string code)
+        {
+            using var response = await ui.GetAsync(Url(path));
+            response.StatusCode.Should().Be(status, path);
+            (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString().Should().Be(code);
+        }
+
+        await ShouldBeRefusedAsync(_agentData, HttpStatusCode.Forbidden, "forbidden_path");
+        await ShouldBeRefusedAsync(Path.Combine(_browseRoot, "missing"), HttpStatusCode.NotFound, "path_not_found");
+        await ShouldBeRefusedAsync(_browseRoot + Path.DirectorySeparatorChar + ".." + Path.DirectorySeparatorChar + "x", HttpStatusCode.BadRequest, "invalid_path");
+        if (escapes)
+        {
+            await ShouldBeRefusedAsync(Path.Combine(_browseRoot, "escape"), HttpStatusCode.Forbidden, "forbidden_path");
+        }
+
+        // Two pages of the same directory within the minute: one audit entry.
+        await using (var scope = TestTenants.Scope(factory))
+        {
+            var audit = await scope.ServiceProvider.GetRequiredService<BackupHubDbContext>().AuditEntries.AsNoTracking()
+                .Where(e => e.Action == AuditAction.AgentDirectoryBrowsed && e.AgentId == agentId)
+                .ToListAsync(Ct);
+            audit.Where(e => e.Target == _browseRoot).Should().ContainSingle().Which.Success.Should().BeTrue();
+            audit.Where(e => e.Target == _agentData).Should().ContainSingle().Which.Success.Should().BeFalse();
+            audit.Should().OnlyContain(e => e.UserId == user.Id);
+        }
+
+        factory.Logs.AllMessages.Should().NotContain(m => m.Contains("file-0123", StringComparison.Ordinal), "no file name in the server logs");
+        factory.Logs.AllMessages.Should().NotContain(m => m.Contains("secret content", StringComparison.Ordinal));
+
+        // Stopped: the UI gets a clear answer at once, not a wait.
+        await agent.StopAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(!connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
+        await ShouldBeRefusedAsync(_browseRoot, HttpStatusCode.Conflict, "agent_offline");
+    }
+
     private string[] KeyFileLines() =>
         File.ReadAllLines(Path.Combine(_agentData, AgentIdentityStore.DirectoryName, AgentIdentityStore.KeyFileName))
             .Where(l => l.Length >= 16 && !l.StartsWith("-----", StringComparison.Ordinal))

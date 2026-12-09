@@ -1,6 +1,9 @@
 using System.Security.Claims;
 using BackupHub.Application.Agents;
+using BackupHub.Application.Audit;
+using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Audit;
 using BackupHub.Server.Auth;
 
 namespace BackupHub.Server.Agents;
@@ -8,6 +11,7 @@ namespace BackupHub.Server.Agents;
 /// <summary>
 /// <c>/api/v1/agents</c>: the agents of the session's tenant (list, detail, rename, revoke) and their groups and tags.
 /// Reading is open to every signed-in user, changes are for administrators (S19: another tenant's agent is not found).
+/// <c>GET /api/v1/agents/{id}/fs</c> asks the agent for one level of a directory inside its own roots (S4).
 /// </summary>
 internal static class AgentEndpoints
 {
@@ -16,6 +20,7 @@ internal static class AgentEndpoints
         var group = endpoints.MapGroup("/api/v1/agents");
         group.MapGet(string.Empty, ListAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         group.MapGet("/{id:guid}", GetAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
+        group.MapGet("/{id:guid}/fs", BrowseAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         group.MapPatch("/{id:guid}", RenameAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPost("/{id:guid}/revoke", RevokeAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPut("/{id:guid}/groups", (Guid id, AssignLabelsRequest? request, HttpContext context, IAgentLabels labels, CancellationToken ct) =>
@@ -71,6 +76,91 @@ internal static class AgentEndpoints
 
     private static async Task<IResult> GetAsync(Guid id, IAgentDirectory directory, CancellationToken cancellationToken) =>
         await directory.GetAsync(id, cancellationToken) is { } agent ? Results.Ok(agent) : Results.NotFound();
+
+    /// <summary>
+    /// One page of one directory level, metadata only. The path rules are the agent's (S4): the server only bounds the
+    /// form. Every answer of the agent is audited, aggregated per minute; a request that reached no agent is not.
+    /// </summary>
+    private static async Task<IResult> BrowseAsync(
+        Guid id,
+        string? path,
+        string? pageToken,
+        HttpContext context,
+        IAgentDirectory directory,
+        IAgentCommands commands,
+        ITenantContext tenant,
+        DirectoryBrowseAuditThrottle auditThrottle,
+        IAuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        path ??= string.Empty;
+        pageToken ??= string.Empty;
+        if (!ListDirectoryRequest.IsWellFormed(path, pageToken))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["path"] = [$"At most {ListDirectoryRequest.PathMaxLength} characters, no NUL character; page token: at most {ListDirectoryRequest.PageTokenMaxLength}."],
+            });
+        }
+
+        if (!TryUserId(context, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (await directory.GetAsync(id, cancellationToken) is null)
+        {
+            return Results.NotFound();
+        }
+
+        var result = await commands.ListDirectoryAsync(tenant.TenantId, id, new ListDirectoryRequest(path, pageToken), cancellationToken);
+        if (result.Reply is not { } reply)
+        {
+            return result.Failure switch
+            {
+                AgentCommandFailure.Offline or AgentCommandFailure.Disconnected => Problem(StatusCodes.Status409Conflict, BrowseErrorCodes.AgentOffline, "The agent is offline."),
+                AgentCommandFailure.TimedOut => Problem(StatusCodes.Status504GatewayTimeout, BrowseErrorCodes.AgentTimeout, "The agent did not answer in time."),
+                AgentCommandFailure.QueueFull => Busy(context),
+                _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent's answer could not be used."),
+            };
+        }
+
+        var success = reply.Status == AgentReplyStatus.Ok;
+        if (auditThrottle.ShouldWrite(tenant.TenantId, userId, id, path, success))
+        {
+            await audit.WriteAsync(
+                new AuditEvent(AuditAction.AgentDirectoryBrowsed, success)
+                {
+                    UserId = userId,
+                    AgentId = id,
+                    Target = path,
+                    Details = new Dictionary<string, string>(StringComparer.Ordinal) { ["path"] = path, ["status"] = reply.Status.ToString() },
+                },
+                cancellationToken);
+        }
+
+        return reply.Status switch
+        {
+            AgentReplyStatus.Ok when reply.Directory is { } listing => Results.Ok(new DirectoryListingResponse(
+                listing.Path,
+                [.. listing.Entries.Select(e => new FsEntryResponse(e.Name, e.Type.ToString().ToLowerInvariant(), e.SizeBytes, e.ModifiedAt, e.Readable))],
+                listing.NextPageToken)),
+            AgentReplyStatus.ForbiddenPath => Problem(StatusCodes.Status403Forbidden, BrowseErrorCodes.ForbiddenPath, "This path is outside the agent's allowed roots, or excluded."),
+            AgentReplyStatus.NotFound => Problem(StatusCodes.Status404NotFound, BrowseErrorCodes.PathNotFound, "No such directory on the agent."),
+            AgentReplyStatus.Invalid => Problem(StatusCodes.Status400BadRequest, BrowseErrorCodes.InvalidPath, "The agent refused this path or page token."),
+            AgentReplyStatus.Busy => Busy(context),
+            _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent could not list this directory."),
+        };
+    }
+
+    private static IResult Busy(HttpContext context)
+    {
+        context.Response.Headers.RetryAfter = "1";
+        return Problem(StatusCodes.Status503ServiceUnavailable, BrowseErrorCodes.AgentBusy, "The agent is busy, try again.");
+    }
+
+    private static IResult Problem(int status, string code, string title) =>
+        Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
 
     private static async Task<IResult> RenameAsync(Guid id, RenameAgentRequest? request, HttpContext context, IAgentDirectory directory, CancellationToken cancellationToken)
     {
@@ -216,3 +306,20 @@ internal sealed record RenameAgentRequest(string? Name);
 internal sealed record LabelRequest(string? Name, string? Color);
 
 internal sealed record AssignLabelsRequest(IReadOnlyList<Guid>? Ids);
+
+/// <summary>Stable <c>code</c> of the problem details of <c>GET /api/v1/agents/{id}/fs</c>, read by the front.</summary>
+internal static class BrowseErrorCodes
+{
+    public const string AgentOffline = "agent_offline";
+    public const string AgentTimeout = "agent_timeout";
+    public const string AgentBusy = "agent_busy";
+    public const string AgentError = "agent_error";
+    public const string ForbiddenPath = "forbidden_path";
+    public const string PathNotFound = "path_not_found";
+    public const string InvalidPath = "invalid_path";
+}
+
+internal sealed record DirectoryListingResponse(string Path, IReadOnlyList<FsEntryResponse> Entries, string? NextPageToken);
+
+/// <summary><c>Type</c>: <c>file</c>, <c>directory</c>, <c>symlink</c> or <c>other</c>.</summary>
+internal sealed record FsEntryResponse(string Name, string Type, long SizeBytes, DateTimeOffset? ModifiedAt, bool Readable);

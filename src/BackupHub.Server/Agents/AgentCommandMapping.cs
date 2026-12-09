@@ -1,0 +1,79 @@
+using BackupHub.Application.Agents;
+using BackupHub.Contracts.V1;
+using DirectoryListing = BackupHub.Application.Agents.DirectoryListing;
+using FsEntry = BackupHub.Application.Agents.FsEntry;
+
+namespace BackupHub.Server.Agents;
+
+/// <summary>Maps the requests to the protocol and the agent's answers back; an unreadable answer maps to null.</summary>
+internal static class AgentCommandMapping
+{
+    /// <summary>Longest correlation id accepted back: the server sends 32 characters.</summary>
+    internal const int CorrelationIdMaxLength = 64;
+
+    public static ServerMessage ToServerMessage(OutgoingAgentRequest outgoing) => outgoing.Request switch
+    {
+        ListDirectoryRequest list => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            // Page size 0: the agent's default (PROTOCOL.md).
+            ListDirectory = new ListDirectory { Path = list.Path, PageToken = list.PageToken },
+        },
+        _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
+    };
+
+    public static AgentReply? ToReply(CommandResponse response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        AgentReplyStatus? status = response.Status switch
+        {
+            ResponseStatus.Ok => AgentReplyStatus.Ok,
+            ResponseStatus.ErrorInvalid => AgentReplyStatus.Invalid,
+            ResponseStatus.ErrorForbiddenPath => AgentReplyStatus.ForbiddenPath,
+            ResponseStatus.ErrorNotFound => AgentReplyStatus.NotFound,
+            ResponseStatus.ErrorBusy => AgentReplyStatus.Busy,
+            ResponseStatus.ErrorUnsupported => AgentReplyStatus.Unsupported,
+            ResponseStatus.ErrorDisabled => AgentReplyStatus.Disabled,
+            ResponseStatus.ErrorInternal => AgentReplyStatus.Internal,
+            _ => null,
+        };
+        if (status is null)
+        {
+            return null;
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.None)
+        {
+            return new AgentReply(status.Value);
+        }
+
+        if (response.ResultCase != CommandResponse.ResultOneofCase.Directory
+            || response.Directory.Entries.Count > AgentReply.MaxEntries)
+        {
+            return null;
+        }
+
+        var entries = new List<FsEntry>(response.Directory.Entries.Count);
+        foreach (var entry in response.Directory.Entries)
+        {
+            FsEntryKind? kind = entry.Type switch
+            {
+                FsEntryType.File => FsEntryKind.File,
+                FsEntryType.Directory => FsEntryKind.Directory,
+                FsEntryType.Symlink => FsEntryKind.Symlink,
+                FsEntryType.Other => FsEntryKind.Other,
+                _ => null,
+            };
+            if (kind is null || entry.ModifiedUnixMs < 0 || entry.ModifiedUnixMs > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            {
+                return null;
+            }
+
+            var modified = entry.ModifiedUnixMs == 0 ? (DateTimeOffset?)null : DateTimeOffset.FromUnixTimeMilliseconds(entry.ModifiedUnixMs);
+            entries.Add(new FsEntry(entry.Name, kind.Value, entry.SizeBytes, modified, entry.Readable));
+        }
+
+        var next = response.Directory.NextPageToken;
+        return new AgentReply(status.Value, new DirectoryListing(response.Directory.Path, entries, next.Length == 0 ? null : next));
+    }
+}

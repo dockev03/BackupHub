@@ -82,7 +82,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 ### S7. Audit et journalisation
 
-- Événements audités : connexion (succès/échec), activation/désactivation 2FA, création/révocation d'agent, création de jeton d'enrôlement, création/modification/suppression de job ou de destination, exécution manuelle, restauration, consultation du mot de passe d'un dépôt, navigation de fichiers (agent + chemin).
+- Événements audités : connexion (succès/échec), activation/désactivation 2FA, création/révocation d'agent, création de jeton d'enrôlement, création/modification/suppression de job ou de destination, exécution manuelle, restauration, consultation du mot de passe d'un dépôt, navigation de fichiers (agent + chemin, y compris les refus de l'agent ; agrégée à une entrée par minute par utilisateur, agent, chemin et résultat, pour ne pas inonder le journal : voir `PROTOCOL.md`).
 - Audit append-only (pas d'endpoint de suppression), avec utilisateur, IP source, horodatage UTC, cible, résultat.
 - Les logs applicatifs ne contiennent aucun secret, aucun token, aucun mot de passe.
 

@@ -1,0 +1,145 @@
+using System.Threading.Channels;
+
+namespace BackupHub.Application.Agents;
+
+/// <summary>
+/// The requests the server may send on an agent's stream: a closed set (SECURITY.md S4). The agent validates each of
+/// them itself; the server never widens what it accepts.
+/// </summary>
+public abstract record AgentRequest;
+
+/// <summary>One level of a directory inside the agent's roots; an empty path asks for the roots themselves.</summary>
+public sealed record ListDirectoryRequest(string Path, string PageToken) : AgentRequest
+{
+    /// <summary>Longest path the server forwards (PROTOCOL.md: 4,096 characters).</summary>
+    public const int PathMaxLength = 4096;
+
+    /// <summary>Longest page token the server forwards (PROTOCOL.md: 2,048 characters).</summary>
+    public const int PageTokenMaxLength = 2048;
+
+    /// <summary>The form the agent can accept at all: bounded, no NUL character. Path rules are the agent's (S4).</summary>
+    public static bool IsWellFormed(string path, string pageToken) =>
+        path.Length <= PathMaxLength
+        && pageToken.Length <= PageTokenMaxLength
+        && !path.Contains('\0', StringComparison.Ordinal)
+        && !pageToken.Contains('\0', StringComparison.Ordinal);
+}
+
+/// <summary>A request waiting in the send queue of a stream, with the correlation id the agent echoes back.</summary>
+public sealed record OutgoingAgentRequest(string CorrelationId, AgentRequest Request);
+
+/// <summary>The status the agent answered with (<c>ResponseStatus</c>).</summary>
+public enum AgentReplyStatus
+{
+    Ok,
+    Invalid,
+    ForbiddenPath,
+    NotFound,
+    Busy,
+    Unsupported,
+    Disabled,
+    Internal,
+}
+
+public enum FsEntryKind
+{
+    File,
+    Directory,
+    Symlink,
+    Other,
+}
+
+/// <summary>Metadata of one entry: never any content (S4).</summary>
+public sealed record FsEntry(string Name, FsEntryKind Type, long SizeBytes, DateTimeOffset? ModifiedAt, bool Readable);
+
+public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entries, string? NextPageToken);
+
+/// <summary>An answer of the agent, already mapped from the protocol.</summary>
+public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null)
+{
+    /// <summary>Most entries in one page (PROTOCOL.md: 500).</summary>
+    public const int MaxEntries = 500;
+
+    /// <summary>Longest entry name accepted: a root is listed by its absolute path.</summary>
+    public const int NameMaxLength = ListDirectoryRequest.PathMaxLength;
+
+    /// <summary>
+    /// The answer fits the request it claims to answer: a listing of the requested path, bounded. Anything else is a
+    /// faulty agent; its request fails, the stream stays open.
+    /// </summary>
+    public bool Answers(AgentRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (Status != AgentReplyStatus.Ok)
+        {
+            return Directory is null;
+        }
+
+        return request switch
+        {
+            ListDirectoryRequest list => Directory is { } listing
+                && string.Equals(listing.Path, list.Path, StringComparison.Ordinal)
+                && listing.Entries.Count <= MaxEntries
+                && (listing.NextPageToken is null || listing.NextPageToken.Length <= ListDirectoryRequest.PageTokenMaxLength)
+                && listing.Entries.All(IsValid),
+            _ => false,
+        };
+    }
+
+    private static bool IsValid(FsEntry entry) =>
+        entry.Name.Length is > 0 and <= NameMaxLength
+        && !entry.Name.Contains('\0', StringComparison.Ordinal)
+        && Enum.IsDefined(entry.Type)
+        && entry.SizeBytes >= 0;
+}
+
+/// <summary>Why a request got no answer from the agent.</summary>
+public enum AgentCommandFailure
+{
+    /// <summary>The agent answered: see <see cref="AgentCommandResult.Reply"/>.</summary>
+    None,
+
+    /// <summary>The agent has no open stream in this tenant.</summary>
+    Offline,
+
+    /// <summary>The stream ended before the answer.</summary>
+    Disconnected,
+
+    /// <summary>No answer within <c>CommandTimeout</c>.</summary>
+    TimedOut,
+
+    /// <summary>Too many requests already waiting on this stream.</summary>
+    QueueFull,
+
+    /// <summary>The agent answered with something that does not fit the request.</summary>
+    InvalidResponse,
+}
+
+public sealed record AgentCommandResult(AgentCommandFailure Failure, AgentReply? Reply = null)
+{
+    public static AgentCommandResult Answered(AgentReply reply) => new(AgentCommandFailure.None, reply);
+
+    public static AgentCommandResult Failed(AgentCommandFailure failure) => new(failure);
+}
+
+/// <summary>
+/// Sends a request on the agent's open stream and waits for its answer, correlated by id, within the command timeout.
+/// The tenant comes from the caller's session (S19): an agent of another tenant is never reached.
+/// </summary>
+public interface IAgentCommands
+{
+    Task<AgentCommandResult> ListDirectoryAsync(Guid tenantId, Guid agentId, ListDirectoryRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>The request side of an open stream, used by the stream itself (<c>Connect</c>).</summary>
+public interface IAgentRequestLink
+{
+    /// <summary>Requests to write on the stream, in order. Completed when the stream ends.</summary>
+    ChannelReader<OutgoingAgentRequest> Outbox { get; }
+
+    /// <summary>Delivers an answer. False when no request waits for this id (late, unknown or already answered).</summary>
+    bool TryComplete(string correlationId, AgentReply reply);
+
+    /// <summary>Fails the waiting request: the agent's answer could not be read. False when none waits for this id.</summary>
+    bool TryReject(string correlationId);
+}

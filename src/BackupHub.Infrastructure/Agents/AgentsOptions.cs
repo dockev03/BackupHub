@@ -49,4 +49,11 @@ public sealed class AgentsOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:06", "01:00:00")]
     public TimeSpan OfflineAfter { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>
+    /// How long the server waits for the agent's answer to a request sent on its stream, such as
+    /// <c>ListDirectory</c> (PROTOCOL.md: 10 s by default).
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:01", "00:01:00")]
+    public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
 }

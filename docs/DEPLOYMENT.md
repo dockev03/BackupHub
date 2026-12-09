@@ -57,6 +57,7 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__CertificateRenewalWindow` | `30.00:00:00` | Les agents renouvellent leur certificat quand il leur reste moins que cette durée (d'une minute à 364 jours, plus courte que `CertificateLifetime`) |
 | | `BackupHub__Agents__HeartbeatInterval` | `00:00:30` | Intervalle de heartbeat demandé aux agents (`Welcome`), de 5 s à 10 min |
 | | `BackupHub__Agents__OfflineAfter` | `00:01:30` | Un agent sans message pendant cette durée est déconnecté et affiché hors ligne (de 6 s à 1 h, plus long que `HeartbeatInterval`) |
+| | `BackupHub__Agents__CommandTimeout` | `00:00:10` | Attente maximale de la réponse d'un agent à une requête du serveur (navigateur de fichiers), de 1 s à 1 min ; au-delà, l'UI reçoit 504 |
 | | `BackupHub__Ui__EventsStreamLifetime` | `00:05:00` | Durée de vie d'un flux temps réel du navigateur (`/api/v1/events`) ; le navigateur le rouvre, ce qui revérifie la session (de 1 s à 1 h) |
 | | `BackupHub__Ui__EventsStreamsPerUser` | `5` | Flux temps réel ouverts par utilisateur (onglets) ; au-delà, `429` |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |

@@ -37,8 +37,11 @@ public interface IConnectedAgents
     int Count { get; }
 }
 
-/// <summary>An open <c>Connect</c> stream in the registry.</summary>
-public interface IAgentConnection : IDisposable
+/// <summary>
+/// An open <c>Connect</c> stream in the registry. Disposing it ends the stream for the registry: the requests still
+/// waiting fail as <see cref="AgentCommandFailure.Disconnected"/>.
+/// </summary>
+public interface IAgentConnection : IAgentRequestLink, IDisposable
 {
     Guid AgentId { get; }
 
