@@ -6,8 +6,8 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 |---|---|---|---|---|
 | 00 | Fondations : solution, CI, spike gRPC mTLS, socle marque et i18n | W01, W02, F46 | [PHASE-00](phases/PHASE-00-FONDATIONS.md) | Terminée (PR de test à ouvrir) |
 | 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | Terminée (tag `v0.1.0` à poser après fusion et CI verte) |
-| 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | À faire |
-| 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | À faire |
+| 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | Terminée (`v0.2.0`) |
+| 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | En cours |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | À faire |
 | 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | À faire |
 | 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | À faire |
@@ -38,7 +38,9 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 02b-2b | Révocation (flux coupé, reconnexion refusée) et hors ligne sous 90 s ; temps réel vers le front (SSE) | M | Fait |
 | 02c | Scripts d'installation, agent rebrandable (W04), multi-architecture en CI (W05) | M | Fait |
 | 02d | API et page Agents, assistant « Ajouter un agent », groupes et étiquettes (F44) | M | Fait |
-| 03 | Navigateur de fichiers distant (phase complète) | M | À faire |
+| 03a | Contrat `ListDirectory`/`CommandResponse` ; agent : validation de chemin (racines, liens, exclusions), listage paginé de métadonnées, réponses sur le flux | L | Fait |
+| 03b | Serveur : envoi et corrélation des requêtes, `GET /api/v1/agents/{id}/fs`, audit agrégé | M | À faire |
+| 03c | Front : onglet « Fichiers » (arbre, liste, fil d'Ariane, pagination), panneau « Sélection » | M | À faire |
 | 04a | Destination Google Drive : OAuth, repli `rclone authorize`, `TestDestination` | L | À faire |
 | 04b | Dépôts et secrets, `GetJobSecrets`, exécuteur restic (progression, annulation, file), bande passante (F12) | L | À faire |
 | 04c | Jobs et exécutions côté serveur et front, étape « première destination » de l'assistant | M | À faire |
