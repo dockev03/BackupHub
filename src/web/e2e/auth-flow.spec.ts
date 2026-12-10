@@ -625,9 +625,13 @@ test('jobs and runs: a job with an upload limit, run now, live progress, cancel,
     await expect(card.getByText('Jamais exécuté')).toBeVisible()
     await expect(card.getByTestId('job-schedule')).toHaveText('Cron 30 2 * * 1-5 (Europe/Paris)')
     await expect(card.getByTestId('job-next-run')).toContainText('02:30')
-    await expect(card.getByTestId('job-retention')).toHaveText('3 derniers, 7 quotidiens, 4 hebdomadaires, 12 mensuels')
+    await expect(card.getByTestId('job-retention')).toHaveText(
+      '3 derniers, 7 quotidiens, 4 hebdomadaires, 12 mensuels',
+    )
     // The agent received the job in its schedule (SyncSchedule after the creation).
-    await expect.poll(() => agent.log(), { timeout: 5_000 }).toMatch(/Schedule revision [0-9a-f]{32} received \(1 jobs\)/)
+    await expect
+      .poll(() => agent.log(), { timeout: 5_000 })
+      .toMatch(/Schedule revision [0-9a-f]{32} received \(1 jobs\)/)
     await shot('jobs-3-liste')
 
     // Run now: a long run, followed live, then cancelled.
