@@ -54,8 +54,13 @@ public sealed partial class AgentConnectionService(
             try
             {
                 var renewed = await ConnectOnceAsync(stoppingToken);
-                // A write that succeeded may not have reached the server: the latest events go again (idempotent).
-                jobEvents.RequeueRecent();
+                // A write that succeeded may not have reached the server: unless the agent is stopping, the latest
+                // events go again on the next stream (the server records them idempotently).
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    jobEvents.RequeueRecent();
+                }
+
                 if (renewed)
                 {
                     // The certificate was renewed: reconnect at once with the new one.
@@ -80,7 +85,10 @@ public sealed partial class AgentConnectionService(
             {
                 outcome = ConnectionFailurePolicy.Classify(e);
                 LogStreamFailed(logger, Describe(e));
-                jobEvents.RequeueRecent();
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    jobEvents.RequeueRecent();
+                }
             }
 
             if (outcome == ConnectionOutcome.Fatal)
