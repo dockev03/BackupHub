@@ -43,7 +43,8 @@ Configurer une destination Google Drive, créer un job, le lancer manuellement d
 | 04a-2 | `TestDestination` (contrat, RPC `GetDestinationSecrets`, lanceur de sous-processus de l'agent, endpoint de test) |
 | 04a-3 | Front : page Destinations, étape « première destination » de l'assistant |
 | 04b | `BackupJob` et CRUD (sans planification), `Repository` et mot de passe Restic, `GetJobSecrets` |
-| 04c | Exécuteur restic de l'agent (séquence, progression, annulation, file) |
+| 04c-1 | Exécuteur restic de l'agent : secrets, contrôle des sources, séquence restic, lecture de la sortie JSON |
+| 04c-2 | Contrat `RunJobNow`/`CancelRun`/`JobEvent`, file à un run, progression limitée à 1/s, annulation |
 | 04d | `RunJobNow`, annulation, stockage idempotent des `JobRun`, bande passante (F12) |
 | 04e | Front : Jobs et Exécutions, `docs/RESTORE-MANUAL.md`, tag `v0.4.0` |
 
@@ -52,6 +53,7 @@ Décisions du découpage :
 - Les secrets d'une destination ne transitent jamais par le flux serveur -> agent (SECURITY S5) : `TestDestination` ne porte que l'identifiant de la destination, l'agent appelle ensuite `GetDestinationSecrets` (04a-2).
 - Le callback OAuth est anonyme et authentifié par le seul `state` (ADR-0016).
 - `RunJobNow` embarque une `JobDefinition` complète ; `SyncSchedule` reste en phase 05.
+- 04c est redécoupée en 04c-1 et 04c-2 (règle des 3 fonctionnalités ; le serveur ferme aujourd'hui le flux sur un message inconnu, donc aucun `JobEvent` n'est envoyé avant 04c-2).
 - Les critères qui exigent un vrai Google Drive (test réussi, sauvegarde Linux et Windows, déduplication, débit à plus ou moins 10 %) sont couverts en CI par de faux `rclone` et `restic`, puis **validés à la main** par le propriétaire de l'instance.
 
 ### Notes de la sous-étape 4a-1
@@ -99,7 +101,19 @@ Décisions du découpage :
 - **Destination protégée** (reporté depuis 04a-1) : suppression refusée tant qu'un job l'utilise (`destination_in_use`, 409) ou qu'un dépôt y vit (`destination_has_repositories`, 409, décision 04b : rien n'est supprimé sans action explicite) ; changer le dossier racine d'une destination qui porte un dépôt est refusé de même (le renommage reste possible).
 - **`GetJobSecrets`** : voir `PROTOCOL.md`, « Secrets ». Accordé pour un job de l'agent du certificat, **sans demande en attente** (les runs planifiés de la phase 05 partent de l'agent seul, décision 04b) ; le client côté agent arrive avec l'exécuteur (04c).
 - **Tests** : domaine (`JobSourceRulesTests`, `BackupJobTests`, `RepositoryTests`) ; intégration (`JobTests`, `RepositoryRevealTests`, `JobSecretsTests`) : autorisations, validations, dépôt unique par couple, protection de la destination, verrouillage, isolation entre tenants, aucun secret dans les logs ni l'audit.
-- **Reste à faire** : contrôle des sources côté agent (04c) ; désactiver les jobs d'un agent révoqué (règle de `DATA-MODEL.md`, avec la planification en phase 05) ; validité de `drive.file` avec Restic sur un vrai Drive (04c ou plus tard, à la main).
+- **Reste à faire** : contrôle des sources côté agent (fait en 4c-1) ; désactiver les jobs d'un agent révoqué (règle de `DATA-MODEL.md`, avec la planification en phase 05) ; validité de `drive.file` avec Restic sur un vrai Drive (04c ou plus tard, à la main).
+
+### Notes de la sous-étape 4c-1
+
+- **Exécuteur** (`src/BackupHub.Agent/Jobs/BackupExecutor`) : reçoit une `BackupRequest` (job, run, sources, exclusions ; construite depuis `RunJobNow` en 04c-2) et rend un `BackupOutcome` (réussi ou non, cause, résumé restic, message sans secret). Ordre : requête bornée (1 à 64 sources, 0 à 128 exclusions de 1 à 1024 caractères sans caractère de contrôle), **sources contrôlées avant tout appel au serveur**, présence de restic et rclone, `GetJobSecrets`, puis restic.
+- **Sources** (`PathGuard.ResolveSource`) : mêmes règles que le navigateur (chemin canonique, sous une racine écrit tel quel **et** une fois les liens et jonctions résolus, non exclu), fichier ou dossier, existant. Une source refusée arrête le run avant que le moindre secret soit demandé ; le message cite la source (donnée du serveur, pas un secret). Les exclusions de navigation ne sont **pas** ajoutées à l'intérieur d'une source (décision 04c : une sauvegarde de `/etc` ou `/home` doit permettre de tout restaurer) ; une source elle-même exclue est refusée, le dossier de données de l'agent compris.
+- **Secrets** (`JobSecrets`) : la réponse de `GetJobSecrets` est utilisée entière ou pas du tout : mot de passe de 1 à 1024 caractères, variables `RCLONE_CONFIG_<NOM>_*` du seul remote du dépôt (mêmes règles que `GetDestinationSecrets`), dépôt `rclone:<nom>:<chemin>` dont le chemin ne commence pas par `-`.
+- **Séquence** : `restic -r <dépôt> -o rclone.program=<rclone> --json` puis `snapshots --latest 1` ; code 10 (dépôt absent) -> `init` ; puis `backup --tag bh-job:<jobId> --exclude=<données de l'agent> --exclude=<motif>... [--use-fs-snapshot sous Windows] -- <sources>`. Chaque exclusion est passée sous la forme `--exclude=valeur` et les sources après `--` : aucune valeur du serveur ne peut devenir une option. `snapshots` et `init` sont limités à 10 min ; `backup` n'a pas de limite (décision 04c : seule l'annulation l'arrête).
+- **Environnement de restic** (construit de zéro) : celui de rclone en 04a-2 (variables du remote, `TMPDIR`/`TEMP`/`TMP`, proxys et certificats, `SystemRoot`/`windir` sous Windows), plus `RESTIC_PASSWORD`, `RESTIC_CACHE_DIR=<données>/cache/restic`, `RESTIC_PROGRESS_FPS=1`, `RCLONE_CONFIG` vers le périphérique nul (rclone lancé par restic garde sa configuration en mémoire) et `RCLONE_CACHE_DIR`. Ni `PATH` ni `HOME` : le chemin de rclone est donné à restic par `-o rclone.program`.
+- **Résultat** : code 0 avec `summary` -> réussi ; code 3 (fichiers illisibles) -> **réussi avec avertissement** et nombre de fichiers illisibles (décision 04c, `JobRun` n'a pas d'état partiel) ; code 12 -> « mot de passe du dépôt erroné », code 11 -> dépôt verrouillé ; sinon dernière ligne de la sortie d'erreur, mot de passe et secrets rclone masqués, 512 caractères au plus. Un code 0 sans `summary` est un échec.
+- **Sortie JSON** (`ResticOutput`) : seules les lignes `status` (avancement, fichiers et octets, erreurs, temps écoulé et restant) et `summary` (snapshot, fichiers nouveaux, modifiés, inchangés, données ajoutées, totaux, durée) sont lues ; toute autre ligne est ignorée, les noms de fichiers (`current_files`) ne sont pas gardés. Le lanceur (`ChildProcessRunner`) transmet la sortie standard ligne par ligne (64 Kio au plus par ligne).
+- **Tests** : faux restic en script shell (`BackupExecutorTests`, ignorés sous Windows sauf les refus) : premier run avec `init`, dépôt existant, secrets absents des arguments et des logs, environnement fermé, progression, code 3, mot de passe erroné, verrou, `init` en échec, erreurs masquées, exclusions commençant par `-`, sources hors racine, lien sortant, absente, `..`, relative, préfixe de racine, dossier de données, lien restant dans les racines accepté, outils absents, secrets refusés ou piégés, annulation. `JobSecretsTests`, `ResticOutputTests` (lignes de restic 0.20).
+- **Reste à faire en 04c-2** : contrat du flux, file d'un run, `JobEvent` limités à 1/s, annulation par signal puis kill. **À valider à la main** : une sauvegarde réelle vers Google Drive avec `drive.file` (Linux et Windows, VSS).
 
 ## Critères d'acceptation
 
@@ -109,6 +123,6 @@ Décisions du découpage :
 - [ ] Le dépôt est restaurable **sans BackupHub** avec `restic` + `rclone` + le mot de passe révélé (procédure écrite dans `docs/RESTORE-MANUAL.md`).
 - [ ] Aucun secret visible dans `ps`, dans les logs agent ou serveur, ni sur le disque de l'agent en dehors du cache prévu (phase 05).
 - [ ] Annulation d'un run en cours fonctionnelle.
-- [ ] Un job dont une source sort des racines autorisées est refusé côté serveur et côté agent.
+- [x] Un job dont une source sort des racines autorisées est refusé côté serveur et côté agent (serveur : 04b, `JobTests` ; agent : 04c-1, `BackupExecutorTests`).
 - [ ] Une limite de bande passante est respectée à ±10 % sur un envoi de test.
 - [ ] Aucune logique spécifique Google Drive en dehors de l'adaptateur de destination (prépare F10).

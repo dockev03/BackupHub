@@ -346,6 +346,7 @@ Implémentation de référence : `AgentGatewayGrpcService.GetJobSecrets` et `EfJ
 - **Pas de demande en attente exigée**, contrairement à `GetDestinationSecrets` : les runs planifiés (phase 05) partent de l'agent seul. Le lien job -> agent du certificat suffit.
 - Réponse : `restic_password` (à passer en `RESTIC_PASSWORD`), `rclone_env` (mêmes variables et mêmes règles côté agent que pour `GetDestinationSecrets`) et `repository` = `rclone:<remote>:<chemin du dépôt>`, par exemple `rclone:bhgdrive:BackupHub/<agentId>`.
 - Chaque appel est audité (`JobSecretsIssued`, accordé ou refusé avec `reason`, `jobId` et `runId`), jamais avec un secret.
+- Côté agent (`JobSecrets`, depuis 04c-1) : la réponse est refusée entière si `restic_password` est vide, dépasse 1024 caractères ou contient un caractère nul, si `repository` ne commence pas par `rclone:` suivi d'un remote valide (`<nom>:`, puis pas `-`), ou si une variable sort du motif `RCLONE_CONFIG_<NOM>_*` de ce remote. Le mot de passe va dans `RESTIC_PASSWORD`, le dépôt en argument `-r` (ce n'est pas un secret). L'agent ne demande les secrets qu'après avoir contrôlé les sources du job (`PHASE-04`, notes 4c-1).
 
 ```proto
 message GetDestinationSecretsRequest { string destination_id = 1; string correlation_id = 2; }

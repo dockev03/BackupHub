@@ -4,6 +4,7 @@ using BackupHub.Agent.Connection;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
+using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Tools;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,6 +89,7 @@ public static class AgentHost
         });
         services.AddSingleton<DirectoryLister>();
         services.AddSingleton<DestinationTester>();
+        services.AddSingleton<BackupExecutor>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();

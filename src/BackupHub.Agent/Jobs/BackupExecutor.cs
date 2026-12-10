@@ -1,0 +1,359 @@
+using BackupHub.Agent.Browsing;
+using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Processes;
+using BackupHub.Agent.Tools;
+using Grpc.Core;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Agent.Jobs;
+
+/// <summary>What to back up: the job as the agent received it. Nothing here is trusted before <see cref="BackupExecutor"/> checks it.</summary>
+public sealed record BackupRequest(Guid JobId, Guid RunId, IReadOnlyList<string> Sources, IReadOnlyList<string> Excludes);
+
+/// <summary>Why a run failed, for the logs and the tests; the server gets <see cref="BackupOutcome.ErrorMessage"/>.</summary>
+public enum BackupFailure
+{
+    /// <summary>The request itself: no source, too many, malformed exclusion.</summary>
+    InvalidRequest,
+
+    /// <summary>A source is outside the roots, excluded, missing or malformed (checked by the agent, links resolved).</summary>
+    SourceRefused,
+
+    /// <summary>restic or rclone is not next to the agent, or cannot be started.</summary>
+    ToolMissing,
+
+    /// <summary><c>GetJobSecrets</c> refused, or its answer does not fit the rules.</summary>
+    SecretsRefused,
+
+    /// <summary>The repository refused us: wrong password, or locked by another process.</summary>
+    Repository,
+
+    /// <summary>restic failed (destination unreachable, fatal error...).</summary>
+    Restic,
+}
+
+/// <param name="Summary">The restic summary of a successful backup.</param>
+/// <param name="ErrorMessage">Why it failed, without secret, bounded; on success, a warning or null.</param>
+/// <param name="UnreadableFiles">Success with files restic could not read (exit code 3), when it said how many.</param>
+public sealed record BackupOutcome(
+    bool Succeeded,
+    BackupFailure? Failure,
+    ResticSummary? Summary,
+    string? ErrorMessage,
+    bool Incomplete = false,
+    long UnreadableFiles = 0,
+    bool RepositoryInitialized = false);
+
+/// <summary>
+/// Runs one backup with restic (PHASE-04, sub-step 04c-1): checks every source against the local roots with links
+/// resolved (SECURITY.md S4), fetches the secrets of the job (<c>GetJobSecrets</c>, S5), then
+/// <c>restic snapshots</c> -> <c>restic init</c> when the repository does not exist -> <c>restic backup --json</c>.
+/// Secrets go to restic's environment only, never to its arguments; rclone is the transport and keeps its
+/// configuration in memory.
+/// </summary>
+public sealed partial class BackupExecutor(
+    IOptions<AgentOptions> options,
+    ToolVersionDetector tools,
+    PathGuard guard,
+    ILogger<BackupExecutor> logger)
+{
+    public const int MaxSources = 64;
+
+    public const int MaxExcludes = 128;
+
+    public const int MaxExcludeLength = 1024;
+
+    /// <summary>Longest message sent back to the server.</summary>
+    public const int MaxMessageLength = DestinationTester.MaxMessageLength;
+
+    /// <summary>restic: the repository does not exist (0.17 and later).</summary>
+    public const int ExitRepositoryMissing = 10;
+
+    /// <summary>restic: the backup finished but some files could not be read.</summary>
+    public const int ExitIncomplete = 3;
+
+    public const int ExitLockFailed = 11;
+
+    public const int ExitWrongPassword = 12;
+
+    /// <summary>For <c>snapshots</c> and <c>init</c>; the backup itself has no time limit (decision 04c: only cancellation stops it).</summary>
+    public static readonly TimeSpan DefaultRepositoryTimeout = TimeSpan.FromMinutes(10);
+
+    /// <summary><see cref="DefaultRepositoryTimeout"/>; shorter in tests.</summary>
+    public TimeSpan RepositoryTimeout { get; init; } = DefaultRepositoryTimeout;
+
+    /// <summary>The job tag restic puts on every snapshot of a job.</summary>
+    public static string JobTag(Guid jobId) => $"bh-job:{jobId:D}";
+
+    /// <param name="progress">Every <c>status</c> message restic prints, on its reading task; throttling is the caller's.</param>
+    /// <exception cref="OperationCanceledException">Cancelled: restic was stopped.</exception>
+    public async Task<BackupOutcome> RunAsync(BackupRequest request, IJobSecretsClient secretsClient, IProgress<ResticStatus>? progress, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(secretsClient);
+        if (CheckRequest(request) is { } invalid)
+        {
+            LogRefused(logger, request.JobId, request.RunId, BackupFailure.InvalidRequest);
+            return Failed(BackupFailure.InvalidRequest, invalid);
+        }
+
+        // Before any secret is fetched: a refused source costs nothing and reveals nothing.
+        if (CheckSources(request.Sources) is { } refused)
+        {
+            LogRefused(logger, request.JobId, request.RunId, BackupFailure.SourceRefused);
+            return Failed(BackupFailure.SourceRefused, refused);
+        }
+
+        var restic = tools.PathOf(AgentTool.Restic);
+        var rclone = tools.PathOf(AgentTool.Rclone);
+        if (!File.Exists(restic) || !File.Exists(rclone))
+        {
+            LogToolMissing(logger, request.JobId, request.RunId);
+            return Failed(BackupFailure.ToolMissing, "restic or rclone is not installed next to the agent.");
+        }
+
+        JobSecrets? secrets;
+        try
+        {
+            secrets = JobSecrets.TryCreate(await secretsClient.GetAsync(request.JobId, request.RunId, cancellationToken));
+        }
+        catch (RpcException e) when (!cancellationToken.IsCancellationRequested)
+        {
+            LogSecretsRefused(logger, request.JobId, request.RunId, e.StatusCode);
+            return Failed(BackupFailure.SecretsRefused, $"The server did not hand over the job secrets ({e.StatusCode}).");
+        }
+
+        if (secrets is null)
+        {
+            LogSecretsInvalid(logger, request.JobId, request.RunId);
+            return Failed(BackupFailure.SecretsRefused, "The server sent a job configuration the agent does not accept.");
+        }
+
+        var environment = BuildEnvironment(secrets, options.Value.DataDirectory);
+        try
+        {
+            return await RunResticAsync(request, secrets, restic, rclone, environment, progress, cancellationToken);
+        }
+        catch (ChildProcessStartException e)
+        {
+            LogResticFailedToStart(logger, e.InnerException?.Message ?? e.Message);
+            return Failed(BackupFailure.ToolMissing, "restic could not be started.");
+        }
+    }
+
+    /// <summary>
+    /// restic's whole environment: rclone's (remote variables, private temporary directory, proxies and certificates)
+    /// plus the password, a private cache, rclone's configuration file on the null device and one progress line per second.
+    /// </summary>
+    public static Dictionary<string, string> BuildEnvironment(JobSecrets secrets, string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        ArgumentNullException.ThrowIfNull(dataDirectory);
+        var temporary = Path.Combine(dataDirectory, "tmp");
+        var environment = DestinationTester.BuildEnvironment(secrets.Rclone, temporary);
+        environment["RESTIC_PASSWORD"] = secrets.Password;
+        environment["RESTIC_CACHE_DIR"] = Path.Combine(dataDirectory, "cache", "restic");
+        environment["RESTIC_PROGRESS_FPS"] = "1";
+        // rclone (started by restic) keeps its configuration in memory: a refreshed token is never written.
+        environment["RCLONE_CONFIG"] = NullDevice;
+        environment["RCLONE_CACHE_DIR"] = Path.Combine(temporary, "rclone-cache");
+        return environment;
+    }
+
+    /// <summary>The options every restic command starts with: the repository and the rclone binary, never a secret.</summary>
+    public static List<string> GlobalArguments(JobSecrets secrets, string rclonePath)
+    {
+        ArgumentNullException.ThrowIfNull(secrets);
+        return ["-r", secrets.Repository, "-o", $"rclone.program={rclonePath}", "--json"];
+    }
+
+    /// <summary>
+    /// <c>backup</c>: the job tag, the agent's data directory always excluded (its keys, decision 04c), each exclusion
+    /// as <c>--exclude=value</c> (a value starting with <c>-</c> stays a value), then <c>--</c> and the sources.
+    /// </summary>
+    public static List<string> BackupArguments(BackupRequest request, string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        List<string> arguments = ["backup", "--tag", JobTag(request.JobId), $"--exclude={dataDirectory}"];
+        arguments.AddRange(request.Excludes.Select(pattern => $"--exclude={pattern}"));
+        if (OperatingSystem.IsWindows())
+        {
+            // A VSS snapshot: open files (databases, mail) are read in a consistent state.
+            arguments.Add("--use-fs-snapshot");
+        }
+
+        arguments.Add("--");
+        arguments.AddRange(request.Sources);
+        return arguments;
+    }
+
+    /// <summary>The last non-empty line of restic's error output, every secret masked, bounded; null when there is none.</summary>
+    public static string? Summarize(string standardError, JobSecrets secrets)
+    {
+        ArgumentNullException.ThrowIfNull(standardError);
+        ArgumentNullException.ThrowIfNull(secrets);
+        return DestinationTester.Summarize(secrets.Mask(standardError), secrets.Rclone);
+    }
+
+    private static string NullDevice => OperatingSystem.IsWindows() ? "NUL" : "/dev/null";
+
+    private static string? CheckRequest(BackupRequest request)
+    {
+        if (request.Sources.Count is 0 or > MaxSources)
+        {
+            return $"A job has 1 to {MaxSources} sources.";
+        }
+
+        if (request.Excludes.Count > MaxExcludes
+            || request.Excludes.Any(e => e.Length is 0 or > MaxExcludeLength || e.Any(char.IsControl)))
+        {
+            return $"A job has at most {MaxExcludes} exclusions of 1 to {MaxExcludeLength} characters.";
+        }
+
+        return null;
+    }
+
+    /// <summary>Every source, as written and once resolved, inside a root and not excluded; the first refusal wins.</summary>
+    private string? CheckSources(IReadOnlyList<string> sources)
+    {
+        foreach (var source in sources)
+        {
+            try
+            {
+                guard.ResolveSource(source);
+            }
+            catch (BrowsingException e)
+            {
+                // The path comes from the server and is no secret: it helps the administrator fix the job.
+                var message = $"Source refused by the agent: {source} ({e.Message})";
+                return message.Length <= MaxMessageLength ? message : message[..(MaxMessageLength - 1)] + "…";
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<BackupOutcome> RunResticAsync(
+        BackupRequest request,
+        JobSecrets secrets,
+        string restic,
+        string rclone,
+        Dictionary<string, string> environment,
+        IProgress<ResticStatus>? progress,
+        CancellationToken cancellationToken)
+    {
+        var dataDirectory = options.Value.DataDirectory;
+        Directory.CreateDirectory(environment["TMPDIR"]);
+        Directory.CreateDirectory(environment["RESTIC_CACHE_DIR"]);
+        Directory.CreateDirectory(environment["RCLONE_CACHE_DIR"]);
+        var global = GlobalArguments(secrets, rclone);
+
+        var snapshots = await ChildProcessRunner.RunAsync(
+            new ChildProcessStart(restic, [.. global, "snapshots", "--latest", "1"], environment, RepositoryTimeout), cancellationToken);
+        var initialized = false;
+        if (snapshots.TimedOut)
+        {
+            return RepositoryFailed(request, secrets, snapshots, "snapshots");
+        }
+
+        if (snapshots.ExitCode == ExitRepositoryMissing)
+        {
+            var init = await ChildProcessRunner.RunAsync(new ChildProcessStart(restic, [.. global, "init"], environment, RepositoryTimeout), cancellationToken);
+            if (init.TimedOut || init.ExitCode != 0)
+            {
+                return RepositoryFailed(request, secrets, init, "init");
+            }
+
+            initialized = true;
+            LogInitialized(logger, request.JobId, request.RunId);
+        }
+        else if (snapshots.ExitCode != 0)
+        {
+            return RepositoryFailed(request, secrets, snapshots, "snapshots");
+        }
+
+        ResticSummary? summary = null;
+        long errorCount = 0;
+        var start = new ChildProcessStart(
+            restic,
+            [.. global, .. BackupArguments(request, dataDirectory)],
+            environment,
+            Timeout.InfiniteTimeSpan,
+            line =>
+            {
+                switch (ResticOutput.Parse(line))
+                {
+                    case ResticStatus status:
+                        errorCount = Math.Max(errorCount, status.ErrorCount);
+                        progress?.Report(status);
+                        break;
+                    case ResticSummary last:
+                        summary = last;
+                        break;
+                }
+            });
+        var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
+        if (backup.ExitCode is 0 or ExitIncomplete && summary is not null)
+        {
+            var incomplete = backup.ExitCode == ExitIncomplete;
+            LogBackedUp(logger, request.JobId, request.RunId, incomplete, summary.FilesNew, summary.FilesChanged, summary.DataAddedBytes);
+            var warning = !incomplete ? null
+                : errorCount > 0 ? $"Snapshot created, but {errorCount} file(s) could not be read."
+                : "Snapshot created, but some files could not be read.";
+            return new BackupOutcome(true, null, summary, warning, incomplete, errorCount, initialized);
+        }
+
+        LogResticFailed(logger, request.JobId, request.RunId, "backup", backup.ExitCode);
+        var failure = backup.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Restic;
+        return Failed(failure, Summarize(backup.StandardError, secrets) ?? $"restic backup failed with exit code {backup.ExitCode}.") with
+        {
+            RepositoryInitialized = initialized,
+        };
+    }
+
+    private BackupOutcome RepositoryFailed(BackupRequest request, JobSecrets secrets, ChildProcessResult result, string command)
+    {
+        if (result.TimedOut)
+        {
+            LogResticFailed(logger, request.JobId, request.RunId, command, -1);
+            return Failed(BackupFailure.Restic, $"restic {command} did not finish within {RepositoryTimeout.TotalMinutes:0} min.");
+        }
+
+        LogResticFailed(logger, request.JobId, request.RunId, command, result.ExitCode);
+        var detail = Summarize(result.StandardError, secrets);
+        return result.ExitCode switch
+        {
+            ExitWrongPassword => Failed(BackupFailure.Repository, "Wrong repository password."),
+            ExitLockFailed => Failed(BackupFailure.Repository, detail ?? "The repository is locked by another process."),
+            _ => Failed(BackupFailure.Restic, detail ?? $"restic {command} failed with exit code {result.ExitCode}."),
+        };
+    }
+
+    private static BackupOutcome Failed(BackupFailure failure, string message) => new(false, failure, null, message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId} refused: {Failure}")]
+    private static partial void LogRefused(ILogger logger, Guid jobId, Guid runId, BackupFailure failure);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: restic or rclone not found next to the agent")]
+    private static partial void LogToolMissing(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: the server refused the secrets ({StatusCode})")]
+    private static partial void LogSecretsRefused(ILogger logger, Guid jobId, Guid runId, StatusCode statusCode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: the configuration received was refused")]
+    private static partial void LogSecretsInvalid(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "restic could not be started: {Reason}")]
+    private static partial void LogResticFailedToStart(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: repository initialized")]
+    private static partial void LogInitialized(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: restic {Command} failed with exit code {ExitCode}")]
+    private static partial void LogResticFailed(ILogger logger, Guid jobId, Guid runId, string command, int exitCode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} backed up (incomplete: {Incomplete}): {FilesNew} new, {FilesChanged} changed, {DataAdded} bytes added")]
+    private static partial void LogBackedUp(ILogger logger, Guid jobId, Guid runId, bool incomplete, long filesNew, long filesChanged, long dataAdded);
+}
