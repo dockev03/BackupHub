@@ -224,6 +224,7 @@ public sealed class AgentDirectoryTests(PostgresFixture postgres)
                 {
                     ProtocolVersion = AgentProtocol.Version,
                     Info = new AgentInfo { Hostname = "vps-01", Os = "linux", OsVersion = "Debian 13", Arch = "x64", AgentVersion = "0.2.1" },
+                    ScheduleRevision = FakeAgent.NoJobsScheduleRevision,
                 },
             },
             Ct);
