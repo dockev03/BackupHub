@@ -407,7 +407,8 @@
       "RepositoryPasswordRevealed": "Repository password revealed",
       "JobSecretsIssued": "Job secrets sent to an agent",
       "RunStarted": "Run started",
-      "RunCancelRequested": "Run cancellation requested"
+      "RunCancelRequested": "Run cancellation requested",
+      "RepositoryStatsRequested": "Repository space measure requested"
     },
     "total_one": "{{count}} event"
   },
@@ -761,6 +762,32 @@
         "destination_not_connected": "The destination has no token yet: authorize it first.",
         "destination_not_found": "This destination no longer exists.",
         "unknown": "The test failed for an unexpected reason."
+      }
+    },
+    "storage": {
+      "title": "Space",
+      "noRepository": "No repository on this destination yet.",
+      "notMeasured": "Not measured yet.",
+      "backups": "Used by backups",
+      "account": "Used on the account",
+      "ofTotal": "{{used}} of {{total}}",
+      "quotaUnknown": "Quota not reported",
+      "free": "Free",
+      "trashed": "In the trash",
+      "warning": "The account is more than {{percent}} % full: free some space or increase the quota.",
+      "accountHint": "The account's space includes everything it holds (other files, mail, photos), as in the provider's console.",
+      "measured": "Measured {{when}}",
+      "trend": "Space used by backups over time",
+      "refresh": "Measure",
+      "refreshFor": "Measure the repository of {{agent}} now",
+      "requested": "Measure requested, the figures will be updated shortly.",
+      "repository_one": "{{stored}} stored ({{raw}} before compression), {{snapshots}} snapshot",
+      "repository_other": "{{stored}} stored ({{raw}} before compression), {{snapshots}} snapshots",
+      "errors": {
+        "repository_not_initialized": "This repository has not received any backup yet.",
+        "agent_offline": "The agent is offline.",
+        "no_job": "No job uses this repository.",
+        "unknown": "The measure could not be requested."
       }
     }
   },

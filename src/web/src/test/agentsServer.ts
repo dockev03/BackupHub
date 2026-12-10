@@ -7,7 +7,7 @@ import type {
   EnrollmentTokenItem,
   LabelKind,
 } from '@/agents/agentsApi'
-import type { Destination, OAuthAvailability } from '@/destinations/destinationsApi'
+import type { Destination, OAuthAvailability, StorageOverview } from '@/destinations/destinationsApi'
 import type { BackupJob } from '@/jobs/jobsApi'
 import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
@@ -57,6 +57,10 @@ export interface FakeAgentsServer {
   newRepository: { id: string; path: string; password: string } | null
   /** URL answered by POST /destinations/{id}/oauth/start. */
   authorizationUrl: string
+  /** Answer of GET /destinations/storage. */
+  storage: StorageOverview
+  /** Problem codes answered by POST /repositories/{id}/stats/refresh, per repository (absent = 202). */
+  refreshErrors: Record<string, string>
 }
 
 /** A destination for the fake server. */
@@ -168,6 +172,8 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     cancelAnswer: { status: 202, body: undefined },
     newRepository: { id: 'repo-1', path: 'BackupHub/a1', password: 'p'.repeat(43) },
     authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
+    storage: { warningPercent: 85, trendDays: 30, destinations: [] },
+    refreshErrors: {},
     ...overrides,
   }
 }
@@ -325,6 +331,13 @@ function handleDestinations(
   body: unknown,
 ): Response | undefined {
   if (path === '/api/v1/destinations/oauth/availability') return respond(server.oauth)
+  if (path === '/api/v1/destinations/storage' && method === 'GET') return respond(server.storage)
+  const refresh = /^\/api\/v1\/repositories\/([^/]+)\/stats\/refresh$/.exec(path)
+  if (refresh !== null && method === 'POST') {
+    const code = server.refreshErrors[refresh[1] ?? '']
+    if (code === 'not_found') return respond({ title: 'Not Found' }, 404)
+    return code === undefined ? respond(undefined, 202) : respond({ title: code, code }, 409)
+  }
   const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start))?)?$/.exec(path)
   if (match === null) return undefined
   const list = server.destinations

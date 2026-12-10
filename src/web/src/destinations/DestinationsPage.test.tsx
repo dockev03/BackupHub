@@ -10,6 +10,7 @@ import {
   summary,
   type FakeAgentsServer,
 } from '@/test/agentsServer'
+import type { DestinationStorage } from '@/destinations/destinationsApi'
 import { FakeEventSource } from '@/test/fakeEventSource'
 import { renderApp, type RecordedCall } from '@/test/renderApp'
 
@@ -34,6 +35,46 @@ const callsTo = (calls: RecordedCall[], method: string, url: string) =>
 const rcloneOutput = `Paste the following into your remote machine --->
 {"access_token":"ya29.x","token_type":"Bearer","refresh_token":"1//r","expiry":"2026-12-10T11:00:00Z"}
 <---End paste`
+
+const GiB = 1024 ** 3
+
+/** A 15 Go account at 14 Go, 5 Go of which are the backups of web-01. */
+function measured(overrides: Partial<DestinationStorage> = {}): DestinationStorage {
+  return {
+    destinationId: 'd1',
+    name: 'Drive principal',
+    storedBytes: 5 * GiB,
+    quotaTotalBytes: 15 * GiB,
+    quotaUsedBytes: 14 * GiB,
+    quotaFreeBytes: GiB,
+    quotaTrashedBytes: 0,
+    usedPercent: 93.33,
+    warning: true,
+    collectedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+    repositories: [
+      {
+        repositoryId: 'r1',
+        agentId: 'a1',
+        path: 'BackupHub/a1',
+        collectedAt: new Date(Date.now() - 2 * 3600_000).toISOString(),
+        storedBytes: 5 * GiB,
+        uncompressedBytes: 8 * GiB,
+        snapshotCount: 12,
+      },
+    ],
+    trend: [
+      { day: '2026-12-09', storedBytes: 4 * GiB, quotaUsedBytes: 13 * GiB },
+      { day: '2026-12-10', storedBytes: 5 * GiB, quotaUsedBytes: 14 * GiB },
+    ],
+    ...overrides,
+  }
+}
+
+const storageOf = (destinations: DestinationStorage[]) => ({
+  warningPercent: 85,
+  trendDays: 30,
+  destinations,
+})
 
 describe('Destinations page', () => {
   beforeEach(async () => {
@@ -475,5 +516,103 @@ describe('Destinations page', () => {
     expect(await screen.findByRole('button', { name: 'New destination' })).toBeInTheDocument()
     expect(screen.getByText('Needs authorization')).toBeInTheDocument()
     changeLocale('fr')
+  })
+  describe('space (F13)', () => {
+    it('shows what the backups take, the account use and quota, the warning and the trend', async () => {
+      installAgentsApi(seeded({ storage: storageOf([measured()]) }))
+      renderApp('/destinations')
+
+      const panel = await screen.findByTestId('destination-storage')
+      expect(within(panel).getByTestId('storage-backups')).toHaveTextContent('5 Go')
+      expect(within(panel).getByTestId('storage-account')).toHaveTextContent('14 Go sur 15 Go')
+      expect(within(panel).getByTestId('storage-percent')).toHaveTextContent('93 %')
+      expect(within(panel).getByRole('alert')).toHaveTextContent('au-delà de 85 %')
+      expect(within(panel).getByText(/Mesuré il y a 2 heures/)).toBeInTheDocument()
+      expect(within(panel).getByTestId('storage-trend')).toBeInTheDocument()
+      const repository = within(panel).getByTestId('storage-repository')
+      expect(repository).toHaveTextContent('web-01')
+      expect(repository).toHaveTextContent('BackupHub/a1')
+      expect(repository).toHaveTextContent('5 Go stockés (8 Go avant compression), 12 instantanés')
+    })
+
+    it('shows no warning below the threshold and says when the quota is not reported', async () => {
+      installAgentsApi(
+        seeded({
+          storage: storageOf([
+            measured({
+              quotaTotalBytes: null,
+              quotaUsedBytes: null,
+              quotaFreeBytes: null,
+              quotaTrashedBytes: null,
+              usedPercent: null,
+              warning: false,
+            }),
+          ]),
+        }),
+      )
+      renderApp('/destinations')
+
+      const panel = await screen.findByTestId('destination-storage')
+      expect(within(panel).getByTestId('storage-account')).toHaveTextContent('Quota non communiqué')
+      expect(within(panel).queryByTestId('storage-percent')).not.toBeInTheDocument()
+      expect(within(panel).queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('says when a repository was never measured', async () => {
+      installAgentsApi(
+        seeded({
+          storage: storageOf([
+            measured({
+              storedBytes: 0,
+              collectedAt: null,
+              trend: [],
+              repositories: [
+                {
+                  repositoryId: 'r1',
+                  agentId: 'a1',
+                  path: 'BackupHub/a1',
+                  collectedAt: null,
+                  storedBytes: null,
+                  uncompressedBytes: null,
+                  snapshotCount: null,
+                },
+              ],
+            }),
+          ]),
+        }),
+      )
+      renderApp('/destinations')
+
+      const panel = await screen.findByTestId('destination-storage')
+      expect(within(panel).getAllByText('Pas encore mesuré.')).toHaveLength(2)
+    })
+
+    it('lets an administrator ask for a measure', async () => {
+      const calls = installAgentsApi(seeded({ storage: storageOf([measured()]) }))
+      renderApp('/destinations')
+      const user = userEvent.setup()
+
+      await user.click(await screen.findByRole('button', { name: 'Mesurer maintenant le dépôt de web-01' }))
+      expect(await screen.findByText(/Mesure demandée/)).toBeInTheDocument()
+      expect(callsTo(calls, 'POST', '/api/v1/repositories/r1/stats/refresh')).toHaveLength(1)
+      expect(screen.getByRole('button', { name: 'Mesurer maintenant le dépôt de web-01' })).toBeDisabled()
+    })
+
+    it('explains why a measure is refused', async () => {
+      installAgentsApi(seeded({ storage: storageOf([measured()]), refreshErrors: { r1: 'agent_offline' } }))
+      renderApp('/destinations')
+      const user = userEvent.setup()
+
+      await user.click(await screen.findByRole('button', { name: 'Mesurer maintenant le dépôt de web-01' }))
+      expect(await screen.findByText('L’agent est hors ligne.')).toBeInTheDocument()
+    })
+
+    it('offers no measure to a viewer', async () => {
+      installAgentsApi(seeded({ role: 'Viewer', storage: storageOf([measured()]) }))
+      renderApp('/destinations')
+
+      await screen.findByTestId('destination-storage')
+      expect(screen.queryByRole('button', { name: /Mesurer/ })).not.toBeInTheDocument()
+    })
   })
 })

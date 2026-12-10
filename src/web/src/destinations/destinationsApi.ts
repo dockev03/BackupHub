@@ -157,3 +157,80 @@ export function toTestOutcome(
   }
   return error === null || error === undefined ? undefined : { kind: 'error', code: 'unknown', message: null }
 }
+
+/** The last measure of one repository (F13); the figures are null until a first measure. */
+export interface RepositoryStorage {
+  repositoryId: string
+  agentId: string
+  path: string
+  collectedAt: string | null
+  storedBytes: number | null
+  uncompressedBytes: number | null
+  snapshotCount: number | null
+}
+
+/** One day of the trend: what the repositories took, and the account's use when known. */
+export interface StoragePoint {
+  /** `yyyy-MM-dd`, UTC. */
+  day: string
+  storedBytes: number
+  quotaUsedBytes: number | null
+}
+
+/**
+ * The space of one destination: `storedBytes` is what the backups take (restic), the quota figures are the whole
+ * account's (rclone about), as the Google console shows them; null when the backend reports no quota.
+ */
+export interface DestinationStorage {
+  destinationId: string
+  name: string
+  storedBytes: number
+  quotaTotalBytes: number | null
+  quotaUsedBytes: number | null
+  quotaFreeBytes: number | null
+  quotaTrashedBytes: number | null
+  usedPercent: number | null
+  warning: boolean
+  collectedAt: string | null
+  repositories: RepositoryStorage[]
+  trend: StoragePoint[]
+}
+
+/** GET /api/v1/destinations/storage. */
+export interface StorageOverview {
+  warningPercent: number
+  trendDays: number
+  destinations: DestinationStorage[]
+}
+
+export const storageKey = [...destinationsKey, 'storage'] as const
+
+export function useStorage() {
+  return useQuery({
+    queryKey: storageKey,
+    queryFn: ({ signal }) => apiRequest<StorageOverview>(`${base}/storage`, { signal }),
+  })
+}
+
+/** Stable codes of a refused measure (docs/PROTOCOL.md, "GetRepositoryStats"). */
+export const refreshErrorCodes = ['repository_not_initialized', 'agent_offline', 'no_job'] as const
+
+/**
+ * Asks the agent to measure a repository now. The measure is stored when the agent answers (seconds to minutes), so
+ * the overview is read again after a while rather than right away.
+ */
+export function useRefreshStorage() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (repositoryId: string) =>
+      apiRequest<undefined>(`/api/v1/repositories/${repositoryId}/stats/refresh`, { method: 'POST' }),
+    onSuccess: () => {
+      window.setTimeout(() => {
+        void client.invalidateQueries({ queryKey: storageKey })
+      }, refreshDelayMs)
+    },
+  })
+}
+
+/** How long after an accepted refresh the overview is read again. */
+export const refreshDelayMs = 15_000

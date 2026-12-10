@@ -2,6 +2,7 @@ import { FlaskConical, HardDrive, KeyRound, Pencil, Plus, Trash2 } from 'lucide-
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router'
+import { useAgents } from '@/agents/agentsApi'
 import { primaryButtonClass } from '@/agents/controls'
 import { useMe } from '@/auth/session'
 import { Card } from '@/components/ui/card'
@@ -10,8 +11,9 @@ import { StatusBadge } from '@/components/ui/status-badge'
 import { formatRelative } from '@/lib/relativeTime'
 import { cn } from '@/lib/utils'
 import { CreateDestinationFlow } from './CreateDestinationFlow'
-import { useDestinations, type Destination } from './destinationsApi'
+import { useDestinations, useStorage, type Destination, type DestinationStorage } from './destinationsApi'
 import { DeleteDialog, ReauthorizeDialog, RenameDialog } from './ManageDialogs'
+import { StoragePanel } from './StoragePanel'
 import { TestDestinationDialog } from './TestDestinationDialog'
 
 interface Action {
@@ -30,6 +32,9 @@ export function DestinationsPage() {
   const { t, i18n } = useTranslation()
   const isAdmin = useMe().data?.roles.includes('Admin') ?? false
   const destinations = useDestinations()
+  const storage = useStorage()
+  const agents = useAgents({})
+  const agentNames = new Map((agents.data ?? []).map((agent) => [agent.id, agent.name]))
   const [params, setParams] = useSearchParams()
   const [creating, setCreating] = useState(false)
   const [action, setAction] = useState<Action | null>(null)
@@ -91,6 +96,9 @@ export function DestinationsPage() {
               index={index}
               isAdmin={isAdmin}
               createdText={formatRelative(new Date(destination.createdAt), now, i18n.language)}
+              storage={storage.data?.destinations.find((d) => d.destinationId === destination.id)}
+              warningPercent={storage.data?.warningPercent ?? 0}
+              agentNames={agentNames}
               onAction={(kind) => {
                 setAction({ kind, destination })
               }}
@@ -176,12 +184,18 @@ function DestinationCard({
   index,
   isAdmin,
   createdText,
+  storage,
+  warningPercent,
+  agentNames,
   onAction,
 }: {
   destination: Destination
   index: number
   isAdmin: boolean
   createdText: string
+  storage: DestinationStorage | undefined
+  warningPercent: number
+  agentNames: ReadonlyMap<string, string>
   onAction: (kind: Action['kind']) => void
 }) {
   const { t } = useTranslation()
@@ -218,6 +232,12 @@ function DestinationCard({
         <dd>{createdText}</dd>
       </dl>
       {!connected && <p className="text-muted-foreground text-xs">{t('destinations.pendingHint')}</p>}
+      <StoragePanel
+        storage={storage}
+        warningPercent={warningPercent}
+        agentNames={agentNames}
+        isAdmin={isAdmin}
+      />
       {isAdmin && (
         <div className={cn('mt-auto flex flex-wrap gap-1 border-t pt-3')}>
           {connected && (

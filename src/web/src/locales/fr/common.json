@@ -407,7 +407,8 @@
       "RepositoryPasswordRevealed": "Mot de passe de dépôt affiché",
       "JobSecretsIssued": "Secrets de job transmis à un agent",
       "RunStarted": "Exécution lancée",
-      "RunCancelRequested": "Annulation d'exécution demandée"
+      "RunCancelRequested": "Annulation d'exécution demandée",
+      "RepositoryStatsRequested": "Mesure de l'espace d'un dépôt demandée"
     },
     "total_one": "{{count}} événement"
   },
@@ -761,6 +762,32 @@
         "destination_not_connected": "La destination n’a pas encore de token : autorisez-la d’abord.",
         "destination_not_found": "Cette destination n’existe plus.",
         "unknown": "Le test a échoué pour une raison inattendue."
+      }
+    },
+    "storage": {
+      "title": "Espace",
+      "noRepository": "Aucun dépôt sur cette destination pour l’instant.",
+      "notMeasured": "Pas encore mesuré.",
+      "backups": "Utilisé par les sauvegardes",
+      "account": "Utilisé sur le compte",
+      "ofTotal": "{{used}} sur {{total}}",
+      "quotaUnknown": "Quota non communiqué",
+      "free": "Libre",
+      "trashed": "Dans la corbeille",
+      "warning": "Le compte est rempli au-delà de {{percent}} % : libérez de l’espace ou augmentez le quota.",
+      "accountHint": "L’espace du compte comprend tout ce qu’il contient (autres fichiers, messagerie, photos), comme dans la console du fournisseur.",
+      "measured": "Mesuré {{when}}",
+      "trend": "Évolution de l’espace utilisé par les sauvegardes",
+      "refresh": "Mesurer",
+      "refreshFor": "Mesurer maintenant le dépôt de {{agent}}",
+      "requested": "Mesure demandée, les chiffres seront mis à jour sous peu.",
+      "repository_one": "{{stored}} stockés ({{raw}} avant compression), {{snapshots}} instantané",
+      "repository_other": "{{stored}} stockés ({{raw}} avant compression), {{snapshots}} instantanés",
+      "errors": {
+        "repository_not_initialized": "Ce dépôt n’a encore reçu aucune sauvegarde.",
+        "agent_offline": "L’agent est hors ligne.",
+        "no_job": "Aucun job n’utilise ce dépôt.",
+        "unknown": "La mesure n’a pas pu être demandée."
       }
     }
   },
