@@ -13,12 +13,17 @@ namespace BackupHub.Agent.Processes;
 /// Called with each line of the standard output as it comes (without its line break, cut to
 /// <see cref="ChildProcessRunner.MaxLineLength"/> characters), on the reading task: keep it short.
 /// </param>
+/// <param name="GracefulStop">
+/// On cancellation, outside Windows: <c>SIGINT</c> first, so that the tool can clean up (restic removes its lock),
+/// then the whole tree is killed after this delay. Null, or under Windows: killed at once. A timeout always kills at once.
+/// </param>
 public sealed record ChildProcessStart(
     string ExecutablePath,
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string> Environment,
     TimeSpan Timeout,
-    Action<string>? OnOutputLine = null)
+    Action<string>? OnOutputLine = null,
+    TimeSpan? GracefulStop = null)
 {
     /// <summary>Never shows the environment: it holds secrets.</summary>
     public sealed override string ToString() => $"ChildProcessStart {{ ExecutablePath = {ExecutablePath}, *** }}";
@@ -35,7 +40,7 @@ public sealed class ChildProcessStartException(string message, Exception innerEx
 /// <summary>
 /// Runs a child process without a shell: the executable is started directly, each argument passed as is (no quoting,
 /// no expansion). Standard input is closed, both outputs are read to the end and bounded, and the whole process tree
-/// is killed on timeout or cancellation.
+/// is killed on timeout or cancellation (after an interruption signal when <see cref="ChildProcessStart.GracefulStop"/> says so).
 /// </summary>
 public static class ChildProcessRunner
 {
@@ -85,8 +90,20 @@ public static class ChildProcessRunner
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(start.Timeout);
+        using var killLater = new CancellationTokenSource();
+        await using var delayedKill = killLater.Token.Register(() => Kill(process));
         // Killing the process ends its outputs: the reads below then return.
-        await using var kill = timeout.Token.Register(() => Kill(process));
+        await using var kill = timeout.Token.Register(() =>
+        {
+            if (cancellationToken.IsCancellationRequested && start.GracefulStop is { } grace && !OperatingSystem.IsWindows()
+                && PosixSignals.Interrupt(process))
+            {
+                killLater.CancelAfter(grace);
+                return;
+            }
+
+            Kill(process);
+        });
         try
         {
             process.StandardInput.Close();

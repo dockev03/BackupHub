@@ -84,6 +84,12 @@ public sealed partial class BackupExecutor(
     /// <summary><see cref="DefaultRepositoryTimeout"/>; shorter in tests.</summary>
     public TimeSpan RepositoryTimeout { get; init; } = DefaultRepositoryTimeout;
 
+    /// <summary>On cancellation, how long restic has after <c>SIGINT</c> to stop cleanly before it is killed (decision 04c, not under Windows).</summary>
+    public static readonly TimeSpan DefaultStopGracePeriod = TimeSpan.FromSeconds(10);
+
+    /// <summary><see cref="DefaultStopGracePeriod"/>; shorter in tests.</summary>
+    public TimeSpan StopGracePeriod { get; init; } = DefaultStopGracePeriod;
+
     /// <summary>The job tag restic puts on every snapshot of a job.</summary>
     public static string JobTag(Guid jobId) => $"bh-job:{jobId:D}";
 
@@ -251,7 +257,8 @@ public sealed partial class BackupExecutor(
         var global = GlobalArguments(secrets, rclone);
 
         var snapshots = await ChildProcessRunner.RunAsync(
-            new ChildProcessStart(restic, [.. global, "snapshots", "--latest", "1"], environment, RepositoryTimeout), cancellationToken);
+            new ChildProcessStart(restic, [.. global, "snapshots", "--latest", "1"], environment, RepositoryTimeout, GracefulStop: StopGracePeriod),
+            cancellationToken);
         var initialized = false;
         if (snapshots.TimedOut)
         {
@@ -260,7 +267,8 @@ public sealed partial class BackupExecutor(
 
         if (snapshots.ExitCode == ExitRepositoryMissing)
         {
-            var init = await ChildProcessRunner.RunAsync(new ChildProcessStart(restic, [.. global, "init"], environment, RepositoryTimeout), cancellationToken);
+            var init = await ChildProcessRunner.RunAsync(new ChildProcessStart(restic, [.. global, "init"], environment, RepositoryTimeout, GracefulStop: StopGracePeriod),
+                cancellationToken);
             if (init.TimedOut || init.ExitCode != 0)
             {
                 return RepositoryFailed(request, secrets, init, "init");
@@ -293,7 +301,8 @@ public sealed partial class BackupExecutor(
                         summary = last;
                         break;
                 }
-            });
+            },
+            StopGracePeriod);
         var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
         if (backup.ExitCode is 0 or ExitIncomplete && summary is not null)
         {
