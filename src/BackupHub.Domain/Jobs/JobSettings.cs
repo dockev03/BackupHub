@@ -27,6 +27,9 @@ public sealed record JobSettings
 
     public IReadOnlyList<string> Excludes { get; }
 
+    /// <summary>The upload limit (F12); null means unlimited. Validated apart by <see cref="BandwidthLimit.TryCreate"/>.</summary>
+    public BandwidthLimit? Bandwidth { get; init; }
+
     /// <param name="windows">The agent runs Windows: its paths follow the Windows rules (<see cref="JobSourceRules"/>).</param>
     /// <param name="errors">Field name (<c>name</c>, <c>sources</c>, <c>excludes</c>) to messages, empty when valid.</param>
     public static bool TryCreate(

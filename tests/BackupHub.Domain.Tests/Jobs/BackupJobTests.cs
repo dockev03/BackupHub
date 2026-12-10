@@ -14,6 +14,22 @@ public sealed class BackupJobTests
     }
 
     [Fact]
+    public void Bandwidth_DefaultsToUnlimited_AndFollowsEachUpdate()
+    {
+        var job = BackupJob.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Settings(), Now);
+        job.Bandwidth.Should().BeNull();
+
+        BandwidthLimit.TryCreate(new BandwidthLimitInput(1024, null, null), out var limit, out _).Should().BeTrue();
+        job.Update(Settings() with { Bandwidth = limit }, Now.AddMinutes(1));
+
+        job.Bandwidth.Should().Be(limit);
+        job.Revision.Should().Be(2);
+
+        job.Update(Settings(), Now.AddMinutes(2));
+        job.Bandwidth.Should().BeNull();
+    }
+
+    [Fact]
     public void Create_StartsAtRevisionOne_WithTheSettings()
     {
         var agentId = Guid.NewGuid();

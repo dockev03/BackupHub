@@ -29,6 +29,9 @@ public sealed class BackupJob
     /// <summary>restic <c>--exclude</c> patterns.</summary>
     public IReadOnlyList<string> Excludes { get; private set; } = [];
 
+    /// <summary>Upload limit with optional time windows (F12); null means unlimited.</summary>
+    public BandwidthLimit? Bandwidth { get; private set; }
+
     /// <summary>Incremented by each change: tells the agent its copy of the job is stale (phase 05).</summary>
     public int Revision { get; private set; }
 
@@ -64,6 +67,7 @@ public sealed class BackupJob
         Enabled = settings.Enabled;
         Sources = settings.Sources;
         Excludes = settings.Excludes;
+        Bandwidth = settings.Bandwidth;
         UpdatedAt = now.ToUniversalTime();
     }
 }
