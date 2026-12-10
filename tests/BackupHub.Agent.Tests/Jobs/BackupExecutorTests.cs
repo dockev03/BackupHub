@@ -291,6 +291,32 @@ public sealed class BackupExecutorTests : IDisposable
     }
 
     [Fact]
+    public void TheUploadLimit_IsPassedToTheBackupOnly_BeforeTheSources()
+    {
+        var limited = BackupExecutor.BackupArguments(Request() with { UploadLimitKiBPerSecond = 2048 }, DataDirectory);
+
+        limited.Should().Contain("--limit-upload=2048");
+        limited.IndexOf("--limit-upload=2048").Should().BeLessThan(limited.IndexOf("--"));
+
+        BackupExecutor.BackupArguments(Request(), DataDirectory).Should().NotContain(a => a.StartsWith("--limit-upload", StringComparison.Ordinal));
+        BackupExecutor.BackupArguments(Request() with { UploadLimitKiBPerSecond = 0 }, DataDirectory)
+            .Should().NotContain(a => a.StartsWith("--limit-upload", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheUploadLimit_ReachesTheBackupCommand_AndNotTheOtherResticCommands()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic();
+
+        await Executor().RunAsync(Request() with { UploadLimitKiBPerSecond = 512 }, new FakeJobSecrets(), null, Ct);
+
+        var calls = await Calls();
+        calls.Where(c => c[0].Contains("backup", StringComparison.Ordinal) || c.Contains("backup")).Should().NotBeEmpty();
+        calls.Where(c => c.Contains("--limit-upload=512")).Should().ContainSingle().Which.Should().Contain("backup");
+    }
+
+    [Fact]
     public void UnderWindows_TheBackupReadsAVolumeSnapshot()
     {
         var arguments = BackupExecutor.BackupArguments(Request(), DataDirectory);

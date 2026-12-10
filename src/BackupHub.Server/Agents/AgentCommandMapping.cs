@@ -1,4 +1,5 @@
 using BackupHub.Application.Agents;
+using BackupHub.Application.Jobs;
 using BackupHub.Contracts.V1;
 using DirectoryListing = BackupHub.Application.Agents.DirectoryListing;
 using FsEntry = BackupHub.Application.Agents.FsEntry;
@@ -52,8 +53,53 @@ internal static class AgentCommandMapping
         };
         definition.Sources.Add(run.Sources);
         definition.Excludes.Add(run.Excludes);
+        if (run.Bandwidth is { } bandwidth)
+        {
+            definition.Bandwidth = ToBandwidth(bandwidth);
+        }
+
         return definition;
     }
+
+    /// <summary>The job's upload limit: 0 means unlimited, the times are minutes since midnight, the days a mask (Monday is bit 0).</summary>
+    private static BandwidthLimit ToBandwidth(BandwidthLimitDto limit)
+    {
+        var message = new BandwidthLimit
+        {
+            DefaultKibPerSecond = limit.DefaultKiBPerSecond ?? 0,
+            TimeZone = limit.TimeZone,
+        };
+        foreach (var window in limit.Windows)
+        {
+            message.Windows.Add(new BandwidthWindow
+            {
+                StartMinute = Minutes(window.Start),
+                EndMinute = Minutes(window.End),
+                Days = window.Days.Aggregate(0, (mask, name) => mask | DayBit(name)),
+                KibPerSecond = window.KiBPerSecond ?? 0,
+            });
+        }
+
+        return message;
+    }
+
+    private static int Minutes(string time)
+    {
+        var parsed = TimeOnly.ParseExact(time, "HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        return (parsed.Hour * 60) + parsed.Minute;
+    }
+
+    private static int DayBit(string name) => name switch
+    {
+        "mon" => 1,
+        "tue" => 2,
+        "wed" => 4,
+        "thu" => 8,
+        "fri" => 16,
+        "sat" => 32,
+        "sun" => 64,
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown day."),
+    };
 
     public static AgentReply? ToReply(CommandResponse response)
     {

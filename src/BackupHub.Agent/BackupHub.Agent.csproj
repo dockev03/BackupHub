@@ -6,6 +6,9 @@
     <!-- The packaged targets (W05, deploy/agent/package.sh). Declared so that the locked restore knows their runtime packs. -->
     <RuntimeIdentifiers>linux-x64;linux-arm64;win-x64</RuntimeIdentifiers>
     <AgentBrandValidate>true</AgentBrandValidate>
+    <!-- The Windows agent reads the IANA time zone of a bandwidth window (F12, Europe/Paris) through the system ICU (Windows 11
+         has it); invariant mode, kept for Linux and macOS (no libicu needed), cannot resolve it on Windows. -->
+    <InvariantGlobalization Condition="$(RuntimeIdentifier.StartsWith('win'))">false</InvariantGlobalization>
     <!-- LibraryImport (Browsing/NativePaths.cs): realpath/access on Unix, GetFinalPathNameByHandle on Windows. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName Condition="'$(AgentBinaryName)' != ''">$(AgentBinaryName)</AssemblyName>

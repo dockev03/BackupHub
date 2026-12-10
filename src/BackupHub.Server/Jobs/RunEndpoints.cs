@@ -20,10 +20,48 @@ internal static class RunEndpoints
 {
     public static IEndpointRouteBuilder MapRunEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/runs", ListAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
+        endpoints.MapGet("/api/v1/runs/{id:guid}", GetAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         endpoints.MapPost("/api/v1/jobs/{id:guid}/run", RunAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         endpoints.MapPost("/api/v1/runs/{id:guid}/cancel", CancelAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         return endpoints;
     }
+
+    /// <summary>
+    /// The runs of the tenant, latest first, optionally of one job and/or one agent. Pages of <c>pageSize</c> (50 by
+    /// default, 1 to 200); <c>nextPageToken</c> is handed back as <c>pageToken</c> for the next page.
+    /// </summary>
+    private static async Task<IResult> ListAsync(
+        Guid? jobId,
+        Guid? agentId,
+        int? pageSize,
+        string? pageToken,
+        IJobRuns runs,
+        CancellationToken cancellationToken)
+    {
+        var size = pageSize ?? RunPaging.DefaultPageSize;
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        if (size is < 1 or > RunPaging.MaxPageSize)
+        {
+            errors["pageSize"] = [$"Between 1 and {RunPaging.MaxPageSize}."];
+        }
+
+        RunPageCursor? after = null;
+        if (pageToken is not null && !RunPageCursor.TryParse(pageToken, out after))
+        {
+            errors["pageToken"] = ["Not a token this server issued."];
+        }
+
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        return Results.Ok(await runs.ListAsync(jobId, agentId, size, after, cancellationToken));
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, IJobRuns runs, CancellationToken cancellationToken) =>
+        await runs.GetAsync(id, cancellationToken) is { } run ? Results.Ok(run) : Results.NotFound();
 
     /// <summary>
     /// 202 with the run id once the agent accepted the run: it goes on on the agent and reports by events. The run is
@@ -54,7 +92,7 @@ internal static class RunEndpoints
             return Problem(StatusCodes.Status409Conflict, RunErrorCodes.JobDisabled, "The job is disabled.");
         }
 
-        var request = new RunJobNowRequest(job.Id, job.Name, job.Enabled, job.Sources, job.Excludes, job.DestinationId);
+        var request = new RunJobNowRequest(job.Id, job.Name, job.Enabled, job.Sources, job.Excludes, job.DestinationId, job.Bandwidth);
         var result = await commands.RunJobNowAsync(tenant.TenantId, job.AgentId, request, cancellationToken);
         var runId = result.Reply?.Status == AgentReplyStatus.Ok ? result.Reply.RunId : null;
         if (runId is { } accepted)
@@ -191,6 +229,12 @@ internal static class RunEndpoints
 }
 
 internal sealed record RunStartedResponse(Guid RunId);
+
+internal static class RunPaging
+{
+    public const int DefaultPageSize = 50;
+    public const int MaxPageSize = 200;
+}
 
 internal static class RunErrorCodes
 {

@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Windows reads IANA time zones (Europe/Paris) through ICU: invariant mode, kept everywhere else, cannot (F12, 04d-2). -->
+    <InvariantGlobalization Condition="$([MSBuild]::IsOSPlatform('Windows'))">false</InvariantGlobalization>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\BackupHub.Domain\BackupHub.Domain.csproj" />
   </ItemGroup>

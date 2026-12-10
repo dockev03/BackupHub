@@ -35,7 +35,14 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
     /// <summary>Starts a run unless one is in progress.</summary>
     /// <param name="secrets">Fetches the job secrets on the channel of the stream the request came from.</param>
     /// <returns>The id of the new run (UUID v7), or null when the agent is busy or stopping.</returns>
-    public Guid? TryStart(Guid jobId, IReadOnlyList<string> sources, IReadOnlyList<string> excludes, RunTrigger trigger, IJobSecretsClient secrets)
+    /// <param name="bandwidth">The job's upload limit; the limit that applies is worked out here, at the start, and kept for the whole run.</param>
+    public Guid? TryStart(
+        Guid jobId,
+        IReadOnlyList<string> sources,
+        IReadOnlyList<string> excludes,
+        RunTrigger trigger,
+        IJobSecretsClient secrets,
+        BandwidthLimit? bandwidth = null)
     {
         ArgumentNullException.ThrowIfNull(sources);
         ArgumentNullException.ThrowIfNull(excludes);
@@ -49,9 +56,20 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
 
             var run = new ActiveRun(Guid.CreateVersion7(timeProvider.GetUtcNow()), new CancellationTokenSource());
             _current = run;
-            var request = new BackupRequest(jobId, run.RunId, [.. sources], [.. excludes]);
+            var uploadLimit = BandwidthPlan.Resolve(bandwidth, timeProvider.GetUtcNow(), out var timeZoneUnknown);
+            if (timeZoneUnknown)
+            {
+                LogTimeZoneUnknown(logger, jobId);
+            }
+
+            var request = new BackupRequest(jobId, run.RunId, [.. sources], [.. excludes], uploadLimit);
             run.Completion = Task.Run(() => RunAsync(run, request, trigger, secrets), CancellationToken.None);
             LogStarted(logger, jobId, run.RunId, trigger);
+            if (uploadLimit is { } limit)
+            {
+                LogUploadLimit(logger, run.RunId, limit);
+            }
+
             return run.RunId;
         }
     }
@@ -165,6 +183,12 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}: run {RunId} started ({Trigger})")]
     private static partial void LogStarted(ILogger logger, Guid jobId, Guid runId, RunTrigger trigger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Run {RunId}: upload limited to {KiBPerSecond} KiB/s")]
+    private static partial void LogUploadLimit(ILogger logger, Guid runId, int kiBPerSecond);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}: the time zone of the bandwidth windows is unknown on this machine, only the default limit applies")]
+    private static partial void LogTimeZoneUnknown(ILogger logger, Guid jobId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run {RunId}: cancellation requested")]
     private static partial void LogCancelling(ILogger logger, Guid runId);

@@ -97,6 +97,7 @@ message ServerMessage {
 
 // What a job backs up. The paths and patterns are checked again by the agent (SECURITY.md S4).
 // Fields 6 to 10 (cron, timezone, retention, pre_hook, post_hook) and 12 (tags) come with the schedule (phase 05).
+// Field 13 (bandwidth) is the upload limit of the job (F12), worked out by the agent when a run starts.
 message JobDefinition {
   string job_id = 1;
   string name = 2;
@@ -104,6 +105,24 @@ message JobDefinition {
   repeated string sources = 4;          // absolute paths, inside the agent's roots
   repeated string excludes = 5;         // restic --exclude patterns
   string destination_id = 11;
+  BandwidthLimit bandwidth = 13;        // absent: the upload is not limited
+}
+
+// The upload limit of a job: restic --limit-upload, in KiB/s. 0 means unlimited. The agent reads the windows in
+// time_zone, takes the first one that holds the current time and day, and falls back to the default limit.
+message BandwidthLimit {
+  int32 default_kib_per_second = 1;     // outside every window; 0 = unlimited
+  string time_zone = 2;                 // IANA identifier
+  repeated BandwidthWindow windows = 3; // at most 16, without overlap (the server checks, the agent does not rely on it)
+}
+
+// [start_minute, end_minute) in minutes since midnight (0 to 1439). An end not after the start crosses midnight: the
+// window belongs to the days of its start and its part after midnight falls on the next day.
+message BandwidthWindow {
+  int32 start_minute = 1;
+  int32 end_minute = 2;
+  int32 days = 3;                       // bit 0 = Monday ... bit 6 = Sunday
+  int32 kib_per_second = 4;             // 0 = unlimited in this window
 }
 
 message RunJobNow {

@@ -192,6 +192,42 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheJobsUploadLimit_IsWorkedOutAtTheStart_AndGivenToRestic()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var arguments = Path.Combine(_directory, "backup-arguments");
+        FakeRestic($"""
+            echo "$@" > "{arguments}"
+            echo '{ResticOutputTests.SummaryLine}'
+            exit 0
+            """);
+        var job = Job();
+        job.Bandwidth = new BandwidthLimit { DefaultKibPerSecond = 1536, TimeZone = "Europe/Paris" };
+
+        await StartAsync(job: job);
+        await FinishedRunAsync();
+
+        (await File.ReadAllTextAsync(arguments, Ct)).Should().Contain("--limit-upload=1536");
+    }
+
+    [Fact]
+    public async Task AJobWithoutLimit_GivesResticNoLimit()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var arguments = Path.Combine(_directory, "backup-arguments");
+        FakeRestic($"""
+            echo "$@" > "{arguments}"
+            echo '{ResticOutputTests.SummaryLine}'
+            exit 0
+            """);
+
+        await StartAsync();
+        await FinishedRunAsync();
+
+        (await File.ReadAllTextAsync(arguments, Ct)).Should().NotContain("--limit-upload");
+    }
+
+    [Fact]
     public async Task ASecondRun_IsBusy_AndCancelRun_StopsResticWithSigint()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");

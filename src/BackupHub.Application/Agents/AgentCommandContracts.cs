@@ -1,5 +1,7 @@
 using System.Threading.Channels;
 
+using BackupHub.Application.Jobs;
+
 namespace BackupHub.Application.Agents;
 
 /// <summary>
@@ -41,7 +43,8 @@ public sealed record RunJobNowRequest(
     bool Enabled,
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Excludes,
-    Guid DestinationId) : AgentRequest;
+    Guid DestinationId,
+    BandwidthLimitDto? Bandwidth = null) : AgentRequest;
 
 /// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
 public sealed record CancelRunRequest(Guid RunId) : AgentRequest;

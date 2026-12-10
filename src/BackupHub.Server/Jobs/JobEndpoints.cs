@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using BackupHub.Application.Jobs;
+using BackupHub.Domain.Jobs;
 using BackupHub.Server.Auth;
 
 namespace BackupHub.Server.Jobs;
@@ -72,7 +73,7 @@ internal static class JobEndpoints
             return Results.Unauthorized();
         }
 
-        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes);
+        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth);
         var result = await jobs.UpdateAsync(id, input, userId, cancellationToken);
         return result.Outcome == JobOutcome.Done ? Results.Ok(result.Job) : Refused(result);
     }
@@ -89,7 +90,7 @@ internal static class JobEndpoints
     }
 
     private static JobInput ToInput(CreateJobRequest request) =>
-        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes);
+        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth);
 
     private static IResult Refused(JobResult result) => result.Outcome switch
     {
@@ -119,10 +120,10 @@ internal static class JobEndpoints
 }
 
 /// <param name="Enabled">Defaults to true.</param>
-internal sealed record CreateJobRequest(Guid? AgentId, Guid? DestinationId, string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes);
+internal sealed record CreateJobRequest(Guid? AgentId, Guid? DestinationId, string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
 
 /// <summary>The agent and the destination of a job do not change (decision 04b).</summary>
-internal sealed record UpdateJobRequest(string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes);
+internal sealed record UpdateJobRequest(string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
 
 /// <param name="Password">The restic password, shown this once: the user keeps it outside the application.</param>
 internal sealed record CreatedRepositoryResponse(Guid Id, string Path, string Password);

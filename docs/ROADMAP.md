@@ -48,7 +48,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 04c-1 | Exécuteur restic de l'agent : client `GetJobSecrets`, contrôle local des sources (liens résolus), séquence `snapshots` -> `init` -> `backup --json`, lecture de `status`/`summary` | L | Fait |
 | 04c-2 | Contrat `RunJobNow`/`CancelRun`/`JobEvent`, file à un run (`ERROR_BUSY`), progression limitée à 1/s, annulation (signal puis kill) | L | Fait |
 | 04d-1 | `RunJobNow` et `CancelRun` côté serveur (API auditée), stockage idempotent des `JobRun`, état `Lost` | L | Fait |
-| 04d-2 | Bande passante (F12 : limite par job et plages horaires, `--limit-upload`), API de lecture des runs | M | À faire |
+| 04d-2 | Bande passante (F12 : limite par job, plages horaires et jours, `--limit-upload`), API de lecture des runs | M | Fait |
 | 04e | Front : Jobs et Exécutions (progression en temps réel), `docs/RESTORE-MANUAL.md`, `v0.4.0` | M | À faire |
 | 05a | Planification, rétention, exécution hors ligne | L | À faire |
 | 05b | Hooks, quotas et espace (F13) | M | À faire |

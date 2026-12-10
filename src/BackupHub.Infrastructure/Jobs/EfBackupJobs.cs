@@ -189,12 +189,19 @@ internal sealed class EfBackupJobs(
     private static Validation Validate(Agent agent, JobInput input)
     {
         var windows = string.Equals(agent.Os, "windows", StringComparison.Ordinal);
-        if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var settings, out var errors))
+        var bandwidthValid = BandwidthLimit.TryCreate(input.Bandwidth, out var bandwidth, out var bandwidthErrors);
+        if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors) || !bandwidthValid)
         {
+            foreach (var (field, messages) in bandwidthErrors)
+            {
+                errors[field] = messages;
+            }
+
             return new Validation(new JobResult(JobOutcome.Invalid, Errors: errors), null);
         }
 
-        var outside = settings!.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
+        var settings = created! with { Bandwidth = bandwidth };
+        var outside = settings.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
         return outside.Length > 0
             ? new Validation(new JobResult(JobOutcome.SourceOutsideRoots, Errors: new Dictionary<string, string[]> { ["sources"] = outside }), null)
             : new Validation(null, settings);
@@ -232,9 +239,21 @@ internal sealed class EfBackupJobs(
         job.Enabled,
         job.Sources,
         job.Excludes,
+        ToDto(job.Bandwidth),
         job.Revision,
         job.CreatedAt,
         job.UpdatedAt);
+
+    private static BandwidthLimitDto? ToDto(BandwidthLimit? limit) => limit is null
+        ? null
+        : new BandwidthLimitDto(
+            limit.DefaultKiBPerSecond,
+            limit.TimeZone,
+            [.. limit.Windows.Select(w => new BandwidthWindowDto(
+                w.Start.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                w.End.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+                BandwidthLimit.DayNames(w.Days),
+                w.KiBPerSecond))]);
 
     private sealed record Validation(JobResult? Refusal, JobSettings? Settings);
 }

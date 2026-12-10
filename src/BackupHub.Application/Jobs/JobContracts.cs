@@ -1,6 +1,14 @@
+using BackupHub.Domain.Jobs;
+
 namespace BackupHub.Application.Jobs;
 
-/// <summary>A backup job as the API shows it.</summary>
+/// <summary>A window of a job's upload limit as the API shows it: <c>Days</c> are <c>mon</c> to <c>sun</c>, <c>KiBPerSecond</c> null means unlimited.</summary>
+public sealed record BandwidthWindowDto(string Start, string End, IReadOnlyList<string> Days, int? KiBPerSecond);
+
+/// <summary>The upload limit of a job (F12): a default (null = unlimited) and windows read in <c>TimeZone</c>.</summary>
+public sealed record BandwidthLimitDto(int? DefaultKiBPerSecond, string TimeZone, IReadOnlyList<BandwidthWindowDto> Windows);
+
+/// <summary>A backup job as the API shows it. <c>Bandwidth</c> is null when the upload is not limited.</summary>
 public sealed record BackupJobDto(
     Guid Id,
     Guid AgentId,
@@ -9,12 +17,13 @@ public sealed record BackupJobDto(
     bool Enabled,
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Excludes,
+    BandwidthLimitDto? Bandwidth,
     int Revision,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
 /// <summary>The editable fields of a job, as received; validated by the use case against the agent's platform and roots.</summary>
-public sealed record JobInput(string? Name, bool Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes);
+public sealed record JobInput(string? Name, bool Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
 
 public enum JobOutcome
 {
