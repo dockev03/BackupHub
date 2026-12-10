@@ -639,7 +639,8 @@
         "folderHint": "Un dossier sélectionné comprend tout son contenu.",
         "remove": "Retirer {{path}} de la sélection",
         "clear": "Tout désélectionner",
-        "listLabel": "Éléments sélectionnés"
+        "listLabel": "Éléments sélectionnés",
+        "createJob": "Créer un job avec cette sélection"
       }
     }
   },
@@ -761,6 +762,221 @@
         "destination_not_found": "Cette destination n’existe plus.",
         "unknown": "Le test a échoué pour une raison inattendue."
       }
+    }
+  },
+  "jobs": {
+    "title": "Jobs",
+    "loading": "Chargement…",
+    "failed": "Impossible de charger les jobs.",
+    "empty": "Aucun job pour l’instant. Un job décrit quoi sauvegarder, sur quel agent et vers quelle destination.",
+    "add": "Nouveau job",
+    "cancel": "Annuler",
+    "disabled": "Désactivé",
+    "neverRun": "Jamais exécuté",
+    "unknownAgent": "Agent inconnu",
+    "unknownDestination": "Destination inconnue",
+    "fields": {
+      "name": "Nom",
+      "agent": "Agent",
+      "destination": "Destination",
+      "sources": "Sources",
+      "excludes": "Exclusions",
+      "enabled": "Job activé",
+      "bandwidth": "Limite d’envoi"
+    },
+    "actions": {
+      "run": "Exécuter maintenant",
+      "runFor": "Exécuter maintenant le job {{name}}",
+      "edit": "Modifier",
+      "editFor": "Modifier le job {{name}}",
+      "delete": "Supprimer",
+      "deleteFor": "Supprimer le job {{name}}"
+    },
+    "run": {
+      "errors": {
+        "job_disabled": "Ce job est désactivé : activez-le pour l’exécuter.",
+        "run_in_progress": "L’agent exécute déjà une sauvegarde. Réessayez quand elle sera terminée.",
+        "agent_offline": "L’agent est hors ligne : le job ne peut pas être lancé.",
+        "agent_error": "L’agent a refusé de lancer le job.",
+        "timeout": "L’agent n’a pas répondu à temps.",
+        "generic": "Impossible de lancer le job."
+      }
+    },
+    "delete": {
+      "title": "Supprimer le job {{name}} ?",
+      "body": "Le job ne s’exécutera plus. Le dépôt, les sauvegardes déjà faites et l’historique des exécutions sont conservés.",
+      "confirm": "Supprimer le job",
+      "failed": "Impossible de supprimer le job."
+    },
+    "editor": {
+      "createTitle": "Nouveau job",
+      "editTitle": "Modifier le job",
+      "create": "Créer le job",
+      "save": "Enregistrer",
+      "chooseAgent": "Choisir un agent",
+      "chooseDestination": "Choisir une destination",
+      "targetFixed": "L’agent et la destination ne changent pas après la création : une autre cible est un autre job.",
+      "noDestination": "Aucune destination connectée : autorisez d’abord une destination dans la page Destinations.",
+      "sourcesPlaceholder": "/srv/documents",
+      "sourcesHelp": "Un chemin absolu par ligne, dans les dossiers autorisés de l’agent. Vous pouvez aussi partir d’une sélection dans l’onglet Fichiers de l’agent.",
+      "roots": "Dossiers autorisés :",
+      "excludesPlaceholder": "*.tmp",
+      "excludesHelp": "Un motif restic par ligne (facultatif)."
+    },
+    "errors": {
+      "name": "Donnez un nom de 64 caractères au plus.",
+      "sources": "Indiquez au moins une source.",
+      "sourceRelative": "Chaque source doit être un chemin absolu (par exemple /srv/documents ou D:\\Documents).",
+      "tooManySources": "{{max}} sources au plus.",
+      "tooManyExcludes": "{{max}} exclusions au plus.",
+      "patternLength": "Un motif d’exclusion fait {{max}} caractères au plus.",
+      "api": {
+        "generic": "Impossible d’enregistrer le job.",
+        "name_taken": "Un autre job de cet agent porte déjà ce nom.",
+        "agent_not_found": "Cet agent n’existe pas.",
+        "agent_revoked": "Cet agent est révoqué.",
+        "destination_not_found": "Cette destination n’existe pas.",
+        "destination_not_connected": "Cette destination n’a pas encore de token : autorisez-la d’abord.",
+        "source_outside_roots": "Une source est en dehors des dossiers autorisés de l’agent."
+      }
+    },
+    "days": {
+      "mon": "Lun",
+      "tue": "Mar",
+      "wed": "Mer",
+      "thu": "Jeu",
+      "fri": "Ven",
+      "sat": "Sam",
+      "sun": "Dim"
+    },
+    "dayPresets": {
+      "weekdays": "Jours ouvrés",
+      "weekend": "Week-end",
+      "everyday": "Tous les jours"
+    },
+    "bandwidth": {
+      "title": "Limite d’envoi",
+      "limit": "Limiter la vitesse d’envoi",
+      "unlimited": "Illimité",
+      "unlimitedHelp": "Sans limite, l’envoi utilise toute la bande passante disponible.",
+      "unlimitedPlaceholder": "Illimité",
+      "unit": "Unité",
+      "units": {
+        "kib": "Kio/s",
+        "mib": "Mio/s"
+      },
+      "rate": {
+        "kib": "{{value}} Kio/s",
+        "mib": "{{value}} Mio/s"
+      },
+      "defaultRate": "Limite en dehors des plages",
+      "windowRate": "Limite dans la plage",
+      "timeZone": "Fuseau horaire",
+      "help": "De {{min}} Kio/s à 1 Tio/s ; laissez vide pour ne pas limiter. La limite est calculée au démarrage du run et ne change pas en cours de route.",
+      "windows": "Plages horaires",
+      "windowN": "Plage {{number}}",
+      "addWindow": "Ajouter une plage",
+      "remove": "Retirer",
+      "removeWindow": "Retirer la plage {{number}}",
+      "from": "De",
+      "to": "À",
+      "days": "Jours",
+      "presets": "Raccourcis de jours",
+      "summaryDefault": "{{rate}} par défaut",
+      "summaryWindow": "{{rate}} de {{start}} à {{end}} ({{days}})",
+      "issues": {
+        "defaultRange": "La limite doit être comprise entre 1 Kio/s et 1 Tio/s.",
+        "windowRange": "La limite de la plage doit être comprise entre 1 Kio/s et 1 Tio/s.",
+        "time": "Indiquez des heures valides (HH:mm).",
+        "sameTime": "Le début et la fin ne peuvent pas être identiques.",
+        "noDay": "Choisissez au moins un jour.",
+        "overlap": "Cette plage chevauche une autre plage.",
+        "tooMany": "16 plages au plus.",
+        "timeZone": "Indiquez un fuseau horaire."
+      }
+    },
+    "repository": {
+      "title": "Mot de passe du dépôt",
+      "warning": "Ce mot de passe chiffre vos sauvegardes. Notez-le maintenant : sans lui, elles ne peuvent pas être restaurées, même avec les outils restic et rclone.",
+      "path": "Chemin du dépôt",
+      "password": "Mot de passe",
+      "later": "Vous pourrez le révéler à nouveau depuis la page Destinations avec un code de votre second facteur.",
+      "copy": "Copier",
+      "copied": "Copié",
+      "copyFailed": "La copie a échoué : sélectionnez le mot de passe et copiez-le à la main.",
+      "saved": "Je l’ai noté"
+    }
+  },
+  "runs": {
+    "title": "Exécutions",
+    "loading": "Chargement…",
+    "failed": "Impossible de charger les exécutions.",
+    "empty": "Aucune exécution pour l’instant. Lancez un job depuis la page Jobs.",
+    "emptyFiltered": "Aucune exécution ne correspond à ces filtres.",
+    "deletedJob": "Job supprimé",
+    "unknownAgent": "Agent inconnu",
+    "loadMore": "Charger plus",
+    "columns": {
+      "job": "Job",
+      "agent": "Agent",
+      "status": "Statut",
+      "started": "Début",
+      "duration": "Durée",
+      "added": "Données ajoutées",
+      "actions": "Actions"
+    },
+    "filters": {
+      "job": "Filtrer par job",
+      "agent": "Filtrer par agent",
+      "allJobs": "Tous les jobs",
+      "allAgents": "Tous les agents"
+    },
+    "status": {
+      "Running": "En cours",
+      "Succeeded": "Réussie",
+      "Failed": "Échec",
+      "Cancelled": "Annulée",
+      "Lost": "Perdue"
+    },
+    "trigger": {
+      "Manual": "Manuelle",
+      "Scheduled": "Planifiée"
+    },
+    "progress": {
+      "label": "Progression de la sauvegarde",
+      "waiting": "En attente de la première mesure…",
+      "summary": "{{percent}} % · {{bytes}} sur {{total}} · {{files}} fichiers",
+      "remaining": "{{time}} restantes"
+    },
+    "cancel": {
+      "action": "Annuler",
+      "for": "Annuler l’exécution du job {{name}}",
+      "errors": {
+        "run_not_running": "Cette exécution n’est plus en cours.",
+        "agent_offline": "L’agent est hors ligne : l’annulation n’a pas pu être envoyée.",
+        "agent_error": "L’agent a refusé l’annulation.",
+        "timeout": "L’agent n’a pas répondu à temps.",
+        "generic": "Impossible d’annuler l’exécution."
+      }
+    },
+    "detail": {
+      "title": "Exécution de {{name}}",
+      "job": "Job",
+      "agent": "Agent",
+      "trigger": "Déclenchement",
+      "started": "Début",
+      "finished": "Fin",
+      "duration": "Durée",
+      "snapshot": "Snapshot",
+      "filesNew": "Fichiers nouveaux",
+      "filesChanged": "Fichiers modifiés",
+      "filesUnmodified": "Fichiers inchangés",
+      "dataAdded": "Données ajoutées",
+      "totalProcessed": "Total traité",
+      "error": "Erreur",
+      "warning": "Avertissement",
+      "lostHelp": "Plus de nouvelles de l’agent : l’exécution reprendra si elle est encore en cours.",
+      "close": "Fermer"
     }
   }
 }

@@ -2,6 +2,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { reportUnauthorized } from '@/api/client'
 import { refreshMe } from '@/auth/session'
+import { jobsKey } from '@/jobs/jobsApi'
+import { runProgressKey, runsKey, type RunProgress } from '@/runs/runsApi'
 
 /** GET /api/v1/events: Server-Sent Events of the session's tenant (ADR-0015). */
 export const serverEventsPath = '/api/v1/events'
@@ -17,6 +19,66 @@ export interface AgentPresenceEvent {
   state: AgentPresenceState
   /** ISO 8601. */
   at: string
+}
+
+/** `event: run` (04e): a run started, progressed or ended. Numbers and identifiers only. */
+export interface RunLiveEvent {
+  runId: string
+  jobId: string
+  agentId: string
+  kind: 'started' | 'progress' | 'finished'
+  status: string | null
+  at: string
+  progress: RunProgress | null
+}
+
+const runKinds: readonly string[] = ['started', 'progress', 'finished']
+
+/** The event, or `undefined` when the data is not a well-formed run event (ignored). */
+export function parseRunEvent(data: string): RunLiveEvent | undefined {
+  let value: unknown
+  try {
+    value = JSON.parse(data)
+  } catch {
+    return undefined
+  }
+  if (typeof value !== 'object' || value === null) {
+    return undefined
+  }
+  const { runId, jobId, agentId, kind, status, at, progress } = value as Record<string, unknown>
+  if (
+    typeof runId !== 'string' ||
+    typeof jobId !== 'string' ||
+    typeof agentId !== 'string' ||
+    typeof kind !== 'string' ||
+    !runKinds.includes(kind) ||
+    typeof at !== 'string'
+  ) {
+    return undefined
+  }
+  const numbers = (progress ?? null) as Record<string, unknown> | null
+  const valid =
+    numbers !== null &&
+    typeof numbers === 'object' &&
+    [
+      'percentDone',
+      'filesDone',
+      'totalFiles',
+      'bytesDone',
+      'totalBytes',
+      'errorCount',
+      'secondsElapsed',
+      'secondsRemaining',
+    ].every((key) => typeof numbers[key] === 'number')
+  return {
+    runId,
+    jobId,
+    agentId,
+    kind: kind as RunLiveEvent['kind'],
+    status: typeof status === 'string' ? status : null,
+    at,
+    progress: valid ? (numbers as unknown as RunProgress) : null,
+  }
 }
 
 const states: readonly string[] = ['online', 'offline', 'revoked'] satisfies AgentPresenceState[]
@@ -70,6 +132,25 @@ export function useServerEvents(): void {
       }
     }
 
+    const onRun = (event: MessageEvent<string>) => {
+      const run = parseRunEvent(event.data)
+      if (run === undefined) {
+        return
+      }
+      if (run.kind === 'progress') {
+        if (run.progress !== null) {
+          client.setQueryData(runProgressKey(run.runId), run.progress)
+        }
+        return
+      }
+      if (run.kind === 'finished') {
+        client.removeQueries({ queryKey: runProgressKey(run.runId) })
+      }
+      // The API stays the source of truth: a start or an end changes the lists, so they are read again.
+      void client.invalidateQueries({ queryKey: runsKey })
+      void client.invalidateQueries({ queryKey: jobsKey })
+    }
+
     const scheduleReopen = () => {
       if (disposed) {
         return
@@ -82,6 +163,7 @@ export function useServerEvents(): void {
       const current = new EventSource(serverEventsPath)
       source = current
       current.addEventListener('agent', onAgent)
+      current.addEventListener('run', onRun)
       current.addEventListener('ping', () => {
         delay = reopenDelayMs.initial
       })

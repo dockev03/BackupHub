@@ -639,7 +639,8 @@
         "folderHint": "A selected folder includes everything inside it.",
         "remove": "Remove {{path}} from the selection",
         "clear": "Clear the selection",
-        "listLabel": "Selected items"
+        "listLabel": "Selected items",
+        "createJob": "Create a job with this selection"
       }
     }
   },
@@ -761,6 +762,221 @@
         "destination_not_found": "This destination no longer exists.",
         "unknown": "The test failed for an unexpected reason."
       }
+    }
+  },
+  "jobs": {
+    "title": "Jobs",
+    "loading": "Loading…",
+    "failed": "Could not load the jobs.",
+    "empty": "No job yet. A job describes what to back up, on which agent and to which destination.",
+    "add": "New job",
+    "cancel": "Cancel",
+    "disabled": "Disabled",
+    "neverRun": "Never run",
+    "unknownAgent": "Unknown agent",
+    "unknownDestination": "Unknown destination",
+    "fields": {
+      "name": "Name",
+      "agent": "Agent",
+      "destination": "Destination",
+      "sources": "Sources",
+      "excludes": "Exclusions",
+      "enabled": "Job enabled",
+      "bandwidth": "Upload limit"
+    },
+    "actions": {
+      "run": "Run now",
+      "runFor": "Run the job {{name}} now",
+      "edit": "Edit",
+      "editFor": "Edit the job {{name}}",
+      "delete": "Delete",
+      "deleteFor": "Delete the job {{name}}"
+    },
+    "run": {
+      "errors": {
+        "job_disabled": "This job is disabled: enable it to run it.",
+        "run_in_progress": "The agent is already running a backup. Try again once it has finished.",
+        "agent_offline": "The agent is offline: the job cannot be started.",
+        "agent_error": "The agent refused to start the job.",
+        "timeout": "The agent did not answer in time.",
+        "generic": "Could not start the job."
+      }
+    },
+    "delete": {
+      "title": "Delete the job {{name}}?",
+      "body": "The job will no longer run. The repository, the backups already made and the run history are kept.",
+      "confirm": "Delete the job",
+      "failed": "Could not delete the job."
+    },
+    "editor": {
+      "createTitle": "New job",
+      "editTitle": "Edit the job",
+      "create": "Create the job",
+      "save": "Save",
+      "chooseAgent": "Choose an agent",
+      "chooseDestination": "Choose a destination",
+      "targetFixed": "The agent and the destination do not change after creation: another target is another job.",
+      "noDestination": "No connected destination: authorize one on the Destinations page first.",
+      "sourcesPlaceholder": "/srv/documents",
+      "sourcesHelp": "One absolute path per line, within the agent's allowed folders. You can also start from a selection in the agent's Files tab.",
+      "roots": "Allowed folders:",
+      "excludesPlaceholder": "*.tmp",
+      "excludesHelp": "One restic pattern per line (optional)."
+    },
+    "errors": {
+      "name": "Give a name of 64 characters at most.",
+      "sources": "Add at least one source.",
+      "sourceRelative": "Each source must be an absolute path (for example /srv/documents or D:\\Documents).",
+      "tooManySources": "{{max}} sources at most.",
+      "tooManyExcludes": "{{max}} exclusions at most.",
+      "patternLength": "An exclusion pattern is {{max}} characters at most.",
+      "api": {
+        "generic": "Could not save the job.",
+        "name_taken": "Another job of this agent already has this name.",
+        "agent_not_found": "This agent does not exist.",
+        "agent_revoked": "This agent is revoked.",
+        "destination_not_found": "This destination does not exist.",
+        "destination_not_connected": "This destination has no token yet: authorize it first.",
+        "source_outside_roots": "A source is outside the agent's allowed folders."
+      }
+    },
+    "days": {
+      "mon": "Mon",
+      "tue": "Tue",
+      "wed": "Wed",
+      "thu": "Thu",
+      "fri": "Fri",
+      "sat": "Sat",
+      "sun": "Sun"
+    },
+    "dayPresets": {
+      "weekdays": "Weekdays",
+      "weekend": "Weekend",
+      "everyday": "Every day"
+    },
+    "bandwidth": {
+      "title": "Upload limit",
+      "limit": "Limit the upload speed",
+      "unlimited": "Unlimited",
+      "unlimitedHelp": "Without a limit, the upload uses all the available bandwidth.",
+      "unlimitedPlaceholder": "Unlimited",
+      "unit": "Unit",
+      "units": {
+        "kib": "KiB/s",
+        "mib": "MiB/s"
+      },
+      "rate": {
+        "kib": "{{value}} KiB/s",
+        "mib": "{{value}} MiB/s"
+      },
+      "defaultRate": "Limit outside the windows",
+      "windowRate": "Limit inside the window",
+      "timeZone": "Time zone",
+      "help": "From {{min}} KiB/s to 1 TiB/s; leave empty for no limit. The limit is computed when the run starts and does not change during the run.",
+      "windows": "Time windows",
+      "windowN": "Window {{number}}",
+      "addWindow": "Add a window",
+      "remove": "Remove",
+      "removeWindow": "Remove window {{number}}",
+      "from": "From",
+      "to": "To",
+      "days": "Days",
+      "presets": "Day shortcuts",
+      "summaryDefault": "{{rate}} by default",
+      "summaryWindow": "{{rate}} from {{start}} to {{end}} ({{days}})",
+      "issues": {
+        "defaultRange": "The limit must be between 1 KiB/s and 1 TiB/s.",
+        "windowRange": "The window limit must be between 1 KiB/s and 1 TiB/s.",
+        "time": "Enter valid times (HH:mm).",
+        "sameTime": "The start and the end cannot be the same.",
+        "noDay": "Choose at least one day.",
+        "overlap": "This window overlaps another window.",
+        "tooMany": "16 windows at most.",
+        "timeZone": "Enter a time zone."
+      }
+    },
+    "repository": {
+      "title": "Repository password",
+      "warning": "This password encrypts your backups. Write it down now: without it they cannot be restored, even with the restic and rclone tools.",
+      "path": "Repository path",
+      "password": "Password",
+      "later": "You can reveal it again from the Destinations page with a code from your second factor.",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copying failed: select the password and copy it by hand.",
+      "saved": "I have saved it"
+    }
+  },
+  "runs": {
+    "title": "Runs",
+    "loading": "Loading…",
+    "failed": "Could not load the runs.",
+    "empty": "No run yet. Start a job from the Jobs page.",
+    "emptyFiltered": "No run matches these filters.",
+    "deletedJob": "Deleted job",
+    "unknownAgent": "Unknown agent",
+    "loadMore": "Load more",
+    "columns": {
+      "job": "Job",
+      "agent": "Agent",
+      "status": "Status",
+      "started": "Started",
+      "duration": "Duration",
+      "added": "Data added",
+      "actions": "Actions"
+    },
+    "filters": {
+      "job": "Filter by job",
+      "agent": "Filter by agent",
+      "allJobs": "All jobs",
+      "allAgents": "All agents"
+    },
+    "status": {
+      "Running": "Running",
+      "Succeeded": "Succeeded",
+      "Failed": "Failed",
+      "Cancelled": "Cancelled",
+      "Lost": "Lost"
+    },
+    "trigger": {
+      "Manual": "Manual",
+      "Scheduled": "Scheduled"
+    },
+    "progress": {
+      "label": "Backup progress",
+      "waiting": "Waiting for the first measure…",
+      "summary": "{{percent}}% · {{bytes}} of {{total}} · {{files}} files",
+      "remaining": "{{time}} left"
+    },
+    "cancel": {
+      "action": "Cancel",
+      "for": "Cancel the run of the job {{name}}",
+      "errors": {
+        "run_not_running": "This run is no longer running.",
+        "agent_offline": "The agent is offline: the cancellation could not be sent.",
+        "agent_error": "The agent refused the cancellation.",
+        "timeout": "The agent did not answer in time.",
+        "generic": "Could not cancel the run."
+      }
+    },
+    "detail": {
+      "title": "Run of {{name}}",
+      "job": "Job",
+      "agent": "Agent",
+      "trigger": "Trigger",
+      "started": "Started",
+      "finished": "Finished",
+      "duration": "Duration",
+      "snapshot": "Snapshot",
+      "filesNew": "New files",
+      "filesChanged": "Changed files",
+      "filesUnmodified": "Unchanged files",
+      "dataAdded": "Data added",
+      "totalProcessed": "Total processed",
+      "error": "Error",
+      "warning": "Warning",
+      "lostHelp": "No news from the agent: the run will resume if it is still going.",
+      "close": "Close"
     }
   }
 }

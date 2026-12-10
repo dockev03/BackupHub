@@ -282,6 +282,25 @@ describe('Files tab', () => {
       expect(await screen.findByText('2 éléments sélectionnés')).toBeInTheDocument()
     })
 
+    it('offers an administrator to create a job with the selection', async () => {
+      const user = userEvent.setup()
+      renderApp('/agents/a1?tab=files&path=%2Fsrv')
+      const panel = () => within(screen.getByRole('region', { name: 'Sélection' }))
+      await screen.findByRole('checkbox', { name: 'Sélectionner notes.txt' })
+      expect(
+        panel().queryByRole('link', { name: 'Créer un job avec cette sélection' }),
+      ).not.toBeInTheDocument()
+      await user.click(screen.getByRole('checkbox', { name: 'Sélectionner notes.txt' }))
+      await user.click(screen.getByRole('checkbox', { name: 'Sélectionner data' }))
+      const link = await waitFor(() =>
+        panel().getByRole('link', { name: 'Créer un job avec cette sélection' }),
+      )
+      expect(link).toHaveAttribute(
+        'href',
+        '/jobs?new=1&agent=a1&source=%2Fsrv%2Fnotes.txt&source=%2Fsrv%2Fdata',
+      )
+    })
+
     it('drops one item or all from the panel, which unticks the list', async () => {
       const user = userEvent.setup()
       renderApp('/agents/a1?tab=files&path=%2Fsrv')

@@ -19,6 +19,15 @@ afterEach(() => {
 })
 
 describe('apiRequest', () => {
+  it('reads an accepted answer without a body as undefined', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 202 }))),
+    )
+    document.cookie = 'XSRF-TOKEN=abc'
+    await expect(apiRequest<undefined>('/api/v1/runs/x/cancel', { method: 'POST' })).resolves.toBeUndefined()
+  })
+
   it('reads JSON and sends no anti-forgery header on a GET', async () => {
     const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(json({ ok: true })))
     vi.stubGlobal('fetch', fetchMock)

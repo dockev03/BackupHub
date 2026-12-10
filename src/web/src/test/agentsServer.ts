@@ -8,6 +8,8 @@ import type {
   LabelKind,
 } from '@/agents/agentsApi'
 import type { Destination, OAuthAvailability } from '@/destinations/destinationsApi'
+import type { BackupJob } from '@/jobs/jobsApi'
+import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
 import { respond, stubApi, type RecordedCall } from './renderApp'
 
@@ -29,6 +31,8 @@ export interface FakeAgentsServer {
   fsErrors: Record<string, { status: number; code: string }>
   /** Entries per page, 200 like the agent. */
   fsPageSize: number
+  /** The jobs list answers 500. */
+  failJobs?: boolean
   /** The destinations list answers 500. */
   failDestinations?: boolean
   /** Google Drive destinations of the tenant. */
@@ -37,6 +41,18 @@ export interface FakeAgentsServer {
   oauth: OAuthAvailability
   /** Answer of POST /destinations/{id}/test: HTTP status and JSON body (a problem carries its stable `code`). */
   testAnswer: { status: number; body: unknown }
+  /** Jobs of the tenant. */
+  jobs: BackupJob[]
+  /** Runs of the tenant, latest first. */
+  runs: JobRun[]
+  /** Runs per page of GET /runs (the page size asked for is ignored when smaller). */
+  runPageSize: number
+  /** Answer of POST /jobs/{id}/run. */
+  runAnswer: { status: number; body: unknown }
+  /** Answer of POST /runs/{id}/cancel. */
+  cancelAnswer: { status: number; body: unknown }
+  /** Repository returned with the next created job (null = the agent already had one). */
+  newRepository: { id: string; path: string; password: string } | null
   /** URL answered by POST /destinations/{id}/oauth/start. */
   authorizationUrl: string
 }
@@ -139,6 +155,12 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
       scope: 'drive.file',
     },
     testAnswer: { status: 200, body: { succeeded: true, code: 'ok', message: null, durationMs: 1234 } },
+    jobs: [],
+    runs: [],
+    runPageSize: 200,
+    runAnswer: { status: 202, body: { runId: 'run-new' } },
+    cancelAnswer: { status: 202, body: undefined },
+    newRepository: { id: 'repo-1', path: 'BackupHub/a1', password: 'p'.repeat(43) },
     authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
     ...overrides,
   }
@@ -220,6 +242,9 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
         nextPageToken: next < all.length ? String(next) : null,
       })
     }
+
+    const jobsHandled = handleJobs(server, method, path, params, body)
+    if (jobsHandled !== undefined) return jobsHandled
 
     const destinationHandled = handleDestinations(server, method, path, params, body)
     if (destinationHandled !== undefined) return destinationHandled
@@ -355,6 +380,101 @@ function handleDestinations(
   }
   if (action === undefined && method === 'DELETE') {
     list.splice(list.indexOf(found), 1)
+    return respond(undefined, 204)
+  }
+  return undefined
+}
+
+/** A job of the fake server. */
+export function job(id: string, name: string, overrides: Partial<BackupJob> = {}): BackupJob {
+  return {
+    id,
+    agentId: 'a1',
+    destinationId: 'd1',
+    name,
+    enabled: true,
+    sources: ['/srv/docs'],
+    excludes: [],
+    bandwidth: null,
+    revision: 1,
+    createdAt: '2026-12-09T10:00:00Z',
+    updatedAt: '2026-12-09T10:00:00Z',
+    ...overrides,
+  }
+}
+
+/** A run of the fake server. */
+export function run(id: string, jobId: string, overrides: Partial<JobRun> = {}): JobRun {
+  return {
+    id,
+    jobId,
+    agentId: 'a1',
+    trigger: 'Manual',
+    status: 'Succeeded',
+    startedAt: '2026-12-10T10:00:00Z',
+    finishedAt: '2026-12-10T10:01:00Z',
+    snapshotId: 'c'.repeat(64),
+    filesNew: 12,
+    filesChanged: 3,
+    filesUnmodified: 100,
+    dataAddedBytes: 5 * 1024 * 1024,
+    totalBytesProcessed: 50 * 1024 * 1024,
+    durationMs: 60_000,
+    errorMessage: null,
+    ...overrides,
+  }
+}
+
+function handleJobs(
+  server: FakeAgentsServer,
+  method: string,
+  path: string,
+  params: URLSearchParams,
+  body: unknown,
+): Response | undefined {
+  if (path === '/api/v1/runs' && method === 'GET') {
+    const wanted = server.runs
+      .filter((r) => params.get('jobId') === null || r.jobId === params.get('jobId'))
+      .filter((r) => params.get('agentId') === null || r.agentId === params.get('agentId'))
+    const size = Math.min(Number(params.get('pageSize') ?? '50'), server.runPageSize)
+    const start = Number(params.get('pageToken') ?? '0')
+    const next = start + size
+    return respond({
+      items: wanted.slice(start, next),
+      nextPageToken: next < wanted.length ? String(next) : null,
+    })
+  }
+  const cancel = /^\/api\/v1\/runs\/([^/]+)\/cancel$/.exec(path)
+  if (cancel !== null && method === 'POST')
+    return respond(server.cancelAnswer.body, server.cancelAnswer.status)
+
+  const match = /^\/api\/v1\/jobs(?:\/([^/]+)(?:\/(run))?)?$/.exec(path)
+  if (match === null) return undefined
+  const id = match[1]
+  if (id === undefined) {
+    if (method === 'GET')
+      return server.failJobs === true ? respond({ title: 'boom' }, 500) : respond(server.jobs)
+    if (method === 'POST') {
+      const request = body as Partial<BackupJob> & { name: string }
+      if (server.jobs.some((j) => j.name.toLowerCase() === request.name.toLowerCase())) {
+        return respond({ title: 'Another job of this agent has this name.', code: 'name_taken' }, 409)
+      }
+      const created = job(`job-${String(server.jobs.length + 1)}`, request.name, { ...request })
+      server.jobs.push(created)
+      return respond({ job: created, repository: server.newRepository }, 201)
+    }
+    return undefined
+  }
+  const found = server.jobs.find((j) => j.id === id)
+  if (found === undefined) return respond({ title: 'Not Found' }, 404)
+  if (match[2] === 'run' && method === 'POST') return respond(server.runAnswer.body, server.runAnswer.status)
+  if (method === 'GET') return respond(found)
+  if (method === 'PUT') {
+    Object.assign(found, body as Partial<BackupJob>, { revision: found.revision + 1 })
+    return respond(found)
+  }
+  if (method === 'DELETE') {
+    server.jobs.splice(server.jobs.indexOf(found), 1)
     return respond(undefined, 204)
   }
   return undefined
