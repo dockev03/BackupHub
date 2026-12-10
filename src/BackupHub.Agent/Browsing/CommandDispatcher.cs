@@ -1,4 +1,5 @@
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Jobs;
 using BackupHub.Contracts.V1;
 using Microsoft.Extensions.Logging;
 
@@ -6,10 +7,11 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c> and <c>TestDestination</c> gets <c>ERROR_UNSUPPORTED</c>. A few requests run at once;
-/// beyond, <c>ERROR_BUSY</c>.
+/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>RunJobNow</c> and <c>CancelRun</c> gets <c>ERROR_UNSUPPORTED</c>.
+/// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
+/// at once: they take none of these slots.
 /// </summary>
-public sealed partial class CommandDispatcher(DirectoryLister lister, DestinationTester tester, ILogger<CommandDispatcher> logger) : IDisposable
+public sealed partial class CommandDispatcher(DirectoryLister lister, DestinationTester tester, RunCoordinator runs, ILogger<CommandDispatcher> logger) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -18,8 +20,9 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
     private readonly SemaphoreSlim _slots = new(MaxConcurrentCommands, MaxConcurrentCommands);
 
     /// <param name="secrets">Fetches a destination's secrets on the channel of the stream the message came from.</param>
+    /// <param name="jobSecrets">Fetches a job's secrets on that same channel, for a run started here.</param>
     /// <returns>The response to send, or null when the message calls for none (<c>Welcome</c>, no correlation id).</returns>
-    public async Task<CommandResponse?> HandleAsync(ServerMessage message, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
+    public async Task<CommandResponse?> HandleAsync(ServerMessage message, IDestinationSecretsClient secrets, IJobSecretsClient jobSecrets, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (message.PayloadCase == ServerMessage.PayloadOneofCase.Welcome)
@@ -34,6 +37,14 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
         }
 
         var response = new CommandResponse { CorrelationId = message.CorrelationId };
+        switch (message.PayloadCase)
+        {
+            case ServerMessage.PayloadOneofCase.RunJobNow:
+                return StartRun(response, message.RunJobNow, jobSecrets);
+            case ServerMessage.PayloadOneofCase.CancelRun:
+                return CancelRun(response, message.CancelRun);
+        }
+
         if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination))
         {
             // An unknown oneof case reads as None: the server speaks a newer protocol, or something is wrong.
@@ -91,6 +102,51 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
 
     public void Dispose() => _slots.Dispose();
 
+    /// <summary>
+    /// Only what the agent needs to refuse at once; the sources and exclusions are checked by the executor, links
+    /// resolved, and a refusal there ends the run with FAILED.
+    /// </summary>
+    private CommandResponse StartRun(CommandResponse response, RunJobNow request, IJobSecretsClient jobSecrets)
+    {
+        ArgumentNullException.ThrowIfNull(jobSecrets);
+        if (request.Job is not { } job || !Guid.TryParseExact(job.JobId, "D", out var jobId))
+        {
+            return Fail(response, ResponseStatus.ErrorInvalid, "Invalid job definition.");
+        }
+
+        if (!job.Enabled)
+        {
+            return Fail(response, ResponseStatus.ErrorDisabled, "The job is disabled.");
+        }
+
+        if (runs.TryStart(jobId, job.Sources, job.Excludes, RunTrigger.Manual, jobSecrets) is not { } runId)
+        {
+            LogRunRefused(logger, jobId);
+            return Fail(response, ResponseStatus.ErrorBusy, "A run is already in progress on this agent.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.RunAccepted = new RunAccepted { RunId = runId.ToString("D") };
+        return response;
+    }
+
+    private CommandResponse CancelRun(CommandResponse response, CancelRun request)
+    {
+        if (!Guid.TryParseExact(request.RunId, "D", out var runId))
+        {
+            return Fail(response, ResponseStatus.ErrorInvalid, "Invalid run id.");
+        }
+
+        if (!runs.TryCancel(runId))
+        {
+            return Fail(response, ResponseStatus.ErrorNotFound, "No such run in progress.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.Ack = new Ack();
+        return response;
+    }
+
     private static CommandResponse Fail(CommandResponse response, ResponseStatus status, string message)
     {
         response.ClearResult();
@@ -104,6 +160,9 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Unsupported server command {Payload} refused")]
     private static partial void LogUnsupported(ILogger logger, ServerMessage.PayloadOneofCase payload);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Run of job {JobId} refused: a run is already in progress")]
+    private static partial void LogRunRefused(ILogger logger, Guid jobId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Directory listed ({Entries} entries)")]
     private static partial void LogListed(ILogger logger, int entries);

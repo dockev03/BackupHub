@@ -124,6 +124,9 @@ internal sealed partial class AgentGatewayGrpcService(
                         case AgentMessage.PayloadOneofCase.Response:
                             HandleResponse(agentId, connection, message.Response);
                             break;
+                        case AgentMessage.PayloadOneofCase.JobEvent:
+                            HandleJobEvent(agentId, message.JobEvent);
+                            break;
                         default:
                             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
                     }
@@ -390,6 +393,30 @@ internal sealed partial class AgentGatewayGrpcService(
         }
     }
 
+    /// <summary>
+    /// Logged only in this sub-step (04c-2): runs are stored in 04d. An unreadable event is ignored, like an unreadable
+    /// answer: the stream stays open. Neither the error message nor the summary is logged.
+    /// </summary>
+    private void HandleJobEvent(Guid agentId, JobEvent jobEvent)
+    {
+        if (jobEvent.RunId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.RunId, out var runId)
+            || jobEvent.JobId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.JobId, out var jobId)
+            || jobEvent.Type == JobEventType.Unspecified || !Enum.IsDefined(jobEvent.Type)
+            || jobEvent.Trigger == RunTrigger.Unspecified || !Enum.IsDefined(jobEvent.Trigger))
+        {
+            LogInvalidJobEvent(logger, agentId);
+            return;
+        }
+
+        if (jobEvent.Type == JobEventType.Progress)
+        {
+            LogJobProgress(logger, agentId, jobId, runId);
+            return;
+        }
+
+        LogJobEvent(logger, agentId, jobId, runId, jobEvent.Type);
+    }
+
     /// <summary>Disks are validated and bounded; they are not stored in this phase.</summary>
     private static bool IsValid(Heartbeat heartbeat) =>
         heartbeat.Disks.Count <= DiskUsage.MaxPerHeartbeat
@@ -432,6 +459,15 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of job {JobId}, which is not one of its jobs: refused")]
     private static partial void LogJobSecretsRefused(ILogger logger, Guid agentId, Guid jobId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}, job {JobId}: run {RunId} {Type}")]
+    private static partial void LogJobEvent(ILogger logger, Guid agentId, Guid jobId, Guid runId, JobEventType type);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Agent {AgentId}, job {JobId}: run {RunId} in progress")]
+    private static partial void LogJobProgress(ILogger logger, Guid agentId, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an unreadable job event: ignored, the stream stays open")]
+    private static partial void LogInvalidJobEvent(ILogger logger, Guid agentId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);

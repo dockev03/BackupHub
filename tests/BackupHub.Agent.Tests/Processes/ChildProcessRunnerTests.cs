@@ -89,6 +89,79 @@ public sealed class ChildProcessRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task GracefulCancellation_InterruptsFirst_AndTheToolLeavesCleanly()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Under Windows the tree is killed at once.");
+        var started = Path.Combine(_directory, "started");
+        var interrupted = Path.Combine(_directory, "interrupted");
+        var path = FakeTool.Script(_directory, "tool", $$"""
+            trap 'echo yes > "{{interrupted}}"; kill $pid; exit 130' INT
+            /bin/sleep 60 >/dev/null 2>&1 &
+            pid=$!
+            echo started > "{{started}}"
+            wait $pid
+            """);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var run = ChildProcessRunner.RunAsync(Start(path) with { GracefulStop = TimeSpan.FromSeconds(30) }, cancel.Token);
+        await WaitForFileAsync(started);
+        var watch = Stopwatch.StartNew();
+
+        await cancel.CancelAsync();
+
+        await run.Invoking(r => r).Should().ThrowAsync<OperationCanceledException>();
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the tool left on SIGINT, well before the grace period");
+        File.Exists(interrupted).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GracefulCancellation_KillsTheTree_WhenTheToolIgnoresTheSignal()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Under Windows the tree is killed at once.");
+        var started = Path.Combine(_directory, "started");
+        var path = FakeTool.Script(_directory, "tool", $$"""
+            trap '' INT
+            echo started > "{{started}}"
+            /bin/sleep 60
+            """);
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var run = ChildProcessRunner.RunAsync(Start(path) with { GracefulStop = TimeSpan.FromMilliseconds(500) }, cancel.Token);
+        await WaitForFileAsync(started);
+        var watch = Stopwatch.StartNew();
+
+        await cancel.CancelAsync();
+
+        await run.Invoking(r => r).Should().ThrowAsync<OperationCanceledException>();
+        watch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(400)).And.BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task ATimeout_KillsAtOnce_EvenWithAGracePeriod()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var interrupted = Path.Combine(_directory, "interrupted");
+        var path = FakeTool.Script(_directory, "tool", $$"""
+            trap 'echo yes > "{{interrupted}}"; exit 130' INT
+            /bin/sleep 60
+            """);
+
+        var result = await ChildProcessRunner.RunAsync(
+            Start(path, timeout: TimeSpan.FromMilliseconds(300)) with { GracefulStop = TimeSpan.FromSeconds(30) }, Ct);
+
+        result.TimedOut.Should().BeTrue();
+        File.Exists(interrupted).Should().BeFalse();
+    }
+
+    private static async Task WaitForFileAsync(string path)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!File.Exists(path))
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "the tool should start within 10 s");
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    [Fact]
     public async Task Cancellation_KillsTheProcess()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");

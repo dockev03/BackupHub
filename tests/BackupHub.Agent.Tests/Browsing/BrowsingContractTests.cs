@@ -14,7 +14,27 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "test_destination"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "test_destination", "run_job_now", "cancel_run"]);
+    }
+
+    /// <summary>
+    /// 04c-2: a run carries what to back up, never a secret (fetched with GetJobSecrets, S5) nor a command: no hook,
+    /// no restic option, before phase 05.
+    /// </summary>
+    [Fact]
+    public void RunJobNow_CarriesTheJobDefinitionOnly()
+    {
+        RunJobNow.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job");
+        JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
+            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "destination_id");
+        CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
+    }
+
+    /// <summary>04c-2: progress carries counters, never a file name.</summary>
+    [Fact]
+    public void Progress_CarriesNoFileName()
+    {
+        ProgressInfo.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.FieldType != FieldType.String);
     }
 
     /// <summary>04a-2: a test names its destination only; the secrets never travel on the stream (S5).</summary>

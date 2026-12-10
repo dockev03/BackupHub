@@ -1,6 +1,7 @@
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
 using Google.Protobuf;
@@ -17,23 +18,27 @@ public sealed class CommandDispatcherTests : IDisposable
     private readonly DestinationTester _tester;
     private readonly CommandDispatcher _dispatcher;
     private readonly RefusingSecrets _secrets = new();
+    private readonly JobEventOutbox _events = new(NullLogger<JobEventOutbox>.Instance);
 
     public CommandDispatcherTests()
     {
         // No rclone at this path: a test is answered without running anything.
         var options = Options.Create(new AgentOptions { RclonePath = Path.Combine(Path.GetTempPath(), $"no-rclone-{Guid.NewGuid():N}") });
         _tester = new DestinationTester(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), NullLogger<DestinationTester>.Instance);
-        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, NullLogger<CommandDispatcher>.Instance);
+        var executor = new BackupExecutor(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), _tree.Guard(), NullLogger<BackupExecutor>.Instance);
+        var runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
+        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, NullLogger<CommandDispatcher>.Instance);
     }
 
     public void Dispose()
     {
         _dispatcher.Dispose();
+        _events.Dispose();
         _tester.Dispose();
         _tree.Dispose();
     }
 
-    private Task<CommandResponse?> Handle(ServerMessage message) => _dispatcher.HandleAsync(message, _secrets, TestContext.Current.CancellationToken);
+    private Task<CommandResponse?> Handle(ServerMessage message) => _dispatcher.HandleAsync(message, _secrets, new RefusingJobSecrets(), TestContext.Current.CancellationToken);
 
     private static ServerMessage ListDirectory(string path, string correlationId = "req-1") => new()
     {
@@ -133,6 +138,12 @@ public sealed class CommandDispatcherTests : IDisposable
 
         response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
         _secrets.Calls.Should().Be(0);
+    }
+
+    private sealed class RefusingJobSecrets : IJobSecretsClient
+    {
+        public Task<GetJobSecretsResponse> GetAsync(Guid jobId, Guid runId, CancellationToken cancellationToken) =>
+            Task.FromException<GetJobSecretsResponse>(new RpcException(new Status(StatusCode.PermissionDenied, "No.")));
     }
 
     private sealed class RefusingSecrets : IDestinationSecretsClient

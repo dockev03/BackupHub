@@ -117,13 +117,38 @@ message JobEvent {
   JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
   int64 timestamp_unix_ms = 4;
   RunTrigger trigger = 5;                  // SCHEDULED | MANUAL
-  ProgressInfo progress = 6;               // si PROGRESS
-  RunSummary summary = 7;                  // si SUCCEEDED / FAILED
-  string error_message = 8;                // si FAILED, sans secret
+  ProgressInfo progress = 6;               // si PROGRESS, 1 par seconde au plus
+  RunSummary summary = 7;                  // si SUCCEEDED
+  string error_message = 8;                // si FAILED, ou avertissement d'un SUCCEEDED ; sans secret
+}
+
+message ProgressInfo {                     // compteurs seulement, jamais un nom de fichier
+  double percent_done = 1;                 // 0 à 1
+  int64 files_done = 2;
+  int64 total_files = 3;
+  int64 bytes_done = 4;
+  int64 total_bytes = 5;
+  int64 error_count = 6;
+  int64 seconds_elapsed = 7;
+  int64 seconds_remaining = 8;
+}
+
+message RunSummary {                       // ligne summary de restic
+  string snapshot_id = 1;
+  int64 files_new = 2;
+  int64 files_changed = 3;
+  int64 files_unmodified = 4;
+  int64 data_added_bytes = 5;
+  int64 total_files_processed = 6;
+  int64 total_bytes_processed = 7;
+  int64 duration_ms = 8;
+  bool incomplete = 9;                     // code 3 de restic : fichiers illisibles
+  int64 unreadable_files = 10;
+  bool repository_initialized = 11;        // ce run a créé le dépôt
 }
 ```
 
-Les `JobEvent` produits hors connexion sont persistés localement et rejoués à la reconnexion, dans l'ordre. Le serveur les traite de façon **idempotente** (clé `run_id` + `type`).
+Les `JobEvent` produits hors connexion sont gardés par l'agent et rejoués à la reconnexion, dans l'ordre. Le serveur les traite de façon **idempotente** (clé `run_id` + `type`). Depuis 04c-2 (décision 04c), cette file est **en mémoire** (64 événements au plus, le plus ancien abandonné au-delà) : un redémarrage de l'agent la perd, la persistance sur disque arrive avec les runs planifiés (phase 05). Les `PROGRESS` ne sont jamais gardés hors connexion, et un `PROGRESS` plus récent remplace celui qui attend encore.
 
 Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en premier, `AgentInfo`, racines, hooks ou heartbeat invalides, message inattendu -> `INVALID_ARGUMENT` ; version majeure incompatible -> `FAILED_PRECONDITION` avec la version parlée par le serveur ; certificat absent, d'une autre CA, inconnu, révoqué ou agent non `Active` -> `UNAUTHENTICATED` (fatal pour l'agent) ; flux remplacé par une connexion plus récente du même agent -> `ABORTED` ; agent révoqué pendant que son flux est ouvert -> `UNAUTHENTICATED` (« Agent revoked. »), envoyé dès la révocation ; aucun message reçu pendant `BackupHub:Agents:OfflineAfter` (90 s par défaut) -> `UNAVAILABLE`, le flux est fermé et l'agent passe hors ligne.
 
@@ -140,8 +165,8 @@ message ServerMessage {
     Welcome           welcome = 2;          // réponse à Hello
     ListDirectory     list_directory = 3;
     SyncSchedule      sync_schedule = 4;    // définition complète des jobs de l'agent
-    RunJobNow         run_job_now = 5;
-    CancelRun         cancel_run = 6;
+    RunJobNow         run_job_now = 5;      // phase 04 : réponse RunAccepted, puis JobEvent
+    CancelRun         cancel_run = 6;       // phase 04 : réponse Ack, puis JobEvent CANCELLED
     RestoreRequest    restore = 7;          // phase 6
     Ping              ping = 8;
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
@@ -171,7 +196,15 @@ message SyncSchedule {
   repeated JobDefinition jobs = 2;
 }
 
-message JobDefinition {
+message RunJobNow {
+  JobDefinition job = 1;
+}
+
+message CancelRun {
+  string run_id = 1;                    // celui de RunAccepted
+}
+
+message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; les autres arrivent en phase 05
   string job_id = 1;
   string name = 2;
   bool   enabled = 3;
@@ -207,10 +240,15 @@ message CommandResponse {
   oneof result {
     DirectoryListing directory = 4;
     Ack ack = 5;                        // phase 04 : succès sans donnée
+    RunAccepted run_accepted = 6;       // phase 04 : réponse à RunJobNow
   }
 }
 
 message Ack {}
+
+message RunAccepted {
+  string run_id = 1;                    // UUID v7 généré par l'agent
+}
 
 message DirectoryListing {
   string path = 1;                      // chemin demandé ; vide pour la liste des racines
@@ -229,6 +267,17 @@ message FsEntry {
 
 Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (`RESPONSE_STATUS_OK`, `FS_ENTRY_TYPE_FILE`...) et la valeur `0` est `..._UNSPECIFIED`. `TestDestination`, `Ack` et `ERROR_DESTINATION` (9) existent depuis la sous-étape 04a-2.
 
+### Runs (`RunJobNow`, `CancelRun`)
+
+Depuis la sous-étape 04c-2 (côté agent ; envoi par le serveur et stockage des `JobRun` en 04d).
+
+- **Un run à la fois par agent, sans file d'attente** (décision 04c) : un `RunJobNow` reçu pendant un run, même pour le même job, reçoit `ERROR_BUSY`. Le run ne prend aucune des 4 places de requêtes : la réponse `RunAccepted { run_id }` part dès le démarrage, la suite arrive en `JobEvent` (`STARTED`, `PROGRESS`, puis `SUCCEEDED`, `FAILED` ou `CANCELLED`, déclencheur `MANUAL`).
+- **Refus immédiats** : `JobDefinition` absente ou `job_id` qui n'est pas un GUID -> `ERROR_INVALID` ; job désactivé -> `ERROR_DISABLED`. Les sources et exclusions sont contrôlées par l'exécuteur (liens résolus, voir PHASE-04, notes 4c-1) : un refus termine le run en `FAILED` avec un message citant la source.
+- **Secrets** : `GetJobSecrets` est appelé sur le canal du flux qui a reçu `RunJobNow`. Le run survit ensuite à une reconnexion ; ses événements partent sur le flux courant.
+- **`Heartbeat.running_run_id`** : le run en cours, vide sinon ; il disparaît après la mise en file de l'événement final.
+- **`CancelRun`** : `run_id` qui n'est pas un GUID -> `ERROR_INVALID` ; autre que le run en cours (ou run terminé) -> `ERROR_NOT_FOUND` ; sinon `Ack`, puis `CANCELLED`. Sous Linux et macOS, restic reçoit `SIGINT` (il libère son verrou et arrête rclone) puis l'arbre de processus est tué après 10 s ; sous Windows, l'arbre est tué aussitôt. Le dépassement d'un timeout tue toujours aussitôt. L'arrêt du service agent annule de même le run en cours.
+- **Côté serveur (04c-2)** : `job_event` est accepté à tout moment après `Hello` et journalisé (run, job, type ; jamais le message d'erreur) ; un événement illisible (`run_id` ou `job_id` qui n'est pas un GUID, type ou déclencheur inconnu ou non renseigné) est ignoré et journalisé en `Warning`, **le flux reste ouvert**.
+
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
 
 ### Envoi et corrélation côté serveur
@@ -241,7 +290,7 @@ Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGat
 - **Fin du flux** (remplacé, révoqué, muet ou fermé par l'agent) : toutes les requêtes en attente échouent aussitôt (HTTP 409), la file est fermée.
 - **Tenant** : l'agent est cherché dans le registre avec le tenant de la session (S19) ; un agent d'un autre tenant est « hors ligne » pour elle, et l'API répond 404 avant même ce point.
 - **Réponse illisible** (statut ou type d'entrée inconnu, résultat d'un autre type, plus de 500 entrées, chemin différent de celui demandé, nom vide ou contenant un caractère nul, taille négative, jeton de plus de 2 048 caractères, résultat joint à une erreur) : la requête échoue (HTTP 502), journalisée en `Warning` ; **le flux reste ouvert**, un agent fautif ne fait échouer que sa requête.
-- `AgentMessage.response` est accepté à tout moment après `Hello` ; un autre `Hello`, ou un message vide, ferme toujours le flux en `INVALID_ARGUMENT`.
+- `AgentMessage.response` et `AgentMessage.job_event` sont acceptés à tout moment après `Hello` ; un autre `Hello`, ou un message vide, ferme toujours le flux en `INVALID_ARGUMENT`.
 
 ### API du navigateur : `GET /api/v1/agents/{id}/fs?path=&pageToken=`
 
@@ -412,7 +461,10 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Détection des versions restic/rclone | 5 s par binaire |
 | Fenêtre de renouvellement du certificat | 30 jours avant expiration (certificats de 90 jours) |
 | Nouvel essai après un renouvellement échoué | 5 min |
-| Runs simultanés par agent | 1 (file d'attente ; `ERROR_BUSY` pour un `RunJobNow` si la file est pleine) |
+| Runs simultanés par agent | 1, sans file d'attente (`ERROR_BUSY` pour un `RunJobNow` pendant un run) |
+| Progression d'un run (`PROGRESS`) | 1 par seconde au plus |
+| Arrêt d'un run annulé (Linux, macOS) | `SIGINT`, puis kill de l'arbre après 10 s ; Windows : kill immédiat |
+| `JobEvent` gardés hors connexion | 64, en mémoire (hors `PROGRESS`) |
 
 ## Extensions par phase
 
