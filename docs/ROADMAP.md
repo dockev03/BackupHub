@@ -41,9 +41,13 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 03a | Contrat `ListDirectory`/`CommandResponse` ; agent : validation de chemin (racines, liens, exclusions), listage paginé de métadonnées, réponses sur le flux | L | Fait |
 | 03b | Serveur : envoi et corrélation des requêtes, `GET /api/v1/agents/{id}/fs`, audit agrégé | M | Fait |
 | 03c | Front : onglet « Fichiers » (arbre, liste, fil d'Ariane, pagination), panneau « Sélection » | M | Fait |
-| 04a | Destination Google Drive : OAuth, repli `rclone authorize`, `TestDestination` | L | À faire |
-| 04b | Dépôts et secrets, `GetJobSecrets`, exécuteur restic (progression, annulation, file), bande passante (F12) | L | À faire |
-| 04c | Jobs et exécutions côté serveur et front, étape « première destination » de l'assistant | M | À faire |
+| 04a-1 | Destination (entité, CRUD, secrets chiffrés), OAuth Google intégré, repli `rclone authorize` | L | À faire |
+| 04a-2 | `TestDestination` : contrat, RPC `GetDestinationSecrets`, premier lanceur de sous-processus de l'agent, endpoint de test | L | À faire |
+| 04a-3 | Front : page Destinations (création guidée, test), étape « première destination » de l'assistant | M | À faire |
+| 04b | Jobs (entité, CRUD sans planification), dépôts et mot de passe Restic (révélation avec TOTP), `GetJobSecrets` | L | À faire |
+| 04c | Exécuteur restic de l'agent : séquence, progression, annulation, file à un run | L | À faire |
+| 04d | `RunJobNow` et annulation côté serveur, stockage idempotent des `JobRun`, bande passante (F12) | L | À faire |
+| 04e | Front : Jobs et Exécutions (progression en temps réel), `docs/RESTORE-MANUAL.md`, `v0.4.0` | M | À faire |
 | 05a | Planification, rétention, exécution hors ligne | L | À faire |
 | 05b | Hooks, quotas et espace (F13) | M | À faire |
 | 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | À faire |

@@ -35,6 +35,32 @@ Configurer une destination Google Drive, créer un job, le lancer manuellement d
 - Assistant de premier démarrage : ajout de l'étape « première destination » (W06).
 - UI : pages Destinations (création guidée, test), Jobs (liste, éditeur sans planification, bouton « Exécuter maintenant »), Exécutions (liste + détail), progression temps réel.
 
+## Découpage en sous-étapes
+
+| Sous-étape | Contenu |
+|---|---|
+| 04a-1 | Entité `Destination` et CRUD, secrets chiffrés, OAuth Google intégré, repli `rclone authorize` |
+| 04a-2 | `TestDestination` (contrat, RPC `GetDestinationSecrets`, lanceur de sous-processus de l'agent, endpoint de test) |
+| 04a-3 | Front : page Destinations, étape « première destination » de l'assistant |
+| 04b | `BackupJob` et CRUD (sans planification), `Repository` et mot de passe Restic, `GetJobSecrets` |
+| 04c | Exécuteur restic de l'agent (séquence, progression, annulation, file) |
+| 04d | `RunJobNow`, annulation, stockage idempotent des `JobRun`, bande passante (F12) |
+| 04e | Front : Jobs et Exécutions, `docs/RESTORE-MANUAL.md`, tag `v0.4.0` |
+
+Décisions du découpage :
+
+- Les secrets d'une destination ne transitent jamais par le flux serveur -> agent (SECURITY S5) : `TestDestination` ne porte que l'identifiant de la destination, l'agent appelle ensuite `GetDestinationSecrets` (04a-2).
+- Le callback OAuth est anonyme et authentifié par le seul `state` (ADR-0016).
+- `RunJobNow` embarque une `JobDefinition` complète ; `SyncSchedule` reste en phase 05.
+- Les critères qui exigent un vrai Google Drive (test réussi, sauvegarde Linux et Windows, déduplication, débit à plus ou moins 10 %) sont couverts en CI par de faux `rclone` et `restic`, puis **validés à la main** par le propriétaire de l'instance.
+
+### Notes de la sous-étape 4a-1
+
+- **Création en deux temps** : `POST /api/v1/destinations` crée la destination `Pending` avec ses identifiants OAuth ; elle devient `Connected` quand un token est enregistré, par le flux OAuth intégré ou par collage de la sortie de `rclone authorize`. Le même chemin sert à ré-autoriser une destination existante.
+- **Secrets** : `{clientId, clientSecret, token}` sont chiffrés ensemble par `ITenantDataProtector` (purpose `destination-config`) ; aucune API ne renvoie le secret client ni le token.
+- **Flux intégré disponible** si `PublicUrl` est en HTTPS avec un nom DNS (ou `localhost`) ; sinon `GET /api/v1/destinations/oauth/availability` donne la raison (`public_url_missing`, `not_https`, `host_is_ip`) et le repli devient le mode par défaut de l'UI.
+- **Portée** : `drive.file` par défaut (`BackupHub:Destinations:Google:Scope`). Sa validité avec Restic se vérifie avec un vrai Drive (04b et suivantes) ; à défaut, `drive` et un ADR.
+
 ## Critères d'acceptation
 
 - [ ] Destination Google Drive créée via le flux OAuth intégré, test réussi.
