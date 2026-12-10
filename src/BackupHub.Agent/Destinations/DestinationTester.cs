@@ -170,7 +170,7 @@ public sealed partial class DestinationTester(
 
         if (result.ExitCode != 0)
         {
-            LogTestFinished(logger, destinationId, $"exit code {result.ExitCode}");
+            LogTestFailed(logger, destinationId, result.ExitCode);
             Fail(response, ResponseStatus.ErrorDestination, Summarize(result.StandardError, secrets) ?? $"rclone failed with exit code {result.ExitCode}.");
             return;
         }
@@ -201,4 +201,7 @@ public sealed partial class DestinationTester(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Destination {DestinationId} tested: {Outcome}")]
     private static partial void LogTestFinished(ILogger logger, Guid destinationId, string outcome);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Destination {DestinationId} tested: rclone exit code {ExitCode}")]
+    private static partial void LogTestFailed(ILogger logger, Guid destinationId, int exitCode);
 }
