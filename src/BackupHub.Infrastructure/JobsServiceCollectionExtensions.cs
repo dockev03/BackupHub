@@ -13,6 +13,8 @@ public static class JobsServiceCollectionExtensions
         services.AddScoped<IRepositories, EfRepositories>();
         services.AddScoped<IJobSecrets, EfJobSecrets>();
         services.AddScoped<IJobRuns, EfJobRuns>();
+        services.AddSingleton<RunLiveEventHub>();
+        services.AddSingleton<IRunLiveEvents>(sp => sp.GetRequiredService<RunLiveEventHub>());
         services.AddSingleton<LostRunSweeper>();
         services.AddHostedService(sp => sp.GetRequiredService<LostRunSweeper>());
         return services;

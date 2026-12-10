@@ -123,6 +123,11 @@ internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider
         }
     }
 
+    public Task<bool> IsRunningAsync(Guid agentId, Guid jobId, Guid runId, CancellationToken cancellationToken) =>
+        db.JobRuns.AsNoTracking().AnyAsync(
+            r => r.Id == runId && r.JobId == jobId && r.AgentId == agentId && r.Status == RunStatus.Running,
+            cancellationToken);
+
     public async Task ReportRunningAsync(Guid agentId, Guid runId, CancellationToken cancellationToken)
     {
         try
