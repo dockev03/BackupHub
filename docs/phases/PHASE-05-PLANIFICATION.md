@@ -47,9 +47,9 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 
 ## Critères d'acceptation
 
-- [ ] Un job programmé toutes les 5 minutes s'exécute sans intervention, en heure locale correcte (test incluant un changement d'heure été/hiver en unitaire).
+- [x] Un job programmé toutes les 5 minutes s'exécute sans intervention, en heure locale correcte (test incluant un changement d'heure été/hiver en unitaire) (05a-2, `JobSchedulerTests.AJobEveryFiveMinutes_RunsAtEachOccurrence_WithoutIntervention`, `CronPlanTests` sur les bascules de `Europe/Paris`).
 - [ ] Serveur arrêté : l'agent exécute ses jobs programmés ; au redémarrage du serveur, l'historique complet apparaît sans doublon.
-- [ ] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`).
+- [x] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`) (05a-2, faux restic : arguments `forget --keep-last` et prune dans `BackupExecutorTests` et `RunCoordinatorTests`. Avec `--keep-within=7d` (S15), le compte `keep_last` ne s'applique qu'aux snapshots de plus de 7 jours ; vérification avec un vrai restic et Google Drive à faire à la main).
 - [ ] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété.
 - [x] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté (05a-1, `ScheduleTests.AChange_ReachesTheConnectedAgent_InLessThanFiveSeconds`).
 - [ ] Tableau de bord exact sur un jeu de données de test (tests front + intégration).
@@ -81,3 +81,13 @@ Décisions du découpage :
 - `SyncSchedule` porte toutes les `JobDefinition` actives et programmées de l'agent (sans secret) et la révision du planning ; le serveur l'envoie après `Welcome` si la révision annoncée dans `Hello` diffère, et après chaque création, modification ou suppression d'un job. Les demandes d'un même agent sont fusionnées et traitées hors de la requête HTTP.
 - En 05a-1 l'agent valide et garde le planning **en mémoire** (accusé `Ack`, refus `ERROR_INVALID`) ; la persistance et l'exécution arrivent en 05a-2.
 - L'aperçu des prochaines exécutions est calculé par le serveur (`POST /api/v1/schedules/preview`) pour que l'UI et l'ordonnanceur partagent la même règle, changements d'heure compris (tests unitaires sur les bascules été/hiver de `Europe/Paris`).
+
+### Notes de la sous-étape 5a-2
+
+- L'agent référence **Cronos** 0.13.0 (déjà retenu en 05a-1) ; la même règle de lecture que le serveur : exactement 5 champs, fuseau IANA lu sur la machine.
+- Planning persistant : `schedule.bin` (le `SyncSchedule` reçu, protobuf) ; historique local : `job-state.json` (première réception, dernière réussite, dernier prune). Tous deux dans le dossier de données, propriétaire seul, écriture atomique. Un fichier illisible est ignoré.
+- Ordonnanceur (`JobScheduler`) : réveil à la prochaine échéance, au plus tard une minute après, et à chaque nouveau planning ou fin de run. File d'une entrée par job, vidée dans l'ordre ; une échéance d'un autre job pendant un run attend aussi (décision 05a-2).
+- Rattrapage au démarrage uniquement, une fois, si une échéance est tombée depuis la dernière réussite locale ou, à défaut, depuis la réception du job.
+- Hors connexion avant 05a-3 : le run programmé est tenté et se termine en `FAILED` faute de secrets (décision 05a-2).
+- Rétention : `restic forget --tag bh-job:<jobId> --group-by= --keep-*` après chaque backup réussi, `--prune` à chaque run ou une fois par semaine. **Conflit S15 tranché (option A)** : l'agent ajoute toujours `--keep-within=7d` tant que le déverrouillage de F26 (phase 07) n'existe pas. Un échec de rétention laisse le run réussi avec un avertissement (décision 05a-2).
+- Correctif serveur : la fermeture du flux par l'agent pendant l'écriture d'un `SyncSchedule` annulait l'écriture et faisait finir l'appel en erreur (échec CI de la PR 33). La pompe laisse désormais finir l'écriture en cours (5 s au plus) ; un planning non accusé pour cause de déconnexion est journalisé comme hors ligne.
