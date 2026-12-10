@@ -72,6 +72,8 @@ internal static class RunEndpoints
         HttpContext context,
         IBackupJobs jobs,
         IJobRuns runs,
+        IRunLiveEvents liveEvents,
+        TimeProvider timeProvider,
         IAgentCommands commands,
         ITenantContext tenant,
         IAuditLog audit,
@@ -98,6 +100,7 @@ internal static class RunEndpoints
         if (runId is { } accepted)
         {
             await runs.RecordAcceptedAsync(job.AgentId, job.Id, accepted, cancellationToken);
+            liveEvents.Publish(new RunLiveEvent(tenant.TenantId, accepted, job.Id, job.AgentId, RunLiveKind.Started, RunStatus.Running, timeProvider.GetUtcNow(), null));
         }
 
         if (result.Failure is not AgentCommandFailure.Offline)

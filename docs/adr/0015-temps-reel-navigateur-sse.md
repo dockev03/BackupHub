@@ -18,6 +18,10 @@ Le flux est **à sens unique** : le serveur annonce un changement, le navigateur
 5. **Ressources bornées** : `BackupHub:Ui:EventsStreamsPerUser` flux ouverts par utilisateur (5 par défaut, `429` au-delà) ; 64 événements en attente au plus par flux, les plus anciens étant abandonnés (le front relit de toute façon l'état complet).
 6. **Mémoire du processus** : la diffusion est en mémoire (`IAgentEvents`), cohérente avec le registre des flux agents, lui aussi en mémoire. Une instance unique du serveur est le modèle de déploiement (ADR-0009).
 
+## Amendement (2026-12-10, sous-étape 04e) : événement `run`
+
+Le même flux porte désormais un second type d'événement, **`run`**, pour le démarrage, la progression et la fin d'un run (`PROTOCOL.md`, « Relais vers le navigateur »). Mêmes garanties que `agent` : tenant tiré de la session, abonnement lié au tenant dès l'inscription, 64 événements en attente au plus par type et par flux (les plus anciens abandonnés), diffusion en mémoire (`IRunLiveEvents`, distincte de `IAgentEvents` pour garder le contrat de présence inchangé). Ce n'est pas une exception à la règle « notifications, pas données » : la progression est un chiffre périssable, non stocké, qui ne contient ni nom de fichier ni message ; un `started` ou `finished` fait relire les listes par l'API. Le front garde la dernière progression dans le cache de requêtes, sans jamais l'interroger.
+
 ## Conséquences
 
 - Pas de dépendance supplémentaire, protocole HTTP simple, compatible avec un reverse proxy optionnel à condition qu'il ne mette pas la réponse en tampon (en-tête `X-Accel-Buffering: no` envoyé, à vérifier dans la configuration du proxy).

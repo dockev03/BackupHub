@@ -2,7 +2,9 @@ using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using System.Security.Claims;
 using System.Text.Json;
+using System.Threading.Channels;
 using BackupHub.Application.Agents;
+using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Configuration;
@@ -18,6 +20,7 @@ namespace BackupHub.Server.Events;
 internal static class ServerEventsEndpoints
 {
     public const string AgentEventType = "agent";
+    public const string RunEventType = "run";
     public const string PingEventType = "ping";
 
     /// <summary>Keeps proxies and the browser from closing an idle stream.</summary>
@@ -33,6 +36,7 @@ internal static class ServerEventsEndpoints
         HttpContext context,
         ITenantContext tenant,
         IAgentEvents events,
+        IRunLiveEvents runEvents,
         ServerEventsLimiter limiter,
         IOptions<UiOptions> ui,
         TimeProvider timeProvider,
@@ -52,66 +56,104 @@ internal static class ServerEventsEndpoints
         context.Response.RegisterForDispose(lease);
         var subscription = events.Subscribe(tenant.TenantId);
         context.Response.RegisterForDispose(subscription);
+        var runSubscription = runEvents.Subscribe(tenant.TenantId);
+        context.Response.RegisterForDispose(runSubscription);
         context.Response.Headers.CacheControl = "no-store";
         // Asks nginx-like proxies not to buffer the stream.
         context.Response.Headers["X-Accel-Buffering"] = "no";
-        return TypedResults.ServerSentEvents(Produce(subscription, ui.Value.EventsStreamLifetime, timeProvider, cancellationToken));
+        return TypedResults.ServerSentEvents(Produce(subscription, runSubscription, ui.Value.EventsStreamLifetime, timeProvider, cancellationToken));
     }
 
     private static async IAsyncEnumerable<SseItem<string>> Produce(
         IAgentEventSubscription subscription,
+        IRunLiveSubscription runSubscription,
         TimeSpan lifetime,
         TimeProvider timeProvider,
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         using var expiry = new CancellationTokenSource(lifetime, timeProvider);
         using var stream = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
-        var reader = subscription.Reader;
+        // Both kinds of events are serialized into one channel, read by the loop below.
+        var merged = Channel.CreateBounded<SseItem<string>>(new BoundedChannelOptions(128)
+        {
+            FullMode = BoundedChannelFullMode.DropOldest,
+            SingleReader = true,
+        });
+        var reader = merged.Reader;
+        var pumps = new[]
+        {
+            Pump(subscription.Reader, e => new SseItem<string>(Serialize(e), AgentEventType), merged.Writer, stream.Token),
+            Pump(runSubscription.Reader, e => new SseItem<string>(SerializeRun(e), RunEventType), merged.Writer, stream.Token),
+        };
+        _ = Task.WhenAll(pumps).ContinueWith(_ => merged.Writer.TryComplete(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
         // Sent first so the browser knows the stream is open (and proxies flush their headers).
         yield return new SseItem<string>(string.Empty, PingEventType);
 
-        Task<bool>? waiting = null;
-        while (true)
+        try
         {
-            bool readable;
-            try
+            Task<bool>? waiting = null;
+            while (true)
             {
-                waiting ??= reader.WaitToReadAsync(stream.Token).AsTask();
-                using var pingDelay = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
-                var ping = Task.Delay(PingInterval, timeProvider, pingDelay.Token);
-                var first = await Task.WhenAny(waiting, ping);
-                if (first == ping)
+                bool readable;
+                try
                 {
-                    await ping;
-                    readable = false;
-                }
-                else
-                {
-                    // The pending delay would otherwise keep a timer until it fires.
-                    await pingDelay.CancelAsync();
-                    readable = await waiting;
-                    waiting = null;
-                    if (!readable)
+                    waiting ??= reader.WaitToReadAsync(stream.Token).AsTask();
+                    using var pingDelay = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
+                    var ping = Task.Delay(PingInterval, timeProvider, pingDelay.Token);
+                    var first = await Task.WhenAny(waiting, ping);
+                    if (first == ping)
                     {
-                        yield break;
+                        await ping;
+                        readable = false;
+                    }
+                    else
+                    {
+                        // The pending delay would otherwise keep a timer until it fires.
+                        await pingDelay.CancelAsync();
+                        readable = await waiting;
+                        waiting = null;
+                        if (!readable)
+                        {
+                            yield break;
+                        }
                     }
                 }
-            }
-            catch (OperationCanceledException)
-            {
-                yield break;
-            }
+                catch (OperationCanceledException)
+                {
+                    yield break;
+                }
 
-            if (!readable)
-            {
-                yield return new SseItem<string>(string.Empty, PingEventType);
-                continue;
-            }
+                if (!readable)
+                {
+                    yield return new SseItem<string>(string.Empty, PingEventType);
+                    continue;
+                }
 
-            while (reader.TryRead(out var presenceEvent))
-            {
-                yield return new SseItem<string>(Serialize(presenceEvent), AgentEventType);
+                while (reader.TryRead(out var item))
+                {
+                    yield return item;
+                }
             }
+        }
+        finally
+        {
+            await stream.CancelAsync();
+            await Task.WhenAll(pumps);
+        }
+    }
+
+    private static async Task Pump<T>(ChannelReader<T> source, Func<T, SseItem<string>> map, ChannelWriter<SseItem<string>> target, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var item in source.ReadAllAsync(cancellationToken))
+            {
+                target.TryWrite(map(item));
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The stream ends.
         }
     }
 
@@ -127,6 +169,26 @@ internal static class ServerEventsEndpoints
         AgentPresenceState.Offline => "offline",
         _ => "revoked",
     };
+
+    /// <summary>Numbers and identifiers only: no file name, no message (those are read through the API).</summary>
+    private static string SerializeRun(RunLiveEvent runEvent) =>
+        JsonSerializer.Serialize(
+            new RunEventData(
+                runEvent.RunId,
+                runEvent.JobId,
+                runEvent.AgentId,
+                runEvent.Kind switch
+                {
+                    RunLiveKind.Started => "started",
+                    RunLiveKind.Progress => "progress",
+                    _ => "finished",
+                },
+                runEvent.Status?.ToString(),
+                runEvent.At,
+                runEvent.Progress),
+            JsonSerializerOptions.Web);
+
+    private sealed record RunEventData(Guid RunId, Guid JobId, Guid AgentId, string Kind, string? Status, DateTimeOffset At, RunLiveProgress? Progress);
 
     private sealed record AgentEventData(Guid AgentId, string State, DateTimeOffset At);
 }

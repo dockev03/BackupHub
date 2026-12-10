@@ -8,7 +8,7 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | Terminée (tag `v0.1.0` à poser après fusion et CI verte) |
 | 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | Terminée (`v0.2.0`) |
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | Terminée (`v0.3.0`) |
-| 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | À faire |
+| 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | Terminée (`v0.4.0`) |
 | 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | À faire |
 | 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | À faire |
 | 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | À faire |
@@ -49,7 +49,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 04c-2 | Contrat `RunJobNow`/`CancelRun`/`JobEvent`, file à un run (`ERROR_BUSY`), progression limitée à 1/s, annulation (signal puis kill) | L | Fait |
 | 04d-1 | `RunJobNow` et `CancelRun` côté serveur (API auditée), stockage idempotent des `JobRun`, état `Lost` | L | Fait |
 | 04d-2 | Bande passante (F12 : limite par job, plages horaires et jours, `--limit-upload`), API de lecture des runs | M | Fait |
-| 04e | Front : Jobs et Exécutions (progression en temps réel), `docs/RESTORE-MANUAL.md`, `v0.4.0` | M | À faire |
+| 04e | Front : Jobs et Exécutions (progression en temps réel par SSE), éditeur de limite d'envoi, `docs/RESTORE-MANUAL.md`, `v0.4.0` | L | Fait |
 | 05a | Planification, rétention, exécution hors ligne | L | À faire |
 | 05b | Hooks, quotas et espace (F13) | M | À faire |
 | 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | À faire |

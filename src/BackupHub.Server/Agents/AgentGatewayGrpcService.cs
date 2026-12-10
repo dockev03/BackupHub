@@ -37,6 +37,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IDestinationSecrets destinationSecrets,
     IJobSecrets jobSecrets,
     IJobRuns jobRuns,
+    IRunLiveEvents runEvents,
     IAuditLog audit,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
@@ -133,7 +134,7 @@ internal sealed partial class AgentGatewayGrpcService(
                             HandleResponse(agentId, connection, message.Response);
                             break;
                         case AgentMessage.PayloadOneofCase.JobEvent:
-                            await HandleJobEventAsync(agentId, message.JobEvent, stream.Token);
+                            await HandleJobEventAsync(owner.TenantId, agentId, message.JobEvent, stream.Token);
                             break;
                         default:
                             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
@@ -407,7 +408,7 @@ internal sealed partial class AgentGatewayGrpcService(
     /// unreadable answer: the stream stays open. Neither the error message nor the summary is logged; <c>PROGRESS</c>
     /// is not stored.
     /// </summary>
-    private async Task HandleJobEventAsync(Guid agentId, JobEvent jobEvent, CancellationToken cancellationToken)
+    private async Task HandleJobEventAsync(Guid tenantId, Guid agentId, JobEvent jobEvent, CancellationToken cancellationToken)
     {
         if (jobEvent.RunId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.RunId, out var runId)
             || jobEvent.JobId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.JobId, out var jobId)
@@ -421,6 +422,14 @@ internal sealed partial class AgentGatewayGrpcService(
         if (jobEvent.Type == JobEventType.Progress)
         {
             LogJobProgress(logger, agentId, jobId, runId);
+            // Relayed to the browsers only for a run this agent runs (the numbers are never stored).
+            if (jobEvent.Progress is { } progress && await jobRuns.IsRunningAsync(agentId, jobId, runId, cancellationToken))
+            {
+                runEvents.Publish(new RunLiveEvent(
+                    tenantId, runId, jobId, agentId, RunLiveKind.Progress, null, timeProvider.GetUtcNow(),
+                    RunLiveProgress.From(progress.PercentDone, progress.FilesDone, progress.TotalFiles, progress.BytesDone, progress.TotalBytes, progress.ErrorCount, progress.SecondsElapsed, progress.SecondsRemaining)));
+            }
+
             return;
         }
 
@@ -432,6 +441,14 @@ internal sealed partial class AgentGatewayGrpcService(
         }
 
         LogJobEvent(logger, agentId, jobId, runId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
+        if (recorded == RunEventOutcome.Recorded)
+        {
+            var status = ToRunEvent(runId, jobId, jobEvent).Status;
+            runEvents.Publish(new RunLiveEvent(
+                tenantId, runId, jobId, agentId,
+                status == RunStatus.Running ? RunLiveKind.Started : RunLiveKind.Finished,
+                status, timeProvider.GetUtcNow(), null));
+        }
     }
 
     private static JobRunEvent ToRunEvent(Guid runId, Guid jobId, JobEvent jobEvent)

@@ -1,9 +1,10 @@
 import { Info, RefreshCw } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
+import { useMe } from '@/auth/session'
 import type { AgentDetail } from '@/agents/agentsApi'
-import { secondaryButtonClass } from '@/agents/controls'
+import { primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
 import { Breadcrumb } from './Breadcrumb'
 import { DirectoryTree } from './DirectoryTree'
 import { FileList } from './FileList'
@@ -26,6 +27,13 @@ export function FilesTab({ agent, selection }: { agent: AgentDetail; selection: 
   const revoked = presence === 'Revoked'
   const directory = useDirectory(id, path, !revoked)
   const reset = useResetDirectories(id)
+  const isAdmin = useMe().data?.roles.includes('Admin') ?? false
+  // The selection becomes the sources of a new job (the editor opens on the Jobs page with them filled in).
+  const newJobLink = `/jobs?${new URLSearchParams([
+    ['new', '1'],
+    ['agent', id],
+    ...selection.items.map((item): [string, string] => ['source', item.path]),
+  ]).toString()}`
 
   const navigate = (next: string) => {
     setParams((current) => {
@@ -138,7 +146,18 @@ export function FilesTab({ agent, selection }: { agent: AgentDetail; selection: 
         </p>
         {content}
       </section>
-      <SelectionPanel items={selection.items} onRemove={selection.remove} onClear={selection.clear} />
+      <SelectionPanel
+        items={selection.items}
+        onRemove={selection.remove}
+        onClear={selection.clear}
+        actions={
+          isAdmin && selection.items.length > 0 && !revoked ? (
+            <Link to={newJobLink} className={`${primaryButtonClass} text-center`}>
+              {t('agents.files.selection.createJob')}
+            </Link>
+          ) : undefined
+        }
+      />
     </div>
   )
 }

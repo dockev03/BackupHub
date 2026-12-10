@@ -127,6 +127,9 @@ public interface IJobRuns
     /// <summary>The agent's heartbeat names its running run: news of it (a lost run comes back).</summary>
     Task ReportRunningAsync(Guid agentId, Guid runId, CancellationToken cancellationToken);
 
+    /// <summary>True when this agent's run of this job is known and still running (progress is only relayed then).</summary>
+    Task<bool> IsRunningAsync(Guid agentId, Guid jobId, Guid runId, CancellationToken cancellationToken);
+
     /// <summary>Marks lost every running run without news since <paramref name="silentSince"/>; returns how many.</summary>
     Task<int> MarkLostAsync(DateTimeOffset silentSince, CancellationToken cancellationToken);
 }

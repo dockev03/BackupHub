@@ -6,6 +6,7 @@ import { setUnauthorizedHandler } from '@/api/client'
 import {
   agentsQueryKey,
   parseAgentEvent,
+  parseRunEvent,
   reopenDelayMs,
   serverEventsPath,
   useServerEvents,
@@ -185,5 +186,50 @@ describe('useServerEvents', () => {
 
     expect(source?.readyState).toBe(FakeEventSource.CONNECTING)
     expect(FakeEventSource.instances).toHaveLength(1)
+  })
+})
+
+describe('parseRunEvent', () => {
+  const base = {
+    runId: 'r',
+    jobId: 'j',
+    agentId: 'a',
+    kind: 'progress',
+    status: null,
+    at: '2026-12-10T10:00:00Z',
+  }
+  const progress = {
+    percentDone: 0.5,
+    filesDone: 1,
+    totalFiles: 2,
+    bytesDone: 3,
+    totalBytes: 4,
+    errorCount: 0,
+    secondsElapsed: 5,
+    secondsRemaining: 6,
+  }
+
+  it('reads a well-formed event, with or without progress', () => {
+    expect(parseRunEvent(JSON.stringify({ ...base, progress }))?.progress).toEqual(progress)
+    expect(
+      parseRunEvent(JSON.stringify({ ...base, kind: 'finished', status: 'Failed', progress: null })),
+    ).toMatchObject({
+      kind: 'finished',
+      status: 'Failed',
+      progress: null,
+    })
+  })
+
+  it('ignores what is not a run event', () => {
+    expect(parseRunEvent('nope')).toBeUndefined()
+    expect(parseRunEvent('null')).toBeUndefined()
+    expect(parseRunEvent(JSON.stringify({ ...base, kind: 'exploded' }))).toBeUndefined()
+    expect(parseRunEvent(JSON.stringify({ ...base, runId: 3 }))).toBeUndefined()
+  })
+
+  it('drops a progress that is missing a number', () => {
+    expect(
+      parseRunEvent(JSON.stringify({ ...base, progress: { ...progress, filesDone: 'many' } }))?.progress,
+    ).toBeNull()
   })
 })

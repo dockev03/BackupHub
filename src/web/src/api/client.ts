@@ -175,5 +175,10 @@ export async function apiRequest<T>(path: string, request: ApiRequest = {}): Pro
     }
     throw failure
   }
-  return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
+  if (response.status === 204) {
+    return undefined as T
+  }
+  // A 202 may carry no body (cancelling a run): an empty answer is `undefined`, not a parse error.
+  const text = await response.text()
+  return (text === '' ? undefined : JSON.parse(text)) as T
 }
