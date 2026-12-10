@@ -37,6 +37,34 @@ public sealed class PathGuard
     /// <exception cref="BrowsingException">Malformed, outside the roots, excluded, missing or not a directory.</exception>
     public ResolvedDirectory Resolve(string path)
     {
+        var real = ResolveInside(path);
+        if (!Directory.Exists(real))
+        {
+            throw new BrowsingException(ResponseStatus.ErrorInvalid, "Not a directory.");
+        }
+
+        return new ResolvedDirectory(path, real);
+    }
+
+    /// <summary>
+    /// A backup source (file or directory): the same rules as <see cref="Resolve"/>, checked again by the agent with
+    /// links resolved right before restic runs, whatever the server validated (SECURITY.md S4).
+    /// </summary>
+    /// <returns>The path once links are resolved.</returns>
+    /// <exception cref="BrowsingException">Malformed, outside the roots, excluded or missing.</exception>
+    public string ResolveSource(string path)
+    {
+        var real = ResolveInside(path);
+        if (!File.Exists(real) && !Directory.Exists(real))
+        {
+            throw new BrowsingException(ResponseStatus.ErrorNotFound, "Not found.");
+        }
+
+        return real;
+    }
+
+    private string ResolveInside(string path)
+    {
         CheckSyntax(path);
         if (!Roots.Any(root => IsSameOrUnder(path, root)))
         {
@@ -54,12 +82,7 @@ public sealed class PathGuard
             throw Forbidden();
         }
 
-        if (!Directory.Exists(real))
-        {
-            throw new BrowsingException(ResponseStatus.ErrorInvalid, "Not a directory.");
-        }
-
-        return new ResolvedDirectory(path, real);
+        return real;
     }
 
     /// <summary>Same path or below it, on a segment boundary: <c>/data2</c> is not under <c>/data</c>.</summary>

@@ -39,10 +39,18 @@ public sealed partial class RcloneSecrets
     public static RcloneSecrets? TryCreate(GetDestinationSecretsResponse response)
     {
         ArgumentNullException.ThrowIfNull(response);
-        var remote = response.Remote;
+        return TryCreate(response.RcloneEnv, response.Remote);
+    }
+
+    /// <summary>Same rules for any response carrying rclone variables and the remote they configure.</summary>
+    /// <returns>Null when the variables or the remote do not fit: nothing of them is used.</returns>
+    public static RcloneSecrets? TryCreate(IReadOnlyDictionary<string, string> rcloneEnvironment, string remote)
+    {
+        ArgumentNullException.ThrowIfNull(rcloneEnvironment);
+        ArgumentNullException.ThrowIfNull(remote);
         var match = RemotePattern().Match(remote);
         if (remote.Length > MaxRemoteLength || !match.Success || remote.Contains('\0', StringComparison.Ordinal)
-            || response.RcloneEnv.Count is 0 or > MaxVariables)
+            || rcloneEnvironment.Count is 0 or > MaxVariables)
         {
             return null;
         }
@@ -50,7 +58,7 @@ public sealed partial class RcloneSecrets
         var prefix = "RCLONE_CONFIG_" + match.Groups["name"].Value.ToUpperInvariant() + "_";
         var environment = new Dictionary<string, string>(StringComparer.Ordinal);
         var masked = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (name, value) in response.RcloneEnv)
+        foreach (var (name, value) in rcloneEnvironment)
         {
             if (!VariablePattern().IsMatch(name) || !name.StartsWith(prefix, StringComparison.Ordinal) || name.Length == prefix.Length
                 || value.Length > MaxValueLength || value.Contains('\0', StringComparison.Ordinal))

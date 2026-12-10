@@ -118,4 +118,19 @@ public sealed class ChildProcessRunnerTests : IDisposable
 
         start.ToString().Should().NotContain("hunter2");
     }
+
+    [Fact]
+    public async Task OutputLines_AreHandedOver_AsTheyCome_AndBounded()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var path = FakeTool.Script(_directory, "tool", "printf 'one\\r\\ntwo\\n\\nlast'; printf '%070000d\\n' 0");
+        var lines = new List<string>();
+
+        var result = await ChildProcessRunner.RunAsync(Start(path) with { OnOutputLine = lines.Add }, Ct);
+
+        result.ExitCode.Should().Be(0);
+        lines.Should().HaveCount(4);
+        lines.Take(3).Should().Equal("one", "two", string.Empty);
+        lines[3].Should().StartWith("last0").And.HaveLength(ChildProcessRunner.MaxLineLength);
+    }
 }
