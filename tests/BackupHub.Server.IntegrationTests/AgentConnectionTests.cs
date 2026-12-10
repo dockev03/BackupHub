@@ -523,6 +523,156 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         await agent.StopAsync(Ct);
     }
 
+    [Fact]
+    public async Task ServerStopped_TheAgentRunsItsScheduledJobs_AndTheFullHistoryAppearsOnce_WhenTheServerIsBack()
+    {
+        // PHASE-05 acceptance criterion (05a-3): secrets from the encrypted local cache, events kept on disk.
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("Shell scripts stand for restic and rclone.");
+            return;
+        }
+
+        var serverSettings = new Dictionary<string, string?>
+        {
+            ["BackupHub:Ui:AllowInsecureHttp"] = "true",
+            ["BackupHub:Ui:HttpsPort"] = string.Empty,
+        };
+        await using var first = await StartServerAsync(postgres, serverSettings);
+        var (agentId, caFingerprint) = await EnrollAsync(first);
+
+        _browseRoot = Directory.CreateTempSubdirectory("bh-source-").FullName;
+        var docs = Directory.CreateDirectory(Path.Combine(_browseRoot, "docs")).FullName;
+        await File.WriteAllTextAsync(Path.Combine(docs, "a.txt"), "a", Ct);
+        var backups = Path.Combine(_agentData, "backup-calls");
+        var restic = Path.Combine(_agentData, "restic");
+        await File.WriteAllTextAsync(restic, $$"""
+            #!/bin/sh
+            for a in "$@"; do
+              case "$a" in
+                version) echo 'restic 0.18.0 compiled with go1.24.1 on linux/amd64'; exit 0;;
+                snapshots) exit 0;;
+                backup)
+                  [ -n "$RESTIC_PASSWORD" ] || exit 9
+                  echo backup >> '{{backups}}'
+                  echo '{"message_type":"summary","files_new":1,"files_changed":0,"files_unmodified":0,"data_added":1,"total_files_processed":1,"total_bytes_processed":1,"total_duration":0.1,"snapshot_id":"4b6f0d1c8e2a7f3b9c5d1e0f2a4b6c8d0e1f3a5b7c9d1e3f5a7b9c1d3e5f7a9b"}'
+                  exit 0;;
+              esac
+            done
+            exit 1
+            """.ReplaceLineEndings("\n"), Ct);
+        var rclone = Path.Combine(_agentData, "rclone");
+        await File.WriteAllTextAsync(rclone, "#!/bin/sh\nexit 0\n", Ct);
+        foreach (var tool in new[] { restic, rclone })
+        {
+            File.SetUnixFileMode(tool, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        var settings = AgentSettings(first, caFingerprint, restic);
+        settings["rclonePath"] = rclone;
+        settings["allowedRoots:0"] = _browseRoot;
+        var connected = first.Services.GetRequiredService<IConnectedAgents>();
+        using (var agent = AgentService(settings))
+        {
+            await agent.StartAsync(Ct);
+            await EventuallyAsync(() => Task.FromResult(connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
+
+            var admin = await TestUsers.CreateAsync(first, Roles.Admin);
+            using var ui = ApiClient.ForUrl(new Uri($"http://127.0.0.1:{first.HttpPort}"));
+            await ui.SignInAsync(admin);
+            Guid destinationId;
+            using (var created = await ui.PostAsync("/api/v1/destinations", new { name = "Drive", clientId = "id.apps.googleusercontent.com", clientSecret = "GOCSPX-offline" }))
+            {
+                destinationId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+            }
+
+            var token = """{"access_token":"ya29.offline","token_type":"Bearer","refresh_token":"1//offline-refresh","expiry":"2099-01-01T00:00:00Z"}""";
+            (await ui.SendAsync(HttpMethod.Put, $"/api/v1/destinations/{destinationId}/token", new { token })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            // Daily, 12 hours away: only the catch-up at start runs it during the test.
+            var hour = (DateTime.UtcNow.Hour + 12) % 24;
+            Guid jobId;
+            using (var created = await ui.PostAsync("/api/v1/jobs", new
+            {
+                agentId,
+                destinationId,
+                name = "Documents",
+                sources = new[] { docs },
+                schedule = new { cron = $"0 {hour} * * *", timeZone = "UTC", catchUp = true },
+            }))
+            {
+                created.StatusCode.Should().Be(HttpStatusCode.Created);
+                jobId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("job").GetProperty("id").GetGuid();
+            }
+
+            var schedule = agent.Services.GetRequiredService<Agent.Jobs.ScheduleState>();
+            await EventuallyAsync(() => Task.FromResult(schedule.Jobs.Count == 1), TimeSpan.FromSeconds(10));
+
+            // A manual run while the server is up: its secrets go to the cache.
+            using (var run = await ui.PostAsync($"/api/v1/jobs/{jobId}/run"))
+            {
+                run.StatusCode.Should().Be(HttpStatusCode.Accepted);
+            }
+
+            await EventuallyAsync(
+                async () => await InTenantAsync(first, db => db.JobRuns.AnyAsync(r => r.JobId == jobId && r.Status == Domain.Jobs.RunStatus.Succeeded, Ct)),
+                TimeSpan.FromSeconds(15));
+            File.Exists(Path.Combine(_agentData, Agent.Jobs.JobSecretCache.FileName)).Should().BeTrue();
+            await agent.StopAsync(Ct);
+        }
+
+        // The server stops; the agent restarts and catches up a missed occurrence on its own.
+        await first.DisposeAsync();
+        var statePath = Path.Combine(_agentData, Agent.Jobs.JobLocalState.FileName);
+        var state = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(statePath, Ct))!;
+        var history = state["jobs"]!.AsObject().Single().Value!;
+        history["firstSeen"] = DateTimeOffset.UtcNow.AddDays(-2);
+        history["lastSuccess"] = DateTimeOffset.UtcNow.AddDays(-2);
+        await File.WriteAllTextAsync(statePath, state.ToJsonString(), Ct);
+
+        using (var offline = AgentService(settings))
+        {
+            await offline.StartAsync(Ct);
+            var outbox = offline.Services.GetRequiredService<Agent.Jobs.JobEventOutbox>();
+            await EventuallyAsync(
+                () => Task.FromResult(outbox.Pending.Any(e => e.Type == JobEventType.Succeeded && e.Trigger == RunTrigger.Scheduled)),
+                TimeSpan.FromSeconds(20));
+            outbox.Pending.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Succeeded);
+            Count("secrets from the local cache").Should().Be(1);
+            await offline.StopAsync(Ct);
+        }
+
+        (await File.ReadAllLinesAsync(backups, Ct)).Should().HaveCount(2, "the manual run, then the scheduled one without the server");
+        File.Exists(Path.Combine(_agentData, Agent.Jobs.JobEventStore.FileName)).Should().BeTrue("the events survive the agent's restart");
+
+        // The server comes back on the same database and ports: the agent replays its events.
+        var restart = new Dictionary<string, string?>(serverSettings)
+        {
+            ["BackupHub:Agents:SubjectAltNames"] = "127.0.0.1",
+            ["BackupHub:Agents:HeartbeatInterval"] = "00:00:05",
+            ["BackupHub:Agents:Port"] = first.AgentsPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ["BackupHub:Ui:HttpPort"] = first.HttpPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        await using var second = await ServerFactory.CreateAsync(postgres, restart, first.DataDirectory, first.ConnectionString);
+        second.StartKestrel();
+        using (var back = AgentService(settings))
+        {
+            await back.StartAsync(Ct);
+            await EventuallyAsync(
+                async () => await InTenantAsync(second, db => db.JobRuns.AnyAsync(r => r.Trigger == Domain.Jobs.RunTrigger.Scheduled && r.Status == Domain.Jobs.RunStatus.Succeeded, Ct)),
+                TimeSpan.FromSeconds(20));
+            await EventuallyAsync(() => Task.FromResult(back.Services.GetRequiredService<Agent.Jobs.JobEventOutbox>().Pending.Count == 0), TimeSpan.FromSeconds(10));
+            await back.StopAsync(Ct);
+        }
+
+        var runs = await InTenantAsync(second, db => db.JobRuns.AsNoTracking().OrderBy(r => r.StartedAt).ToListAsync(Ct));
+        runs.Select(r => (r.Trigger, r.Status)).Should().Equal(
+            (Domain.Jobs.RunTrigger.Manual, Domain.Jobs.RunStatus.Succeeded),
+            (Domain.Jobs.RunTrigger.Scheduled, Domain.Jobs.RunStatus.Succeeded));
+        File.Exists(Path.Combine(_agentData, Agent.Jobs.JobEventStore.FileName)).Should().BeFalse("everything was delivered");
+        _agentLogs.AllMessages.Should().NotContain(m => m.Contains("1//offline-refresh", StringComparison.Ordinal));
+    }
+
     private string[] KeyFileLines() =>
         File.ReadAllLines(Path.Combine(_agentData, AgentIdentityStore.DirectoryName, AgentIdentityStore.KeyFileName))
             .Where(l => l.Length >= 16 && !l.StartsWith("-----", StringComparison.Ordinal))

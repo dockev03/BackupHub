@@ -84,6 +84,12 @@ public static class AgentHost
         services.AddSingleton(sp => new JobLocalState(
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory, sp.GetRequiredService<ILogger<JobLocalState>>()));
         services.AddSingleton<CurrentJobSecretsClient>();
+        services.AddSingleton(sp =>
+        {
+            var dataDirectory = sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory;
+            return new JobSecretCache(
+                dataDirectory, ISecretSealer.ForThisMachine(dataDirectory), sp.GetRequiredService<ScheduleState>(), sp.GetRequiredService<ILogger<JobSecretCache>>());
+        });
         services.AddSingleton<AgentHelloFactory>();
         services.AddSingleton<DiskUsageProbe>();
         services.AddSingleton<CertificateRenewer>();
@@ -95,14 +101,18 @@ public static class AgentHost
         services.AddSingleton<DirectoryLister>();
         services.AddSingleton<DestinationTester>();
         services.AddSingleton<BackupExecutor>();
-        services.AddSingleton<JobEventOutbox>();
+        services.AddSingleton(sp => new JobEventOutbox(
+            new JobEventStore(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<JobEventOutbox>>()));
         services.AddSingleton<RunCoordinator>();
         services.AddSingleton<IRunStarter>(sp => sp.GetRequiredService<RunCoordinator>());
         services.AddSingleton(sp => new JobScheduler(
             sp.GetRequiredService<ScheduleState>(),
             sp.GetRequiredService<IRunStarter>(),
             sp.GetRequiredService<JobLocalState>(),
-            sp.GetRequiredService<CurrentJobSecretsClient>(),
+            new CachingJobSecretsClient(
+                sp.GetRequiredService<CurrentJobSecretsClient>(), sp.GetRequiredService<JobSecretCache>(), sp.GetRequiredService<ILogger<CachingJobSecretsClient>>()),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<JobScheduler>>()));
         services.AddSingleton<CommandDispatcher>();

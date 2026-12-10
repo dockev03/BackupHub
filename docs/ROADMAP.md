@@ -52,7 +52,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 04e | Front : Jobs et Exécutions (progression en temps réel par SSE), éditeur de limite d'envoi, `docs/RESTORE-MANUAL.md`, `v0.4.0` | L | Fait |
 | 05a-1 | Planning côté serveur (cron 5 champs + fuseau, rattrapage, rétention), `SyncSchedule`, UI de planification avec aperçu | L | Fait |
 | 05a-2 | Planning persistant de l'agent, exécution selon son horloge, rattrapage, rétention (`forget` + `prune`) | L | Fait |
-| 05a-3 | Exécution hors ligne : cache chiffré des secrets par job, file persistante des `JobEvent` | L | À faire |
+| 05a-3 | Exécution hors ligne : cache chiffré des secrets par job, file persistante des `JobEvent` | L | Fait |
 | 05b | Hooks, quotas et espace (F13) | M | À faire |
 | 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | À faire |
 | 06a | Sources typées, dumps de bases (F01, F03) | L | À faire |

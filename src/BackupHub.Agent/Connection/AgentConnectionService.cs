@@ -31,6 +31,8 @@ public sealed partial class AgentConnectionService(
     RunCoordinator runs,
     JobEventOutbox jobEvents,
     CurrentJobSecretsClient currentJobSecrets,
+    JobSecretCache jobSecretCache,
+    ILogger<CachingJobSecretsClient> cachingLogger,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -51,7 +53,15 @@ public sealed partial class AgentConnectionService(
             ConnectionOutcome outcome;
             try
             {
-                if (await ConnectOnceAsync(stoppingToken))
+                var renewed = await ConnectOnceAsync(stoppingToken);
+                // A write that succeeded may not have reached the server: unless the agent is stopping, the latest
+                // events go again on the next stream (the server records them idempotently).
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    jobEvents.RequeueRecent();
+                }
+
+                if (renewed)
                 {
                     // The certificate was renewed: reconnect at once with the new one.
                     LogReconnectingWithRenewedCertificate(logger);
@@ -75,11 +85,17 @@ public sealed partial class AgentConnectionService(
             {
                 outcome = ConnectionFailurePolicy.Classify(e);
                 LogStreamFailed(logger, Describe(e));
+                if (!stoppingToken.IsCancellationRequested)
+                {
+                    jobEvents.RequeueRecent();
+                }
             }
 
             if (outcome == ConnectionOutcome.Fatal)
             {
                 LogIdentityRefused(logger);
+                // A revoked agent keeps no secret for offline runs (ADR-0005).
+                jobSecretCache.Clear();
                 exitStatus.ExitCode = AgentExitStatus.IdentityRefused;
                 lifetime.StopApplication();
                 return;
@@ -117,8 +133,11 @@ public sealed partial class AgentConnectionService(
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var writer = new SerializedStreamWriter(call.RequestStream);
-        var channelClients = new ChannelClients(new GrpcDestinationSecretsClient(channel), new GrpcJobSecretsClient(channel));
-        using var scheduledSecrets = currentJobSecrets.Attach(channelClients.Jobs);
+        var streamJobSecrets = new GrpcJobSecretsClient(channel);
+        var channelClients = new ChannelClients(
+            new GrpcDestinationSecretsClient(channel), new CachingJobSecretsClient(streamJobSecrets, jobSecretCache, cachingLogger));
+        // The scheduler wraps it in the cache itself.
+        using var scheduledSecrets = currentJobSecrets.Attach(streamJobSecrets);
         var reading = ReadAsync(call.ResponseStream, writer, channelClients, streamEnded.Token);
         var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
         var publishing = jobEvents.PumpAsync(writer.WriteAsync, streamEnded.Token);

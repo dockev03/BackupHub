@@ -1,6 +1,8 @@
 using BackupHub.Agent.Destinations;
 using BackupHub.Contracts.V1;
+using Grpc.Core;
 using Grpc.Net.Client;
+using Microsoft.Extensions.Logging;
 
 namespace BackupHub.Agent.Jobs;
 
@@ -26,8 +28,8 @@ public sealed class GrpcJobSecretsClient(GrpcChannel channel) : IJobSecretsClien
 
 /// <summary>
 /// For the runs the agent starts itself (scheduled, 05a-2): the channel of the stream open now, if any. Without one the
-/// call fails with <c>UNAVAILABLE</c> and the run ends FAILED; the encrypted local cache that lets a run go on without
-/// the server comes in 05a-3.
+/// call fails with <c>UNAVAILABLE</c>; <see cref="CachingJobSecretsClient"/> then falls back on the encrypted local
+/// cache (05a-3).
 /// </summary>
 public sealed class CurrentJobSecretsClient : IJobSecretsClient
 {
@@ -55,7 +57,7 @@ public sealed class CurrentJobSecretsClient : IJobSecretsClient
         }
 
         return current?.GetAsync(jobId, runId, cancellationToken)
-            ?? throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.Unavailable, "The agent is not connected to the server."));
+            ?? throw new RpcException(new Status(StatusCode.Unavailable, "The agent is not connected to the server."));
     }
 
     private sealed class Detach(CurrentJobSecretsClient owner, IJobSecretsClient client) : IDisposable
@@ -72,6 +74,71 @@ public sealed class CurrentJobSecretsClient : IJobSecretsClient
             }
         }
     }
+}
+
+/// <summary>
+/// Feeds and uses <see cref="JobSecretCache"/> (ADR-0005): a valid answer of the server is kept for the job; when the
+/// server cannot be reached (<c>UNAVAILABLE</c>, <c>DEADLINE_EXCEEDED</c>, no stream), the kept secrets are used. A
+/// refusal (<c>PERMISSION_DENIED</c>: the job is no longer this agent's; <c>FAILED_PRECONDITION</c>: unusable
+/// destination) drops them and is reported as is: the cache never overrides an answer of the server.
+/// </summary>
+public sealed partial class CachingJobSecretsClient(IJobSecretsClient inner, JobSecretCache cache, ILogger<CachingJobSecretsClient> logger) : IJobSecretsClient
+{
+    public async Task<GetJobSecretsResponse> GetAsync(Guid jobId, Guid runId, CancellationToken cancellationToken)
+    {
+        GetJobSecretsResponse response;
+        try
+        {
+            response = await inner.GetAsync(jobId, runId, cancellationToken);
+        }
+        catch (RpcException e) when (!cancellationToken.IsCancellationRequested
+            && e.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            if (cache.TryGet(jobId) is { } cached)
+            {
+                LogFromCache(logger, jobId, runId);
+                return cached;
+            }
+
+            LogNoCache(logger, jobId, runId);
+            throw;
+        }
+        catch (RpcException e) when (e.StatusCode is StatusCode.PermissionDenied or StatusCode.FailedPrecondition)
+        {
+            cache.Remove(jobId);
+            throw;
+        }
+
+        // Only what a run would accept is kept: the executor checks the answer again.
+        if (JobSecrets.TryCreate(response) is not null)
+        {
+            try
+            {
+                if (cache.Store(jobId, response))
+                {
+                    LogCached(logger, jobId);
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+            {
+                LogCacheFailed(logger, jobId, e);
+            }
+        }
+
+        return response;
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Run {RunId} of job {JobId}: server unreachable, secrets from the local cache")]
+    private static partial void LogFromCache(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Run {RunId} of job {JobId}: server unreachable and no cached secrets")]
+    private static partial void LogNoCache(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Secrets of job {JobId} cached")]
+    private static partial void LogCached(ILogger logger, Guid jobId);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Secrets of job {JobId} could not be cached")]
+    private static partial void LogCacheFailed(ILogger logger, Guid jobId, Exception exception);
 }
 
 /// <summary>
