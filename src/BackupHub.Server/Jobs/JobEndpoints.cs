@@ -73,7 +73,7 @@ internal static class JobEndpoints
             return Results.Unauthorized();
         }
 
-        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth, request?.Schedule, request?.Retention);
+        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth, request?.Schedule, request?.Retention, request?.Hooks);
         var result = await jobs.UpdateAsync(id, input, userId, cancellationToken);
         return result.Outcome == JobOutcome.Done ? Results.Ok(result.Job) : Refused(result);
     }
@@ -90,7 +90,7 @@ internal static class JobEndpoints
     }
 
     private static JobInput ToInput(CreateJobRequest request) =>
-        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth, request.Schedule, request.Retention);
+        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth, request.Schedule, request.Retention, request.Hooks);
 
     private static IResult Refused(JobResult result) => result.Outcome switch
     {
@@ -108,6 +108,14 @@ internal static class JobEndpoints
             {
                 ["code"] = JobErrorCodes.SourceOutsideRoots,
                 ["sources"] = result.Errors?.GetValueOrDefault("sources") ?? [],
+            }),
+        JobOutcome.HookUnknown => Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "A hook is not declared in the agent's agent.json.",
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["code"] = JobErrorCodes.HookUnknown,
+                ["hooks"] = result.Errors?.GetValueOrDefault("hooks") ?? [],
             }),
         _ => Results.BadRequest(),
     };
@@ -129,11 +137,12 @@ internal sealed record CreateJobRequest(
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule,
-    RetentionInput? Retention);
+    RetentionInput? Retention,
+    JobHooksInput? Hooks);
 
 /// <summary>
 /// The agent and the destination of a job do not change (decision 04b). Like every field, an absent schedule or
-/// retention replaces the current one: the job then runs only on demand, or keeps everything.
+/// retention replaces the current one: the job then runs only on demand, or keeps everything; absent hooks remove them.
 /// </summary>
 internal sealed record UpdateJobRequest(
     string? Name,
@@ -142,7 +151,8 @@ internal sealed record UpdateJobRequest(
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule,
-    RetentionInput? Retention);
+    RetentionInput? Retention,
+    JobHooksInput? Hooks);
 
 /// <param name="Password">The restic password, shown this once: the user keeps it outside the application.</param>
 internal sealed record CreatedRepositoryResponse(Guid Id, string Path, string Password);
@@ -158,4 +168,5 @@ internal static class JobErrorCodes
     public const string DestinationNotFound = "destination_not_found";
     public const string DestinationNotConnected = "destination_not_connected";
     public const string SourceOutsideRoots = "source_outside_roots";
+    public const string HookUnknown = "hook_unknown";
 }

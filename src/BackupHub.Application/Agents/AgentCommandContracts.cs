@@ -48,6 +48,22 @@ public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJo
 /// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
 public sealed record CancelRunRequest(Guid RunId) : AgentRequest;
 
+/// <summary>
+/// Size of a job's repository and quota of its destination (<c>GetRepositoryStats</c>, F13). Only the job's id: the
+/// agent fetches the secrets with <c>GetJobSecrets</c>, like a run. Answered by the figures.
+/// </summary>
+public sealed record GetRepositoryStatsRequest(Guid JobId) : AgentRequest;
+
+/// <summary>What the agent measured: restic's figures, and the destination's quota when rclone reported it.</summary>
+public sealed record RepositoryStatsReply(
+    ulong StoredBytes,
+    ulong UncompressedBytes,
+    ulong SnapshotCount,
+    ulong? QuotaTotalBytes,
+    ulong? QuotaUsedBytes,
+    ulong? QuotaFreeBytes,
+    ulong? QuotaTrashedBytes);
+
 /// <summary>A request waiting in the send queue of a stream, with the correlation id the agent echoes back.</summary>
 public sealed record OutgoingAgentRequest(string CorrelationId, AgentRequest Request);
 
@@ -84,7 +100,14 @@ public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entrie
 /// <param name="Acknowledged">The answer carries an <c>Ack</c>: success without data.</param>
 /// <param name="Message">The agent's text, without secret by contract; empty when none.</param>
 /// <param name="RunId">The answer carries a <c>RunAccepted</c>: the id the agent gave the run.</param>
-public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null, bool Acknowledged = false, string Message = "", Guid? RunId = null)
+/// <param name="Stats">The answer carries a <c>RepositoryStatsResult</c>.</param>
+public sealed record AgentReply(
+    AgentReplyStatus Status,
+    DirectoryListing? Directory = null,
+    bool Acknowledged = false,
+    string Message = "",
+    Guid? RunId = null,
+    RepositoryStatsReply? Stats = null)
 {
     /// <summary>Longest message accepted from the agent; the agent sends 512 characters at most.</summary>
     public const int MessageMaxLength = 1024;
@@ -110,13 +133,18 @@ public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Direc
         if (Status != AgentReplyStatus.Ok)
         {
             // Only a destination test can fail on the destination's side.
-            return Directory is null && !Acknowledged && RunId is null
+            return Directory is null && !Acknowledged && RunId is null && Stats is null
                 && (Status != AgentReplyStatus.Destination || request is TestDestinationRequest);
         }
 
         if (RunId is { } runId)
         {
-            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null;
+            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null;
+        }
+
+        if (Stats is not null)
+        {
+            return request is GetRepositoryStatsRequest && !Acknowledged && Directory is null;
         }
 
         return request switch
@@ -184,6 +212,9 @@ public interface IAgentCommands
     Task<AgentCommandResult> CancelRunAsync(Guid tenantId, Guid agentId, CancelRunRequest request, CancellationToken cancellationToken);
 
     Task<AgentCommandResult> SyncScheduleAsync(Guid tenantId, Guid agentId, SyncScheduleRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Waits <c>RepositoryStatsTimeout</c>: restic reads the repository's index, rclone asks the destination.</summary>
+    Task<AgentCommandResult> GetRepositoryStatsAsync(Guid tenantId, Guid agentId, GetRepositoryStatsRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

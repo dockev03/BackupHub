@@ -59,6 +59,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<JobRun> JobRuns => Set<JobRun>();
 
+    public DbSet<RepositoryStats> RepositoryStats => Set<RepositoryStats>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -212,8 +214,11 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // migration fills the existing rows.
             job.Property(j => j.TimeZone).HasMaxLength(JobSchedule.TimeZoneMaxLength);
             job.Property(j => j.PruneMode).HasConversion<string>().HasMaxLength(16);
+            job.Property(j => j.PreHook).HasMaxLength(JobHooks.NameMaxLength);
+            job.Property(j => j.PostHook).HasMaxLength(JobHooks.NameMaxLength);
             job.Ignore(j => j.Schedule);
             job.Ignore(j => j.Retention);
+            job.Ignore(j => j.Hooks);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);
@@ -260,6 +265,19 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // The sweep of lost runs reads the running ones only.
             run.HasIndex(r => new { r.Status, r.LastSeenAt });
             run.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<RepositoryStats>(stats =>
+        {
+            stats.ToTable("RepositoryStats");
+            stats.HasKey(s => s.Id);
+            stats.Property(s => s.Id).ValueGeneratedNever();
+            // The measures go with their repository (repositories are not deleted in this phase).
+            stats.HasOne<Repository>().WithMany().HasForeignKey(s => s.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            stats.HasOne<Tenant>().WithMany().HasForeignKey(s => s.TenantId).OnDelete(DeleteBehavior.Restrict);
+            stats.HasIndex(s => new { s.RepositoryId, s.CollectedAt });
+            stats.HasIndex(s => new { s.TenantId, s.CollectedAt });
+            stats.HasQueryFilter(s => s.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

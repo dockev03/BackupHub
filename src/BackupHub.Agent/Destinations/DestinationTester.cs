@@ -110,7 +110,8 @@ public sealed partial class DestinationTester(
         return masked.Length <= MaxMessageLength ? masked : masked[..(MaxMessageLength - 1)] + "…";
     }
 
-    private static string[] InheritedVariables()
+    /// <summary>The only variables of the service a child process gets: proxies, certificates and, under Windows, the system folder.</summary>
+    public static string[] InheritedVariables()
     {
         string[] network = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR"];
         return OperatingSystem.IsWindows() ? [.. network, "SystemRoot", "windir"] : network;

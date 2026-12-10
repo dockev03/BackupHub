@@ -101,6 +101,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> GetRepositoryStatsAsync(Guid tenantId, Guid agentId, GetRepositoryStatsRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
     {
         ArgumentNullException.ThrowIfNull(correlationId);
@@ -122,7 +128,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
             _connections.TryGetValue(agentId, out connection);
         }
 
-        var timeout = request is TestDestinationRequest ? options.Value.DestinationTestTimeout : options.Value.CommandTimeout;
+        var timeout = request switch
+        {
+            TestDestinationRequest => options.Value.DestinationTestTimeout,
+            GetRepositoryStatsRequest => options.Value.RepositoryStatsTimeout,
+            _ => options.Value.CommandTimeout,
+        };
         // Another tenant's agent is not reachable, even by id (S19).
         return connection is null || connection.TenantId != tenantId
             ? Task.FromResult(AgentCommandResult.Failed(AgentCommandFailure.Offline))

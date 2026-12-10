@@ -7,7 +7,7 @@ import type {
   EnrollmentTokenItem,
   LabelKind,
 } from '@/agents/agentsApi'
-import type { Destination, OAuthAvailability } from '@/destinations/destinationsApi'
+import type { Destination, OAuthAvailability, StorageOverview } from '@/destinations/destinationsApi'
 import type { BackupJob } from '@/jobs/jobsApi'
 import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
@@ -57,6 +57,10 @@ export interface FakeAgentsServer {
   newRepository: { id: string; path: string; password: string } | null
   /** URL answered by POST /destinations/{id}/oauth/start. */
   authorizationUrl: string
+  /** Answer of GET /destinations/storage. */
+  storage: StorageOverview
+  /** Problem codes answered by POST /repositories/{id}/stats/refresh, per repository (absent = 202). */
+  refreshErrors: Record<string, string>
 }
 
 /** A destination for the fake server. */
@@ -110,6 +114,9 @@ export function summary(id: string, name: string, overrides: Partial<AgentSummar
   }
 }
 
+/** The hooks every fake agent declares in its agent.json. */
+export const declaredHooks = ['stop-stack']
+
 export function detail(agent: AgentSummary, overrides: Partial<AgentDetail> = {}): AgentDetail {
   return {
     summary: agent,
@@ -117,7 +124,7 @@ export function detail(agent: AgentSummary, overrides: Partial<AgentDetail> = {}
     resticVersion: 'restic 0.20.0',
     rcloneVersion: 'rclone 1.76.0',
     allowedRoots: ['/srv'],
-    availableHooks: ['stop-stack'],
+    availableHooks: declaredHooks,
     certificate: {
       thumbprint: 'AB'.repeat(32),
       serialNumber: '0123456789ABCDEF',
@@ -165,6 +172,8 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     cancelAnswer: { status: 202, body: undefined },
     newRepository: { id: 'repo-1', path: 'BackupHub/a1', password: 'p'.repeat(43) },
     authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
+    storage: { warningPercent: 85, trendDays: 30, destinations: [] },
+    refreshErrors: {},
     ...overrides,
   }
 }
@@ -322,6 +331,13 @@ function handleDestinations(
   body: unknown,
 ): Response | undefined {
   if (path === '/api/v1/destinations/oauth/availability') return respond(server.oauth)
+  if (path === '/api/v1/destinations/storage' && method === 'GET') return respond(server.storage)
+  const refresh = /^\/api\/v1\/repositories\/([^/]+)\/stats\/refresh$/.exec(path)
+  if (refresh !== null && method === 'POST') {
+    const code = server.refreshErrors[refresh[1] ?? '']
+    if (code === 'not_found') return respond({ title: 'Not Found' }, 404)
+    return code === undefined ? respond(undefined, 202) : respond({ title: code, code }, 409)
+  }
   const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start))?)?$/.exec(path)
   if (match === null) return undefined
   const list = server.destinations
@@ -408,6 +424,7 @@ export function job(id: string, name: string, overrides: Partial<BackupJob> = {}
       keepYearly: 0,
       pruneMode: 'weekly',
     },
+    hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
     nextRunAt: null,
     revision: 1,
     createdAt: '2026-12-09T10:00:00Z',
@@ -483,6 +500,10 @@ function handleJobs(
       const request = body as Partial<BackupJob> & { name: string }
       if (server.jobs.some((j) => j.name.toLowerCase() === request.name.toLowerCase())) {
         return respond({ title: 'Another job of this agent has this name.', code: 'name_taken' }, 409)
+      }
+      const hooks = [request.hooks?.preHook, request.hooks?.postHook].filter((h) => typeof h === 'string')
+      if (hooks.some((h) => !declaredHooks.includes(h))) {
+        return respond({ title: 'A hook is not declared.', code: 'hook_unknown', hooks }, 400)
       }
       const created = job(`job-${String(server.jobs.length + 1)}`, request.name, { ...request })
       server.jobs.push(created)

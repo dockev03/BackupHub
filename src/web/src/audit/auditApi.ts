@@ -46,6 +46,7 @@ export const auditActions = [
   'JobSecretsIssued',
   'RunStarted',
   'RunCancelRequested',
+  'RepositoryStatsRequested',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

@@ -3,6 +3,16 @@ import { apiRequest } from '@/api/client'
 import type { BandwidthLimit } from './bandwidth'
 import type { JobSchedule, Retention } from './schedule'
 
+/** Names of hooks declared in the agent's agent.json; null = none. */
+export interface JobHooks {
+  preHook: string | null
+  postHook: string | null
+  /** A failed pre-hook only warns: the backup still runs. */
+  continueOnPreHookFailure: boolean
+}
+
+export const noHooks: JobHooks = { preHook: null, postHook: null, continueOnPreHookFailure: false }
+
 /** One job of GET /api/v1/jobs. */
 export interface BackupJob {
   id: string
@@ -17,6 +27,7 @@ export interface BackupJob {
   /** Null = the job runs only on demand. */
   schedule: JobSchedule | null
   retention: Retention
+  hooks: JobHooks
   /** Next planned run of an enabled scheduled job, worked out by the server (the agent follows its own clock). */
   nextRunAt: string | null
   revision: number
@@ -44,6 +55,7 @@ export interface JobFields {
   bandwidth: BandwidthLimit | null
   schedule: JobSchedule | null
   retention: Retention
+  hooks: JobHooks
 }
 
 export const jobsKey = ['jobs'] as const

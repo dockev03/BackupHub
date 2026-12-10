@@ -40,6 +40,7 @@ internal static class ServerSetup
         services.AddOptions<AgentsOptions>().BindConfiguration(AgentsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<IValidateOptions<AgentsOptions>, AgentsOptionsValidator>();
         services.AddOptions<RunsOptions>().BindConfiguration(RunsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<ServerEventsLimiter>();
 
         var connectionString = builder.Configuration.GetConnectionString("Default");
@@ -164,6 +165,7 @@ internal static class ServerSetup
         app.MapScheduleEndpoints();
         app.MapRunEndpoints();
         app.MapRepositoryEndpoints();
+        app.MapStorageEndpoints();
         app.MapServerEventsEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).
         app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();

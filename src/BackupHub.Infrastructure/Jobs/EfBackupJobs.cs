@@ -198,10 +198,11 @@ internal sealed class EfBackupJobs(
         var bandwidthValid = BandwidthLimit.TryCreate(input.Bandwidth, out var bandwidth, out var bandwidthErrors);
         var scheduleValid = JobSchedule.TryCreate(input.Schedule, cron, out var schedule, out var scheduleErrors);
         var retentionValid = RetentionPolicy.TryCreate(input.Retention, out var retention, out var retentionErrors);
+        var hooksValid = JobHooks.TryCreate(input.Hooks, out var hooks, out var hooksErrors);
         if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors)
-            || !bandwidthValid || !scheduleValid || !retentionValid)
+            || !bandwidthValid || !scheduleValid || !retentionValid || !hooksValid)
         {
-            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors))
+            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors).Concat(hooksErrors))
             {
                 errors[field] = messages;
             }
@@ -209,10 +210,17 @@ internal sealed class EfBackupJobs(
             return new Validation(new JobResult(JobOutcome.Invalid, Errors: errors), null);
         }
 
-        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention };
+        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks };
         var outside = settings.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
-        return outside.Length > 0
-            ? new Validation(new JobResult(JobOutcome.SourceOutsideRoots, Errors: new Dictionary<string, string[]> { ["sources"] = outside }), null)
+        if (outside.Length > 0)
+        {
+            return new Validation(new JobResult(JobOutcome.SourceOutsideRoots, Errors: new Dictionary<string, string[]> { ["sources"] = outside }), null);
+        }
+
+        // Only names the agent declared in its agent.json (its last Hello): the server never sends a command (S4).
+        var undeclared = hooks.Undeclared(agent.AvailableHooks.ToArray());
+        return undeclared.Count > 0
+            ? new Validation(new JobResult(JobOutcome.HookUnknown, Errors: new Dictionary<string, string[]> { ["hooks"] = [.. undeclared] }), null)
             : new Validation(null, settings);
     }
 

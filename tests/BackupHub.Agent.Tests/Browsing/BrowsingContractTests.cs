@@ -14,12 +14,20 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats"]);
+    }
+
+    /// <summary>05b: the statistics of a repository are asked for by job id only, and answered with numbers only (F13).</summary>
+    [Fact]
+    public void GetRepositoryStats_CarriesAJobIdOnly_AndIsAnsweredWithNumbers()
+    {
+        GetRepositoryStats.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job_id");
+        RepositoryStatsResult.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.FieldType == FieldType.UInt64);
     }
 
     /// <summary>
-    /// 04c-2 and 05a-1: a run and a schedule carry what to back up, when and what to keep, never a secret (fetched with
-    /// GetJobSecrets, S5) nor a command: no hook (05b references local hooks by name), no restic option as text.
+    /// 04c-2, 05a-1 and 05b: a run and a schedule carry what to back up, when and what to keep, never a secret (fetched
+    /// with GetJobSecrets, S5) nor a command: hooks are names the agent looks up in its own agent.json, no restic option as text.
     /// </summary>
     [Fact]
     public void RunJobNow_AndSyncSchedule_CarryJobDefinitionsOnly()
@@ -27,7 +35,8 @@ public sealed class BrowsingContractTests
         RunJobNow.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job");
         SyncSchedule.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("revision", "jobs");
         JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
-            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "cron", "timezone", "retention", "destination_id", "bandwidth", "catch_up");
+            .Should().Equal(
+                "job_id", "name", "enabled", "sources", "excludes", "cron", "timezone", "retention", "pre_hook", "post_hook", "destination_id", "bandwidth", "catch_up", "continue_on_pre_hook_failure");
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
     }
 

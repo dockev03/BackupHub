@@ -43,13 +43,19 @@ public static class JobTestKit
         return (client, user);
     }
 
-    /// <summary>Enrolls an agent, then records what its Hello would declare: the platform and the roots.</summary>
-    public static async Task<EnrolledTestAgent> AgentAsync(ServerFactory factory, string os = "linux", string[]? roots = null, Guid? tenantId = null, string hostname = "vps-01")
+    /// <summary>Enrolls an agent, then records what its Hello would declare: the platform, the roots and the hooks.</summary>
+    public static async Task<EnrolledTestAgent> AgentAsync(
+        ServerFactory factory,
+        string os = "linux",
+        string[]? roots = null,
+        Guid? tenantId = null,
+        string hostname = "vps-01",
+        string[]? hooks = null)
     {
         var agent = await EnrolledTestAgent.EnrollAsync(factory, tenantId, hostname);
         await using var scope = TestTenants.Scope(factory, tenantId);
         var description = AgentDescription.TryCreate(hostname, os, "1", "x64", "0.4.0", "0.20.0", "1.76.0", out _)!;
-        var configuration = AgentLocalConfiguration.TryCreate(roots ?? ["/srv"], [], out _)!;
+        var configuration = AgentLocalConfiguration.TryCreate(roots ?? ["/srv"], hooks ?? [], out _)!;
         (await scope.ServiceProvider.GetRequiredService<IAgentPresence>().HelloAsync(agent.AgentId, description, configuration, Ct)).Should().BeTrue();
         return agent;
     }

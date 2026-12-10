@@ -407,7 +407,8 @@
       "RepositoryPasswordRevealed": "Repository password revealed",
       "JobSecretsIssued": "Job secrets sent to an agent",
       "RunStarted": "Run started",
-      "RunCancelRequested": "Run cancellation requested"
+      "RunCancelRequested": "Run cancellation requested",
+      "RepositoryStatsRequested": "Repository space measure requested"
     },
     "total_one": "{{count}} event"
   },
@@ -762,6 +763,32 @@
         "destination_not_found": "This destination no longer exists.",
         "unknown": "The test failed for an unexpected reason."
       }
+    },
+    "storage": {
+      "title": "Space",
+      "noRepository": "No repository on this destination yet.",
+      "notMeasured": "Not measured yet.",
+      "backups": "Used by backups",
+      "account": "Used on the account",
+      "ofTotal": "{{used}} of {{total}}",
+      "quotaUnknown": "Quota not reported",
+      "free": "Free",
+      "trashed": "In the trash",
+      "warning": "The account is more than {{percent}} % full: free some space or increase the quota.",
+      "accountHint": "The account's space includes everything it holds (other files, mail, photos), as in the provider's console.",
+      "measured": "Measured {{when}}",
+      "trend": "Space used by backups over time",
+      "refresh": "Measure",
+      "refreshFor": "Measure the repository of {{agent}} now",
+      "requested": "Measure requested, the figures will be updated shortly.",
+      "repository_one": "{{stored}} stored ({{raw}} before compression), {{snapshots}} snapshot",
+      "repository_other": "{{stored}} stored ({{raw}} before compression), {{snapshots}} snapshots",
+      "errors": {
+        "repository_not_initialized": "This repository has not received any backup yet.",
+        "agent_offline": "The agent is offline.",
+        "no_job": "No job uses this repository.",
+        "unknown": "The measure could not be requested."
+      }
     }
   },
   "jobs": {
@@ -840,7 +867,8 @@
         "agent_revoked": "This agent is revoked.",
         "destination_not_found": "This destination does not exist.",
         "destination_not_connected": "This destination has no token yet: authorize it first.",
-        "source_outside_roots": "A source is outside the agent's allowed folders."
+        "source_outside_roots": "A source is outside the agent's allowed folders.",
+        "hook_unknown": "A hook is not declared in this agent’s agent.json."
       }
     },
     "days": {
@@ -989,6 +1017,17 @@
         "keepYearly_one": "{{count}} yearly",
         "keepYearly_other": "{{count}} yearly"
       }
+    },
+    "hooks": {
+      "title": "Hooks",
+      "preHook": "Before the backup",
+      "postHook": "After the backup",
+      "none": "None",
+      "notDeclared": "{{name}} (not declared on the agent)",
+      "continueOnFailure": "Back up even if the “before” hook fails",
+      "help": "Hooks declared in agent.json on the machine. The “after” hook always runs, with the outcome of the run.",
+      "noneDeclared": "This agent declares no hook: hooks are defined in its agent.json, on the machine.",
+      "undeclared": "Not declared by the agent: {{names}}. Choose another hook or declare it in agent.json."
     }
   },
   "runs": {

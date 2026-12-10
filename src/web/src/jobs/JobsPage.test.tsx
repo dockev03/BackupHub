@@ -424,6 +424,7 @@ describe('Jobs page', () => {
           keepYearly: 0,
           pruneMode: 'weekly',
         },
+        hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
       })
       await user.click(within(dialog).getByRole('button', { name: 'Je l’ai noté' }))
       expect(screen.queryByTestId('repository-password')).not.toBeInTheDocument()
@@ -514,6 +515,76 @@ describe('Jobs page', () => {
         name: 'Documents',
         bandwidth: null,
       })
+    })
+
+    it('offers only the hooks the agent declares, and sends their names', async () => {
+      const calls = installAgentsApi(seeded())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click((await screen.findAllByRole('button', { name: 'Nouveau job' }))[0] ?? document.body)
+      await user.type(await screen.findByLabelText('Nom'), 'Base')
+      await user.selectOptions(screen.getByLabelText('Agent'), 'a1')
+      await user.selectOptions(screen.getByLabelText('Destination'), 'd1')
+      await user.type(screen.getByLabelText('Sources'), '/srv/db')
+
+      expect(
+        await within(screen.getByLabelText('Avant la sauvegarde')).findByRole('option', {
+          name: 'stop-stack',
+        }),
+      ).toBeInTheDocument()
+      expect(screen.getByLabelText('Sauvegarder même si le hook « avant » échoue')).toBeDisabled()
+      await user.selectOptions(screen.getByLabelText('Avant la sauvegarde'), 'stop-stack')
+      await user.click(screen.getByLabelText('Sauvegarder même si le hook « avant » échoue'))
+      await user.selectOptions(screen.getByLabelText('Après la sauvegarde'), 'stop-stack')
+      expect(within(screen.getByLabelText('Après la sauvegarde')).getAllByRole('option')).toHaveLength(2)
+      await user.click(screen.getByRole('button', { name: 'Créer le job' }))
+
+      await waitFor(() => {
+        expect(callsTo(calls, 'POST', '/api/v1/jobs')).toHaveLength(1)
+      })
+      expect((callsTo(calls, 'POST', '/api/v1/jobs')[0]?.body as Record<string, unknown>)['hooks']).toEqual({
+        preHook: 'stop-stack',
+        postHook: 'stop-stack',
+        continueOnPreHookFailure: true,
+      })
+    })
+
+    it('flags a hook the agent no longer declares, and reports a refusal of the server', async () => {
+      installAgentsApi(
+        seeded({
+          jobs: [
+            job('j1', 'Documents', {
+              hooks: { preHook: 'old-dump', postHook: null, continueOnPreHookFailure: false },
+            }),
+          ],
+        }),
+      )
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      expect(await screen.findByTestId('job-hooks')).toHaveTextContent('old-dump')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Documents' }))
+
+      expect(await screen.findByText(/Non déclaré par l’agent : old-dump/)).toBeInTheDocument()
+      expect(screen.getByLabelText('Avant la sauvegarde')).toHaveAttribute('aria-invalid', 'true')
+      expect(screen.getByRole('option', { name: 'old-dump (non déclaré sur l’agent)' })).toBeInTheDocument()
+    })
+
+    it('says which hook the server refused when a job is created', async () => {
+      // The agent's list changed since the page was loaded: the server has the last word.
+      installAgentsApi(
+        seeded({ agents: [detail(web, { allowedRoots: ['/srv'], availableHooks: ['gone'] })] }),
+      )
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click((await screen.findAllByRole('button', { name: 'Nouveau job' }))[0] ?? document.body)
+      await user.type(await screen.findByLabelText('Nom'), 'Base')
+      await user.selectOptions(screen.getByLabelText('Agent'), 'a1')
+      await user.selectOptions(screen.getByLabelText('Destination'), 'd1')
+      await user.type(screen.getByLabelText('Sources'), '/srv/db')
+      await within(screen.getByLabelText('Avant la sauvegarde')).findByRole('option', { name: 'gone' })
+      await user.selectOptions(screen.getByLabelText('Avant la sauvegarde'), 'gone')
+      await user.click(screen.getByRole('button', { name: 'Créer le job' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/n’est pas déclaré dans le agent\.json/)
     })
 
     it('opens on a selection made in the file browser', async () => {

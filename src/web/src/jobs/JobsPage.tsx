@@ -184,6 +184,14 @@ export function JobsPage() {
                   <dd data-testid="job-retention">{retentionSummary(t, job.retention)}</dd>
                   <dt className="text-muted-foreground">{t('jobs.fields.bandwidth')}</dt>
                   <dd data-testid="job-bandwidth">{bandwidthSummary(t, job.bandwidth)}</dd>
+                  {(job.hooks.preHook !== null || job.hooks.postHook !== null) && (
+                    <>
+                      <dt className="text-muted-foreground">{t('jobs.hooks.title')}</dt>
+                      <dd data-testid="job-hooks" className="font-mono">
+                        {[job.hooks.preHook, job.hooks.postHook].filter((h) => h !== null).join(' → ')}
+                      </dd>
+                    </>
+                  )}
                 </dl>
                 {last?.status === 'Running' && <RunProgressBar runId={last.id} />}
                 {failure !== null && (
