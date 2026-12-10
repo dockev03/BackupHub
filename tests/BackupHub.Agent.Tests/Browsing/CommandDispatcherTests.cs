@@ -1,28 +1,39 @@
 using BackupHub.Agent.Browsing;
+using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
 using Google.Protobuf;
+using Grpc.Core;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace BackupHub.Agent.Tests.Browsing;
 
-/// <summary>Phase 03, sub-step 03a: the agent answers ListDirectory and refuses any other command.</summary>
+/// <summary>Phase 03, sub-step 03a, and 04a-2: the agent answers ListDirectory and TestDestination, and refuses any other command.</summary>
 public sealed class CommandDispatcherTests : IDisposable
 {
     private readonly BrowsingTree _tree = new();
+    private readonly DestinationTester _tester;
     private readonly CommandDispatcher _dispatcher;
+    private readonly RefusingSecrets _secrets = new();
 
     public CommandDispatcherTests()
     {
-        _dispatcher = new CommandDispatcher(_tree.Lister(), NullLogger<CommandDispatcher>.Instance);
+        // No rclone at this path: a test is answered without running anything.
+        var options = Options.Create(new AgentOptions { RclonePath = Path.Combine(Path.GetTempPath(), $"no-rclone-{Guid.NewGuid():N}") });
+        _tester = new DestinationTester(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), NullLogger<DestinationTester>.Instance);
+        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, NullLogger<CommandDispatcher>.Instance);
     }
 
     public void Dispose()
     {
         _dispatcher.Dispose();
+        _tester.Dispose();
         _tree.Dispose();
     }
 
-    private Task<CommandResponse?> Handle(ServerMessage message) => _dispatcher.HandleAsync(message, TestContext.Current.CancellationToken);
+    private Task<CommandResponse?> Handle(ServerMessage message) => _dispatcher.HandleAsync(message, _secrets, TestContext.Current.CancellationToken);
 
     private static ServerMessage ListDirectory(string path, string correlationId = "req-1") => new()
     {
@@ -95,5 +106,43 @@ public sealed class CommandDispatcherTests : IDisposable
     public async Task ACommandWithoutValidCorrelationId_IsIgnored(string correlationId)
     {
         (await Handle(ListDirectory(_tree.Root, correlationId))).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TestDestination_IsRoutedToTheTester()
+    {
+        var response = await Handle(new ServerMessage
+        {
+            CorrelationId = "req-4",
+            TestDestination = new TestDestination { DestinationId = "0193c6a4-0000-7000-8000-000000000001" },
+        });
+
+        response!.CorrelationId.Should().Be("req-4");
+        response.Status.Should().Be(ResponseStatus.ErrorInternal);
+        response.Message.Should().Contain("rclone");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-guid")]
+    [InlineData("{0193c6a4-0000-7000-8000-000000000001}")]
+    [InlineData("--config=/tmp/x")]
+    public async Task TestDestination_WithAnInvalidId_IsAnsweredInvalid(string destinationId)
+    {
+        var response = await Handle(new ServerMessage { CorrelationId = "req-5", TestDestination = new TestDestination { DestinationId = destinationId } });
+
+        response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+        _secrets.Calls.Should().Be(0);
+    }
+
+    private sealed class RefusingSecrets : IDestinationSecretsClient
+    {
+        public int Calls { get; private set; }
+
+        public Task<GetDestinationSecretsResponse> GetAsync(string destinationId, string correlationId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromException<GetDestinationSecretsResponse>(new RpcException(new Status(StatusCode.PermissionDenied, "No.")));
+        }
     }
 }

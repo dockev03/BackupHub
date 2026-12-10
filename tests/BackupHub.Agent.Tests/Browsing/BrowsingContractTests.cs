@@ -14,7 +14,14 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "test_destination"]);
+    }
+
+    /// <summary>04a-2: a test names its destination only; the secrets never travel on the stream (S5).</summary>
+    [Fact]
+    public void TestDestination_CarriesTheDestinationIdOnly()
+    {
+        TestDestination.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("destination_id");
     }
 
     [Fact]

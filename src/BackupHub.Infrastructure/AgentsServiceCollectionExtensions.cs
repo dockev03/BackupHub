@@ -33,6 +33,7 @@ public static class AgentsServiceCollectionExtensions
         services.AddSingleton<ConnectedAgents>();
         services.AddSingleton<IConnectedAgents>(sp => sp.GetRequiredService<ConnectedAgents>());
         services.AddSingleton<IAgentCommands>(sp => sp.GetRequiredService<ConnectedAgents>());
+        services.AddSingleton<IAgentSecretGrants>(sp => sp.GetRequiredService<ConnectedAgents>());
         return services;
     }
 }

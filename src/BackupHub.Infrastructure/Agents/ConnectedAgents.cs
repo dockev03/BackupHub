@@ -9,9 +9,10 @@ namespace BackupHub.Infrastructure.Agents;
 /// <see cref="IConnectedAgents"/> in memory. A lock keeps "replace and close the previous stream" atomic and the
 /// presence events in order; the critical sections are a few dictionary operations and non-blocking publications.
 /// Also <see cref="IAgentCommands"/>: each stream has a bounded send queue and its waiting requests, keyed by a
-/// correlation id the server generates; they fail on timeout or when the stream ends.
+/// correlation id the server generates; they fail on timeout or when the stream ends. And
+/// <see cref="IAgentSecretGrants"/>: a waiting destination test is the agent's only right to that destination's secrets.
 /// </summary>
-public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents events, IOptions<AgentsOptions> options) : IConnectedAgents, IAgentCommands
+public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents events, IOptions<AgentsOptions> options) : IConnectedAgents, IAgentCommands, IAgentSecretGrants
 {
     /// <summary>Requests waiting for an answer on one stream, queued or sent; beyond, <see cref="AgentCommandFailure.QueueFull"/>.</summary>
     internal const int MaxPendingPerStream = 32;
@@ -76,6 +77,25 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> TestDestinationAsync(Guid tenantId, Guid agentId, TestDestinationRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
+    public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
+    {
+        ArgumentNullException.ThrowIfNull(correlationId);
+        Connection? connection;
+        lock (_lock)
+        {
+            _connections.TryGetValue(agentId, out connection);
+        }
+
+        // Only the agent's current stream holds grants: a replaced or ended stream failed its requests already.
+        return connection is not null && connection.TryConsumeGrant(correlationId, destinationId);
+    }
+
     private Task<AgentCommandResult> SendAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken)
     {
         Connection? connection;
@@ -84,10 +104,11 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
             _connections.TryGetValue(agentId, out connection);
         }
 
+        var timeout = request is TestDestinationRequest ? options.Value.DestinationTestTimeout : options.Value.CommandTimeout;
         // Another tenant's agent is not reachable, even by id (S19).
         return connection is null || connection.TenantId != tenantId
             ? Task.FromResult(AgentCommandResult.Failed(AgentCommandFailure.Offline))
-            : connection.SendAsync(request, options.Value.CommandTimeout, timeProvider, cancellationToken);
+            : connection.SendAsync(request, timeout, timeProvider, cancellationToken);
     }
 
     private void Remove(Connection connection)
@@ -211,6 +232,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
             return true;
         }
 
+        public bool TryConsumeGrant(string correlationId, Guid destinationId) =>
+            _pending.TryGetValue(correlationId, out var pending)
+            && pending.Request is TestDestinationRequest test
+            && test.DestinationId == destinationId
+            && pending.TryConsumeGrant();
+
         public bool TryReject(string correlationId)
         {
             if (!_pending.TryRemove(correlationId, out var pending))
@@ -245,7 +272,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
 
     private sealed class Pending(AgentRequest request)
     {
+        private int _grantUsed;
+
         public AgentRequest Request { get; } = request;
+
+        /// <summary>True the first time only.</summary>
+        public bool TryConsumeGrant() => Interlocked.Exchange(ref _grantUsed, 1) == 0;
 
         public TaskCompletionSource<AgentCommandResult> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }

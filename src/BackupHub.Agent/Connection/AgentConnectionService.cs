@@ -1,5 +1,6 @@
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Hosting;
 using BackupHub.Agent.Identity;
 using BackupHub.Contracts.V1;
@@ -16,7 +17,7 @@ namespace BackupHub.Agent.Connection;
 /// backoff with jitter (<see cref="ReconnectBackoff"/>); a refused identity (<c>UNAUTHENTICATED</c>) stops it with
 /// <see cref="AgentExitStatus.IdentityRefused"/>. Once the certificate is within the renewal window given in
 /// <c>Welcome</c>, the agent renews it (<see cref="CertificateRenewer"/>) and reopens the stream with the new one.
-/// Requests of the server (<c>ListDirectory</c>) are answered by <see cref="CommandDispatcher"/>, alongside heartbeats;
+/// Requests of the server (<c>ListDirectory</c>, <c>TestDestination</c>) are answered by <see cref="CommandDispatcher"/>, alongside heartbeats;
 /// one write at a time goes to the stream.
 /// </summary>
 public sealed partial class AgentConnectionService(
@@ -111,7 +112,7 @@ public sealed partial class AgentConnectionService(
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var writer = new SerializedStreamWriter(call.RequestStream);
-        var reading = ReadAsync(call.ResponseStream, writer, streamEnded.Token);
+        var reading = ReadAsync(call.ResponseStream, writer, new GrpcDestinationSecretsClient(channel), streamEnded.Token);
         var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
         var renewing = RenewWhenDueAsync(channel, store, identity, terms.RenewalWindow, streamEnded.Token);
         var first = await Task.WhenAny(reading, heartbeating, renewing);
@@ -194,7 +195,7 @@ public sealed partial class AgentConnectionService(
     }
 
     /// <summary>Returns when the server ends the stream normally; throws its status otherwise.</summary>
-    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, SerializedStreamWriter writer, CancellationToken cancellationToken)
+    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, SerializedStreamWriter writer, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
     {
         var inFlight = new List<Task>();
         try
@@ -203,7 +204,7 @@ public sealed partial class AgentConnectionService(
             {
                 // Answered aside: a long listing never holds back the next message.
                 inFlight.RemoveAll(task => task.IsCompleted);
-                inFlight.Add(AnswerAsync(responses.Current, writer, cancellationToken));
+                inFlight.Add(AnswerAsync(responses.Current, writer, secrets, cancellationToken));
             }
         }
         catch (Exception e) when (cancellationToken.IsCancellationRequested
@@ -216,11 +217,11 @@ public sealed partial class AgentConnectionService(
         }
     }
 
-    private async Task AnswerAsync(ServerMessage message, SerializedStreamWriter writer, CancellationToken cancellationToken)
+    private async Task AnswerAsync(ServerMessage message, SerializedStreamWriter writer, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
     {
         try
         {
-            var response = await commands.HandleAsync(message, cancellationToken);
+            var response = await commands.HandleAsync(message, secrets, cancellationToken);
             if (response is null)
             {
                 LogIgnored(logger, message.PayloadCase);
