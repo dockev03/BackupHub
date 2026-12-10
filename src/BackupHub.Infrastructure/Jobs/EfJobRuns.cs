@@ -67,7 +67,33 @@ internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider
                 ? run.Status == RunStatus.Lost && run.Seen(now)
                 : run.Finish(jobEvent.Status, at, jobEvent.Summary, jobEvent.Message, now)),
             cancellationToken);
+        if (jobEvent.Status == RunStatus.Succeeded && jobEvent.RepositoryInitialized)
+        {
+            await MarkRepositoryInitializedAsync(agentId, jobEvent.JobId, at, cancellationToken);
+        }
+
         return changed ? RunEventOutcome.Recorded : RunEventOutcome.Unchanged;
+    }
+
+    /// <summary>The repository of the job's agent on its destination; nothing when the job was deleted since.</summary>
+    private async Task MarkRepositoryInitializedAsync(Guid agentId, Guid jobId, DateTimeOffset at, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var repository = await (
+                from job in db.BackupJobs
+                where job.Id == jobId && job.AgentId == agentId
+                join candidate in db.Repositories on new { job.AgentId, job.DestinationId } equals new { candidate.AgentId, candidate.DestinationId }
+                select candidate).SingleOrDefaultAsync(cancellationToken);
+            if (repository is not null && repository.MarkInitialized(at))
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     public async Task ReportRunningAsync(Guid agentId, Guid runId, CancellationToken cancellationToken)

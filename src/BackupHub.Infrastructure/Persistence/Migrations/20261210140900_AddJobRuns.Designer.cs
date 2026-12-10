@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace BackupHub.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BackupHubDbContext))]
-    [Migration("20261210135516_AddJobRuns")]
+    [Migration("20261210140900_AddJobRuns")]
     partial class AddJobRuns
     {
         /// <inheritdoc />
@@ -523,6 +523,9 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.Property<string>("EncryptedPassword")
                         .IsRequired()
                         .HasColumnType("text");
+
+                    b.Property<DateTimeOffset?>("InitializedAt")
+                        .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTimeOffset?>("PasswordRevealedAt")
                         .HasColumnType("timestamp with time zone");

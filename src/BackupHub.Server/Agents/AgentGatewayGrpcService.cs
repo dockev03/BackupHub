@@ -448,7 +448,8 @@ internal sealed partial class AgentGatewayGrpcService(
             ? Domain.Jobs.RunSummary.TryCreate(s.SnapshotId, s.FilesNew, s.FilesChanged, s.FilesUnmodified, s.DataAddedBytes, s.TotalBytesProcessed, s.DurationMs)
             : null;
         var message = status is RunStatus.Failed or RunStatus.Succeeded ? jobEvent.ErrorMessage : null;
-        return new JobRunEvent(runId, jobId, trigger, status, jobEvent.TimestampUnixMs, summary, message);
+        var initialized = status == RunStatus.Succeeded && jobEvent.Summary is { RepositoryInitialized: true };
+        return new JobRunEvent(runId, jobId, trigger, status, jobEvent.TimestampUnixMs, summary, message, initialized);
     }
 
     /// <summary>Disks are validated and bounded; they are not stored in this phase.</summary>

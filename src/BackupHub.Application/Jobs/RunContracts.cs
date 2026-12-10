@@ -24,6 +24,7 @@ public sealed record JobRunDto(
 /// <param name="Status">The run's state after the event: <see cref="RunStatus.Running"/> for <c>STARTED</c>.</param>
 /// <param name="Summary">The summary of a <c>SUCCEEDED</c> event; null when absent or unreadable.</param>
 /// <param name="Message">The error of <c>FAILED</c>, or a warning on <c>SUCCEEDED</c>; without secret.</param>
+/// <param name="RepositoryInitialized">A <c>SUCCEEDED</c> run created the repository (<c>restic init</c>).</param>
 public sealed record JobRunEvent(
     Guid RunId,
     Guid JobId,
@@ -31,7 +32,8 @@ public sealed record JobRunEvent(
     RunStatus Status,
     long TimestampUnixMs,
     RunSummary? Summary,
-    string? Message);
+    string? Message,
+    bool RepositoryInitialized = false);
 
 public enum RunEventOutcome
 {

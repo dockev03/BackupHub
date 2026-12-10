@@ -11,6 +11,12 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.AddColumn<DateTimeOffset>(
+                name: "InitializedAt",
+                table: "Repositories",
+                type: "timestamp with time zone",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "JobRuns",
                 columns: table => new
@@ -76,6 +82,10 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropTable(
                 name: "JobRuns");
+
+            migrationBuilder.DropColumn(
+                name: "InitializedAt",
+                table: "Repositories");
         }
     }
 }

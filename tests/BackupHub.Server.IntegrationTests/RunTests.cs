@@ -86,6 +86,7 @@ public sealed class RunTests(PostgresFixture postgres)
             TotalFilesProcessed = 25,
             TotalBytesProcessed = 100_000,
             DurationMs = 3_000,
+            RepositoryInitialized = true,
         };
         return succeeded;
     }
@@ -342,6 +343,14 @@ public sealed class RunTests(PostgresFixture postgres)
         lostStart.Status.Should().Be(RunStatus.Failed);
         lostStart.ErrorMessage.Should().Be("Source /srv/docs is missing.");
         (await RunCountAsync(setup.Factory)).Should().Be(2);
+        await using (var scope = TestTenants.Scope(setup.Factory))
+        {
+            // The first run created the repository with restic init: recorded once.
+            var repository = await scope.ServiceProvider.GetRequiredService<BackupHubDbContext>().Repositories.AsNoTracking().SingleAsync(Ct);
+            repository.InitializedAt.Should().NotBeNull();
+            repository.InitializedAt!.Value.Should().BeOnOrBefore(run.FinishedAt!.Value);
+        }
+
         setup.Factory.Logs.AllMessages.Should().NotContain(m => m.Contains("is missing", StringComparison.Ordinal));
     }
 

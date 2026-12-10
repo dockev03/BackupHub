@@ -40,6 +40,18 @@ public sealed class RepositoryTests
     }
 
     [Fact]
+    public void MarkInitialized_KeepsTheFirstTime()
+    {
+        var repository = Repository.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "BackupHub", "cipher", Now);
+        repository.InitializedAt.Should().BeNull();
+
+        repository.MarkInitialized(Now.AddHours(1)).Should().BeTrue();
+        repository.MarkInitialized(Now.AddHours(2)).Should().BeFalse();
+
+        repository.InitializedAt.Should().Be(Now.AddHours(1));
+    }
+
+    [Fact]
     public void Create_WithoutCipher_Throws()
     {
         var create = () => Repository.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), "BackupHub", string.Empty, Now);
