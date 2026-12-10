@@ -58,7 +58,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Détail : chronologie, statistiques Restic, snapshot, extrait de log, erreur.
 
 ### Destinations
-- Liste et création d'une destination Google Drive : client OAuth, procédure guidée pour obtenir le token (voir phase 4), dossier racine, test de connexion. Le flux intégré n'est proposé que si `GET /api/v1/destinations/oauth/availability` répond `available` ; sinon (`public_url_missing`, `not_https`, `host_is_ip`) l'interface guide le repli `rclone authorize` (client OAuth « Application de bureau »). Après le flux, le navigateur revient sur `/destinations?oauth=ok|<code>&id=<destination>`.
+- Liste de cartes (nom, statut, dossier racine, client OAuth) et création guidée d'une destination Google Drive en deux étapes : client OAuth et dossier racine, puis autorisation. Actions (administrateurs) : tester (choix d'un agent en ligne, résultat selon les codes stables de l'API), autoriser ou ré-autoriser, renommer, supprimer avec confirmation. Le flux intégré n'est proposé que si `GET /api/v1/destinations/oauth/availability` répond `available` ; sinon (`public_url_missing`, `not_https`, `host_is_ip`) l'interface guide le repli `rclone authorize` (client OAuth « Application de bureau »). Après le flux, le navigateur revient sur `/destinations?oauth=ok|<code>&id=<destination>`.
 - Dépôts associés par agent, avec action « Révéler le mot de passe du dépôt » (réauthentification 2FA requise, auditée).
 
 ### Audit
