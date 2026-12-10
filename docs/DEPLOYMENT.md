@@ -59,6 +59,9 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__OfflineAfter` | `00:01:30` | Un agent sans message pendant cette durée est déconnecté et affiché hors ligne (de 6 s à 1 h, plus long que `HeartbeatInterval`) |
 | | `BackupHub__Agents__CommandTimeout` | `00:00:10` | Attente maximale de la réponse d'un agent à une requête du serveur (navigateur de fichiers), de 1 s à 1 min ; au-delà, l'UI reçoit 504 |
 | | `BackupHub__Agents__DestinationTestTimeout` | `00:01:00` | Attente maximale du test d'une destination par un agent (rclone, tué par l'agent après 45 s), de 50 s à 10 min ; au-delà, l'UI reçoit 504 |
+| | `BackupHub__Agents__RepositoryStatsTimeout` | `00:25:00` | Attente maximale d'une mesure d'espace par un agent (`restic stats` et `rclone about`), de 1 min à 1 h |
+| | `BackupHub__Storage__StatsInterval` | `1.00:00:00` | Intervalle des mesures d'espace de chaque dépôt (de 1 h à 7 jours) ; une mesure suit aussi chaque prune |
+| | `BackupHub__Storage__QuotaWarningPercent` | `85` | Remplissage du compte de destination au-delà duquel l'interface avertit (de 50 à 99) |
 | | `BackupHub__Runs__LostAfter` | `00:10:00` | Un run sans nouvelles de son agent pendant cette durée est affiché perdu (de 2 min à 24 h) ; une nouvelle tardive le reprend |
 | | `BackupHub__Destinations__Google__Scope` | `https://www.googleapis.com/auth/drive.file` | Portée OAuth demandée à Google (une seule portée, sans espace) |
 | | `BackupHub__Destinations__Google__StateLifetime` | `00:10:00` | Délai laissé au navigateur entre le départ vers Google et le retour sur le callback (de 1 min à 1 h) |
@@ -165,7 +168,7 @@ Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wg
 }
 ```
 
-Les racines ci-dessus sont des exemples ; adapter à chaque machine (64 racines et 64 hooks au plus). `resticPath` et `rclonePath` sont optionnels : par défaut, l'agent prend les binaires posés à côté de son exécutable, jamais ceux du `PATH`. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
+Les racines ci-dessus sont des exemples ; adapter à chaque machine (64 racines et 64 hooks au plus). Un hook est lancé tel que déclaré (`command` : un exécutable, sans argument ni shell ajouté), avec un `PATH` fixe (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` sous Linux et macOS, dossiers système sous Windows) et les variables `BACKUPHUB_JOB_ID`, `BACKUPHUB_RUN_ID` et, pour un post-hook, `BACKUPHUB_RUN_STATUS` (`succeeded`, `failed`, `cancelled`) ; aucun secret ne lui est transmis. Un code de sortie non nul ou un dépassement de `timeoutSeconds` est un échec : la fin de sa sortie d'erreur apparaît dans le message du run. `resticPath` et `rclonePath` sont optionnels : par défaut, l'agent prend les binaires posés à côté de son exécutable, jamais ceux du `PATH`. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
 
 ### Enrôlement et démarrage de l'agent
 

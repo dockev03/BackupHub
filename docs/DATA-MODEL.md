@@ -120,7 +120,8 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | CatchUp | bool | rattrapage d'une exécution manquée au redémarrage de l'agent, défaut vrai (05a-1) |
 | KeepLast/Daily/Weekly/Monthly/Yearly | int | rétention, 0 à 10 000 chacun ; tous à 0 = tout garder (05a-1) |
 | PruneMode | text | `Weekly` (défaut) ou `EachRun` : fréquence du `prune` après `forget` (05a-1) |
-| PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` ; phase 05 |
+| PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` (64 caractères au plus) ; 05b |
+| ContinueOnPreHookFailure | bool | sauvegarder malgré l'échec du pré-hook ; 05b |
 | Revision | int | 1 à la création, incrémenté à chaque modification |
 | CreatedAt / UpdatedAt | timestamptz | |
 
@@ -171,7 +172,7 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
 | `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
 | `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
-| `RepositoryStats` | 05 | `RepositoryId`, taille, nombre de snapshots, quota destination, date (F13) |
+| `RepositoryStats` | 05 | Fait en 05b (F13) : `RepositoryId` (suppression en cascade), `CollectedAt`, `StoredBytes`, `UncompressedBytes`, `SnapshotCount`, `QuotaTotalBytes?`, `QuotaUsedBytes?`, `QuotaFreeBytes?`, `QuotaTrashedBytes?` (le compte entier, comme la console Google). Une ligne par mesure, gardée 90 jours |
 | `IntegrityCheck` | 07 | `RepositoryId`, statut, sous-ensemble lu, erreurs, date (F20) |
 | `RestoreOperation` | 07 | Snapshot, sélection, agent source, agent cible, dossier/base cible, statut (F21, F22, F25) |
 | `RestoreTest` | 07 | Planning, échantillon, résultat, rapport (F23) |

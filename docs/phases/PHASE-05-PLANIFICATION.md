@@ -50,10 +50,10 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 - [x] Un job programmé toutes les 5 minutes s'exécute sans intervention, en heure locale correcte (test incluant un changement d'heure été/hiver en unitaire) (05a-2, `JobSchedulerTests.AJobEveryFiveMinutes_RunsAtEachOccurrence_WithoutIntervention`, `CronPlanTests` sur les bascules de `Europe/Paris`).
 - [x] Serveur arrêté : l'agent exécute ses jobs programmés ; au redémarrage du serveur, l'historique complet apparaît sans doublon (05a-3, `AgentConnectionTests.ServerStopped_TheAgentRunsItsScheduledJobs_AndTheFullHistoryAppearsOnce_WhenTheServerIsBack` : vrai agent, faux restic, serveur redémarré sur la même base ; rejeu idempotent dans `RunTests.Events_AreRecordedOnce_EvenReplayed`).
 - [x] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`) (05a-2, faux restic : arguments `forget --keep-last` et prune dans `BackupExecutorTests` et `RunCoordinatorTests`. Avec `--keep-within=7d` (S15), le compte `keep_last` ne s'applique qu'aux snapshots de plus de 7 jours ; vérification avec un vrai restic et Google Drive à faire à la main).
-- [ ] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété.
+- [x] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété (05b, `HookTests.APreHook_NotDeclaredInAgentJson_IsRefusedWhenTheJobIsSaved` et suivants côté serveur, `RunCoordinatorTests` côté agent : pré-hook en échec, délai dépassé, nom non déclaré, option « continuer » ; `JobsPage.test.tsx` pour l'éditeur).
 - [x] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté (05a-1, `ScheduleTests.AChange_ReachesTheConnectedAgent_InLessThanFiveSeconds`).
 - [ ] Tableau de bord exact sur un jeu de données de test (tests front + intégration).
-- [ ] Espace utilisé et quota Google Drive affichés et cohérents avec la console Google.
+- [x] Espace utilisé et quota Google Drive affichés et cohérents avec la console Google (05b : `StorageTests` vérifie que les chiffres affichés sont exactement ceux lus par l'agent, `RepositoryStatsProbeTests` la lecture de `restic stats` et `rclone about`, `DestinationsPage.test.tsx` l'affichage. Comparaison avec la console Google à faire à la main avec un vrai compte : « Utilisé sur le compte » doit égaler l'espace de stockage de la console, Gmail et Photos compris).
 - [ ] E-mail reçu pour un échec, pour un succès quand la case est cochée, aucun quand elle ne l'est pas (tests avec serveur SMTP factice).
 - [ ] Job programmé dont l'agent est éteint : e-mail de retard envoyé une seule fois, puis e-mail de reprise au succès suivant.
 
@@ -64,7 +64,7 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 | 05a-1 | Planning côté serveur (cron 5 champs + fuseau IANA, rattrapage, rétention), `SyncSchedule` à la connexion et à chaque modification, UI de planification (préréglages, cron avancé, aperçu des 5 prochaines exécutions) |
 | 05a-2 | Planning persistant de l'agent, exécution selon son horloge, rattrapage, rétention (`restic forget --tag bh-job:<jobId>` + `prune`) |
 | 05a-3 | Exécution hors ligne : cache chiffré des secrets par job (ADR-0005), file persistante des `JobEvent` rejouée dans l'ordre sans doublon |
-| 05b | Hooks, quotas et espace (F13) |
+| 05b | Hooks, quotas et espace (F13) (une seule sous-étape, à la demande du propriétaire) |
 | 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles |
 
 Décisions du découpage :
@@ -98,3 +98,12 @@ Décisions du découpage :
 - Cache des secrets (`JobSecretCache`, `ISecretSealer`) : `job-secrets.bin` + `secrets.key` (Linux et macOS), DPAPI machine (Windows). Alimenté par chaque `GetJobSecrets` valide d'un job **du planning courant** (un run manuel d'un job non programmé ne laisse rien), utilisé seulement si le serveur est injoignable, purgé au retrait du job, sur refus du serveur et à la révocation reçue. Pas d'expiration (décision 05a-3).
 - File des événements (`JobEventOutbox`, `JobEventStore`) : `job-events.bin`, 10 000 événements hors `PROGRESS`, ajout en fin de fichier à la publication, retrait regroupé (1 s). **Option A** (décision 05a-3) : les événements écrits dans les 5 dernières minutes sont renvoyés après une fin de flux qui n'est pas l'arrêt de l'agent ; le serveur, idempotent, n'en garde qu'un.
 - Le critère d'acceptation est vérifié par le rattrapage au démarrage (05a-2) plutôt que par une horloge simulée : l'historique local est reculé de deux jours pendant que le serveur est arrêté.
+
+### Notes de la sous-étape 5b
+
+- **Une seule sous-étape** malgré la proposition de redécoupage (décision du propriétaire) : hooks (agent, serveur, éditeur) et espace (agent, serveur, interface).
+- Seul nouveau paquet : **Recharts** 3.11.1 (MIT) dans le front, pour la tendance sur 30 jours (déjà prévu par `UI.md`).
+- Hooks : nom validé par la même règle que l'agent (`\z` en fin d'expression : un nom suivi d'un saut de ligne est refusé). Variables `BACKUPHUB_JOB_ID`, `BACKUPHUB_RUN_ID`, `BACKUPHUB_RUN_STATUS` ; `PATH` fixe ; sortie de hook dans `error_message` bornée à 1 024 caractères (la limite du message de run côté serveur, pas 2 Kio comme envisagé dans le plan).
+- Annulation : pendant le pré-hook, le hook est arrêté et le post-hook reçoit `cancelled` ; le post-hook n'est pas interrompu par l'annulation du run (décision 05b).
+- Espace : `stored_bytes` vient de `restic stats --mode raw-data` (ce que le dépôt occupe réellement, après compression et déduplication). Le quota vient de `rclone about` et couvre **tout le compte Google** : l'interface distingue « Utilisé par les sauvegardes » et « Utilisé sur le compte » (décision 05b).
+- Mesure après un prune (`RunSummary.pruned`, nouveau champ) et une fois par jour ; pas de mesure à la création du dépôt (la passe quotidienne s'en charge). Le seuil d'avertissement est une option du serveur (`BackupHub:Storage:QuotaWarningPercent`) en attendant un écran de réglages (décision 05b).

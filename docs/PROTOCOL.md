@@ -145,6 +145,7 @@ message RunSummary {                       // ligne summary de restic
   bool incomplete = 9;                     // code 3 de restic : fichiers illisibles
   int64 unreadable_files = 10;
   bool repository_initialized = 11;        // ce run a créé le dépôt
+  bool pruned = 12;                        // 05b : la rétention de ce run a lancé un prune (le serveur mesure alors le dépôt)
 }
 ```
 
@@ -170,7 +171,12 @@ message ServerMessage {
     RestoreRequest    restore = 7;          // phase 6
     Ping              ping = 8;
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
+    GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
   }
+}
+
+message GetRepositoryStats {
+  string job_id = 1;                    // le dépôt est celui de ce job ; aucun secret, voir GetJobSecrets
 }
 
 message TestDestination {
@@ -204,7 +210,7 @@ message CancelRun {
   string run_id = 1;                    // celui de RunAccepted
 }
 
-message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; 05a-1 : 6 à 8 et 14 ; hooks et tags plus tard
+message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; 05a-1 : 6 à 8 et 14 ; 05b : 9, 10 et 15 ; tags plus tard
   string job_id = 1;
   string name = 2;
   bool   enabled = 3;
@@ -219,6 +225,7 @@ message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 :
   repeated string tags = 12;            // réservé
   BandwidthLimit bandwidth = 13;        // 04d-2 : limite d'envoi (F12), absente = illimité
   bool catch_up = 14;                   // 05a-1 : rattraper une exécution manquée au démarrage
+  bool continue_on_pre_hook_failure = 15; // 05b : sauvegarder malgré l'échec du pré-hook (avertissement)
 }
 
 message RetentionPolicy {               // restic forget --tag bh-job:<job_id> --keep-* (seuls les nombres > 0)
@@ -244,7 +251,18 @@ message CommandResponse {
     DirectoryListing directory = 4;
     Ack ack = 5;                        // phase 04 : succès sans donnée
     RunAccepted run_accepted = 6;       // phase 04 : réponse à RunJobNow
+    RepositoryStatsResult repository_stats = 7; // 05b : réponse à GetRepositoryStats
   }
+}
+
+message RepositoryStatsResult {         // 05b (F13)
+  uint64 stored_bytes = 1;              // restic stats --mode raw-data : total_size (compressé, dédupliqué)
+  uint64 uncompressed_bytes = 2;        // total_uncompressed_size
+  uint64 snapshot_count = 3;
+  optional uint64 quota_total_bytes = 4;   // rclone about --json ; absents si la destination ne les donne pas
+  optional uint64 quota_used_bytes = 5;    // Google Drive : tout le compte (Gmail, Photos compris)
+  optional uint64 quota_free_bytes = 6;
+  optional uint64 quota_trashed_bytes = 7;
 }
 
 message Ack {}
@@ -349,6 +367,21 @@ L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant
 - **File des `JobEvent`** : `job-events.bin` (propriétaire seul) garde les événements non transmis (hors `PROGRESS`), 10 000 au plus (environ une semaine de runs toutes les 5 minutes), le plus ancien abandonné au-delà. Un événement est ajouté au fichier à sa publication ; son retrait après écriture sur le flux est regroupé (1 s au plus). Au démarrage, la file est relue dans l'ordre et le fichier réécrit (un enregistrement coupé par un arrêt brutal termine le fichier, les précédents sont gardés).
 - **Livraison au moins une fois, sans doublon d'historique** : une écriture réussie sur le flux ne prouve pas la réception. Quand le flux se termine autrement que par l'arrêt de l'agent (erreur, fermeture, renouvellement du certificat), les événements écrits dans les 5 dernières minutes repassent en tête de file, dans leur ordre (décision 05a-3, option A). Le serveur les enregistre de façon idempotente (`run_id` + type) : un renvoi ne change pas l'historique.
 - **Rétention** (après un backup réussi, y compris avec fichiers illisibles, et pour un run manuel comme programmé) : si au moins un `keep_*` est supérieur à 0, `restic forget --tag bh-job:<job_id> --group-by= --keep-<n>=... --keep-within=7d`. `--group-by=` met tous les snapshots du job dans un seul groupe (un job dont les sources changent garde son compte). `--keep-within=7d` garde toujours les snapshots de moins de 7 jours (SECURITY.md S15, seuil par défaut, déverrouillage en phase 07). `--prune` est ajouté à chaque run (`EACH_RUN`) ou si le dernier prune réussi de ce job date de 7 jours ou plus (`WEEKLY`, défaut, aussi pour `UNSPECIFIED`), avec la limite d'envoi du run. Délai : 10 min pour `forget` seul, aucun avec `--prune` (annulable). Un échec, un dépassement ou une annulation de la rétention laisse le run `SUCCEEDED` avec un avertissement dans `error_message` (« Snapshot created, but the retention failed: ... ») : le snapshot existe, la réussite suivante réessaie.
+
+### Hooks (05b)
+
+- **Déclaration** : seulement dans `agent.json` (`hooks` : nom -> `command`, `timeoutSeconds`), annoncés par nom dans `Hello.available_hooks` (SECURITY.md S2, S4). Nom : 1 à 64 caractères `[A-Za-z0-9._-]`, commençant par une lettre ou un chiffre.
+- **Référence** : `JobDefinition.pre_hook` et `post_hook` portent un **nom**, jamais une commande. Le serveur refuse à l'enregistrement du job un nom mal formé (400, erreur par champ `hooks.preHook`, `hooks.postHook`) ou absent des hooks annoncés par l'agent (400, `code` `hook_unknown`, `hooks` : les noms inconnus). L'agent revérifie au moment du run : un nom qu'il ne déclare pas fait échouer le pré-hook (« Pre-hook 'x' is not declared in agent.json on this machine. »).
+- **Exécution** : la commande déclarée, sans argument ni shell ajouté par l'agent, dans un environnement construit de zéro (SECURITY.md S5) : les variables de base du système, `PATH` fixe (Linux, macOS : `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` ; Windows : dossiers système), `BACKUPHUB_JOB_ID`, `BACKUPHUB_RUN_ID` et, pour le post-hook, `BACKUPHUB_RUN_STATUS` (`succeeded`, `failed` ou `cancelled`). Aucun secret. Délai : `timeoutSeconds` du hook, puis arrêt de l'arbre de processus.
+- **Pré-hook** : avant les secrets et restic. Échec (code non nul, délai dépassé, lancement impossible, nom non déclaré) : run `FAILED` sans sauvegarde, `error_message` « Pre-hook 'x' failed with exit code N. Output: ... » ; avec `continue_on_pre_hook_failure`, la sauvegarde a lieu et le message devient un avertissement du `SUCCEEDED`. Annulation pendant le pré-hook : le hook est arrêté, le run se termine `CANCELLED`.
+- **Post-hook** : après la sauvegarde et la rétention, quel que soit le résultat (y compris pré-hook en échec ou annulation), avant l'envoi de l'événement final. Il n'est pas interrompu par l'annulation du run, seulement par son délai ou l'arrêt de l'agent. Son échec ne change pas le statut du run : il s'ajoute en avertissement à `error_message`.
+- **Sortie** : la fin de la sortie d'erreur (à défaut, de la sortie standard), caractères de contrôle retirés, dans `error_message` (1 024 caractères au plus pour tout le message) ; la sortie plus longue (64 Kio) va au journal local de l'agent.
+
+### Espace et quota (`GetRepositoryStats`, 05b, F13)
+
+- **Agent** : demande les secrets du job (`GetJobSecrets`), puis `restic --no-lock stats --mode raw-data --json` et `rclone about <racine de la destination> --json` (même environnement fermé que les runs). Refus `ERROR_BUSY` pendant un run ; dépôt absent (code 10 de restic) : `ERROR_NOT_FOUND` ; échec de restic : `ERROR_INTERNAL` (message masqué). Un échec de `rclone about` ne fait pas échouer la mesure : le quota est simplement absent. Identifiant de job invalide : `ERROR_INVALID`.
+- **Serveur** : mesure un dépôt **après chaque run `SUCCEEDED` dont `summary.pruned` est vrai**, et **une fois par jour** (`BackupHub:Storage:StatsInterval`) pour chaque dépôt initialisé dont l'agent est connecté ; une passe toutes les heures met en file les mesures dues (une seule en attente par job). Un agent occupé ou hors ligne est simplement repris à la passe suivante. Délai : `BackupHub:Agents:RepositoryStatsTimeout` (25 min). Les mesures sont gardées 90 jours.
+- **API** : `GET /api/v1/destinations/storage` (tout utilisateur) : `warningPercent`, `trendDays` (30) et, par destination, `storedBytes` (somme de la dernière mesure de chaque dépôt), quota (`quotaTotalBytes`, `quotaUsedBytes`, `quotaFreeBytes`, `quotaTrashedBytes` : la mesure la plus récente qui en porte un, null sinon), `usedPercent`, `warning` (au-delà de `BackupHub:Storage:QuotaWarningPercent`, 85 % par défaut), `collectedAt`, `repositories` (dernière mesure de chacun) et `trend` (un point par jour mesuré). `POST /api/v1/repositories/{id}/stats/refresh` (administrateurs, audité `RepositoryStatsRequested`) : 202, la mesure part en arrière-plan ; 404 ; 409 avec `code` `repository_not_initialized`, `agent_offline` ou `no_job`.
 
 #### API (05a-1)
 
@@ -542,6 +575,8 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | `JobEvent` gardés hors connexion | 10 000, sur disque (hors `PROGRESS`) ; renvoi des événements écrits dans les 5 dernières minutes après une fin de flux |
 | Jobs d'un `SyncSchedule` | 1 000 au plus (agent) ; le message entier reste sous la taille max gRPC |
 | Intervalle minimal d'un planning | 5 min entre deux exécutions |
+| `GetRepositoryStats` (`RepositoryStatsTimeout`) | 25 min (de 1 min à 1 h) |
+| Message d'erreur d'un run (`error_message`) | 1 024 caractères, sortie de hook comprise |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
@@ -581,7 +616,7 @@ message DockerConsistency { bool stop_project = 1; string project = 2; uint32 ma
 | `DiscoverDocker` | 06 | Liste conteneurs de bases et projets Compose (si `docker.enabled`) |
 | `RestoreDatabase` | 06 | Restaure un dump vers une instance cible (F22) |
 | `TestDestination` | 04 | `rclone lsd` sur la racine d'une destination |
-| `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13) |
+| `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13), fait en 05b : voir « Espace et quota » |
 | `ListSnapshots` | 07 | `restic snapshots --json` filtré par tags |
 | `ListSnapshotDirectory` | 07 | `restic ls --json` d'un niveau |
 | `DiffSnapshots` | 07 | `restic diff --json` (F24) |
