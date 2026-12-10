@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Branding;
+using BackupHub.Infrastructure.Jobs;
 using BackupHub.Infrastructure.Persistence;
 using BackupHub.Infrastructure.Pki;
 using BackupHub.Infrastructure.Tls;
@@ -38,6 +39,7 @@ internal static class ServerSetup
         services.AddSingleton<IValidateOptions<UiOptions>, UiOptionsValidator>();
         services.AddOptions<AgentsOptions>().BindConfiguration(AgentsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<IValidateOptions<AgentsOptions>, AgentsOptionsValidator>();
+        services.AddOptions<RunsOptions>().BindConfiguration(RunsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<ServerEventsLimiter>();
 
         var connectionString = builder.Configuration.GetConnectionString("Default");
@@ -159,6 +161,7 @@ internal static class ServerSetup
         app.MapAgentEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
+        app.MapRunEndpoints();
         app.MapRepositoryEndpoints();
         app.MapServerEventsEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).

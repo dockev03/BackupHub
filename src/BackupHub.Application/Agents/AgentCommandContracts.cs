@@ -31,6 +31,21 @@ public sealed record ListDirectoryRequest(string Path, string PageToken) : Agent
 /// </summary>
 public sealed record TestDestinationRequest(Guid DestinationId) : AgentRequest;
 
+/// <summary>
+/// Start a backup of a job now (<c>RunJobNow</c>). Carries the job's definition, never a secret (S5): the agent fetches
+/// them with <c>GetJobSecrets</c> and checks the sources against its own roots (S2). Answered by <c>RunAccepted</c>.
+/// </summary>
+public sealed record RunJobNowRequest(
+    Guid JobId,
+    string Name,
+    bool Enabled,
+    IReadOnlyList<string> Sources,
+    IReadOnlyList<string> Excludes,
+    Guid DestinationId) : AgentRequest;
+
+/// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
+public sealed record CancelRunRequest(Guid RunId) : AgentRequest;
+
 /// <summary>A request waiting in the send queue of a stream, with the correlation id the agent echoes back.</summary>
 public sealed record OutgoingAgentRequest(string CorrelationId, AgentRequest Request);
 
@@ -66,7 +81,8 @@ public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entrie
 /// <summary>An answer of the agent, already mapped from the protocol.</summary>
 /// <param name="Acknowledged">The answer carries an <c>Ack</c>: success without data.</param>
 /// <param name="Message">The agent's text, without secret by contract; empty when none.</param>
-public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null, bool Acknowledged = false, string Message = "")
+/// <param name="RunId">The answer carries a <c>RunAccepted</c>: the id the agent gave the run.</param>
+public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null, bool Acknowledged = false, string Message = "", Guid? RunId = null)
 {
     /// <summary>Longest message accepted from the agent; the agent sends 512 characters at most.</summary>
     public const int MessageMaxLength = 1024;
@@ -92,13 +108,18 @@ public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Direc
         if (Status != AgentReplyStatus.Ok)
         {
             // Only a destination test can fail on the destination's side.
-            return Directory is null && !Acknowledged
+            return Directory is null && !Acknowledged && RunId is null
                 && (Status != AgentReplyStatus.Destination || request is TestDestinationRequest);
+        }
+
+        if (RunId is { } runId)
+        {
+            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null;
         }
 
         return request switch
         {
-            TestDestinationRequest => Acknowledged && Directory is null,
+            TestDestinationRequest or CancelRunRequest => Acknowledged && Directory is null,
             ListDirectoryRequest list => !Acknowledged && Directory is { } listing
                 && string.Equals(listing.Path, list.Path, StringComparison.Ordinal)
                 && listing.Entries.Count <= MaxEntries
@@ -154,6 +175,11 @@ public interface IAgentCommands
 
     /// <summary>Waits <c>DestinationTestTimeout</c>, longer than the command timeout: rclone talks to the destination.</summary>
     Task<AgentCommandResult> TestDestinationAsync(Guid tenantId, Guid agentId, TestDestinationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Answered at once by the agent (<c>RunAccepted</c> or a refusal): the run goes on and reports by events.</summary>
+    Task<AgentCommandResult> RunJobNowAsync(Guid tenantId, Guid agentId, RunJobNowRequest request, CancellationToken cancellationToken);
+
+    Task<AgentCommandResult> CancelRunAsync(Guid tenantId, Guid agentId, CancelRunRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

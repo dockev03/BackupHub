@@ -12,6 +12,9 @@ public static class JobsServiceCollectionExtensions
         services.AddScoped<IBackupJobs, EfBackupJobs>();
         services.AddScoped<IRepositories, EfRepositories>();
         services.AddScoped<IJobSecrets, EfJobSecrets>();
+        services.AddScoped<IJobRuns, EfJobRuns>();
+        services.AddSingleton<LostRunSweeper>();
+        services.AddHostedService(sp => sp.GetRequiredService<LostRunSweeper>());
         return services;
     }
 }

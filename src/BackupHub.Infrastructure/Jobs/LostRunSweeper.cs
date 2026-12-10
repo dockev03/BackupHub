@@ -1,0 +1,75 @@
+using BackupHub.Application.Jobs;
+using BackupHub.Application.Tenants;
+using BackupHub.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Infrastructure.Jobs;
+
+/// <summary>
+/// Marks lost, every minute, the running runs without news for <see cref="RunsOptions.LostAfter"/>. Tenant by tenant,
+/// each in its own scope (S19): no query bypasses the tenant filter.
+/// </summary>
+internal sealed partial class LostRunSweeper(
+    IServiceScopeFactory scopeFactory,
+    IOptions<RunsOptions> options,
+    TimeProvider timeProvider,
+    ILogger<LostRunSweeper> logger) : BackgroundService
+{
+    internal static readonly TimeSpan Interval = TimeSpan.FromMinutes(1);
+
+    /// <summary>One pass over every tenant; returns the number of runs marked lost.</summary>
+    internal async Task<int> SweepAsync(CancellationToken cancellationToken)
+    {
+        List<Guid> tenants;
+        await using (var scope = scopeFactory.CreateAsyncScope())
+        {
+            // Tenants carry no tenant filter: the list of tenants is platform data.
+            tenants = await scope.ServiceProvider.GetRequiredService<BackupHubDbContext>().Tenants.AsNoTracking()
+                .Select(t => t.Id).ToListAsync(cancellationToken);
+        }
+
+        var silentSince = timeProvider.GetUtcNow() - options.Value.LostAfter;
+        var total = 0;
+        foreach (var tenantId in tenants)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<ITenantScope>().Enter(tenantId);
+            var lost = await scope.ServiceProvider.GetRequiredService<IJobRuns>().MarkLostAsync(silentSince, cancellationToken);
+            if (lost > 0)
+            {
+                LogLost(logger, lost, tenantId);
+            }
+
+            total += lost;
+        }
+
+        return total;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(Interval, timeProvider);
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            try
+            {
+                await SweepAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The database may be down for a while: the next tick tries again.
+                LogFailed(logger, exception.GetType().Name);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} running runs of tenant {TenantId} had no news for too long: marked lost")]
+    private static partial void LogLost(ILogger logger, int count, Guid tenantId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The sweep of lost runs failed ({ExceptionType}); next try in a minute")]
+    private static partial void LogFailed(ILogger logger, string exceptionType);
+}

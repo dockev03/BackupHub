@@ -67,6 +67,10 @@ public sealed class FakeAgent : IAsyncDisposable
     public Task AnswerAsync(CommandResponse response) =>
         _call.RequestStream.WriteAsync(new AgentMessage { Response = response }, TestContext.Current.CancellationToken);
 
+    /// <summary>Any message on the stream: job events, heartbeats.</summary>
+    public Task SendAsync(AgentMessage message) =>
+        _call.RequestStream.WriteAsync(message, TestContext.Current.CancellationToken);
+
     public async ValueTask DisposeAsync()
     {
         try

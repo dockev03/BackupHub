@@ -11,6 +11,9 @@ internal static class AgentCommandMapping
     /// <summary>Longest correlation id accepted back: the server sends 32 characters.</summary>
     internal const int CorrelationIdMaxLength = 64;
 
+    /// <summary>Longest run or job id accepted from the agent before parsing (a GUID has 36 characters).</summary>
+    internal const int RunIdMaxLength = 64;
+
     public static ServerMessage ToServerMessage(OutgoingAgentRequest outgoing) => outgoing.Request switch
     {
         ListDirectoryRequest list => new ServerMessage
@@ -24,8 +27,33 @@ internal static class AgentCommandMapping
             CorrelationId = outgoing.CorrelationId,
             TestDestination = new TestDestination { DestinationId = test.DestinationId.ToString() },
         },
+        RunJobNowRequest run => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            RunJobNow = new RunJobNow { Job = ToDefinition(run) },
+        },
+        CancelRunRequest cancel => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            CancelRun = new CancelRun { RunId = cancel.RunId.ToString() },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
+
+    /// <summary>What the agent needs to run the job (04c-2: fields 1 to 5 and 11); scheduling comes in phase 05.</summary>
+    private static JobDefinition ToDefinition(RunJobNowRequest run)
+    {
+        var definition = new JobDefinition
+        {
+            JobId = run.JobId.ToString(),
+            Name = run.Name,
+            Enabled = run.Enabled,
+            DestinationId = run.DestinationId.ToString(),
+        };
+        definition.Sources.Add(run.Sources);
+        definition.Excludes.Add(run.Excludes);
+        return definition;
+    }
 
     public static AgentReply? ToReply(CommandResponse response)
     {
@@ -57,6 +85,14 @@ internal static class AgentCommandMapping
         if (response.ResultCase == CommandResponse.ResultOneofCase.Ack)
         {
             return new AgentReply(status.Value, Acknowledged: true, Message: message);
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.RunAccepted)
+        {
+            var runId = response.RunAccepted.RunId;
+            return runId.Length <= RunIdMaxLength && Guid.TryParse(runId, out var parsed) && parsed != Guid.Empty
+                ? new AgentReply(status.Value, Message: message, RunId: parsed)
+                : null;
         }
 
         if (response.ResultCase != CommandResponse.ResultOneofCase.Directory
