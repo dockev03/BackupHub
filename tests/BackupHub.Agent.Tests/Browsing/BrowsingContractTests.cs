@@ -26,8 +26,19 @@ public sealed class BrowsingContractTests
     {
         RunJobNow.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job");
         JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
-            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "destination_id");
+            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "destination_id", "bandwidth");
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
+    }
+
+    /// <summary>
+    /// 04d-2: the upload limit is numbers and a time zone: no restic option as text, so the server cannot pass a flag
+    /// through it (SECURITY.md S4). The only string is the IANA time zone, which the agent looks up and never runs.
+    /// </summary>
+    [Fact]
+    public void TheBandwidthLimit_CarriesNumbersAndATimeZoneOnly()
+    {
+        BandwidthLimit.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("default_kib_per_second", "time_zone", "windows");
+        BandwidthWindow.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.FieldType == FieldType.Int32);
     }
 
     /// <summary>04c-2: progress carries counters, never a file name.</summary>

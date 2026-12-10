@@ -10,7 +10,13 @@ using Microsoft.Extensions.Options;
 namespace BackupHub.Agent.Jobs;
 
 /// <summary>What to back up: the job as the agent received it. Nothing here is trusted before <see cref="BackupExecutor"/> checks it.</summary>
-public sealed record BackupRequest(Guid JobId, Guid RunId, IReadOnlyList<string> Sources, IReadOnlyList<string> Excludes);
+/// <param name="UploadLimitKiBPerSecond">restic <c>--limit-upload</c>, worked out at the start of the run (<see cref="BandwidthPlan"/>); null means unlimited.</param>
+public sealed record BackupRequest(
+    Guid JobId,
+    Guid RunId,
+    IReadOnlyList<string> Sources,
+    IReadOnlyList<string> Excludes,
+    int? UploadLimitKiBPerSecond = null);
 
 /// <summary>Why a run failed, for the logs and the tests; the server gets <see cref="BackupOutcome.ErrorMessage"/>.</summary>
 public enum BackupFailure
@@ -176,13 +182,19 @@ public sealed partial class BackupExecutor(
     }
 
     /// <summary>
-    /// <c>backup</c>: the job tag, the agent's data directory always excluded (its keys, decision 04c), each exclusion
+    /// <c>backup</c>: the job tag, the agent's data directory always excluded (its keys, decision 04c), the upload limit
+    /// when there is one (F12, a number we computed, never text from the server), each exclusion
     /// as <c>--exclude=value</c> (a value starting with <c>-</c> stays a value), then <c>--</c> and the sources.
     /// </summary>
     public static List<string> BackupArguments(BackupRequest request, string dataDirectory)
     {
         ArgumentNullException.ThrowIfNull(request);
         List<string> arguments = ["backup", "--tag", JobTag(request.JobId), $"--exclude={dataDirectory}"];
+        if (request.UploadLimitKiBPerSecond is > 0 and var limit)
+        {
+            arguments.Add($"--limit-upload={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
         arguments.AddRange(request.Excludes.Select(pattern => $"--exclude={pattern}"));
         if (OperatingSystem.IsWindows())
         {
