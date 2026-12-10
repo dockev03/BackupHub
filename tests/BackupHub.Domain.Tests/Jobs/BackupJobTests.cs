@@ -1,0 +1,111 @@
+using BackupHub.Domain.Jobs;
+
+namespace BackupHub.Domain.Tests.Jobs;
+
+public sealed class BackupJobTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 10, 9, 0, 0, TimeSpan.Zero);
+
+    private static JobSettings Settings(string name = "Documents", bool enabled = true, string[]? sources = null, string[]? excludes = null)
+    {
+        JobSettings.TryCreate(name, enabled, sources ?? ["/srv/docs"], excludes ?? [], windows: false, out var settings, out var errors)
+            .Should().BeTrue(string.Join(", ", errors.Keys));
+        return settings!;
+    }
+
+    [Fact]
+    public void Create_StartsAtRevisionOne_WithTheSettings()
+    {
+        var agentId = Guid.NewGuid();
+        var destinationId = Guid.NewGuid();
+        var job = BackupJob.Create(Guid.NewGuid(), agentId, destinationId, Settings(excludes: ["*.tmp"]), Now);
+
+        job.AgentId.Should().Be(agentId);
+        job.DestinationId.Should().Be(destinationId);
+        job.Name.Should().Be("Documents");
+        job.Enabled.Should().BeTrue();
+        job.Sources.Should().Equal("/srv/docs");
+        job.Excludes.Should().Equal("*.tmp");
+        job.Revision.Should().Be(1);
+        job.CreatedAt.Should().Be(Now);
+        job.UpdatedAt.Should().Be(Now);
+    }
+
+    [Fact]
+    public void Update_IncrementsTheRevision()
+    {
+        var job = BackupJob.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Settings(), Now);
+
+        job.Update(Settings("Photos", enabled: false, sources: ["/srv/photos", "/srv/videos"]), Now.AddMinutes(1));
+
+        job.Name.Should().Be("Photos");
+        job.Enabled.Should().BeFalse();
+        job.Sources.Should().Equal("/srv/photos", "/srv/videos");
+        job.Revision.Should().Be(2);
+        job.UpdatedAt.Should().Be(Now.AddMinutes(1));
+    }
+
+    [Fact]
+    public void Settings_TrimTheName_AndDropDuplicates()
+    {
+        var settings = Settings("  Docs  ", sources: ["/srv/a", "/srv/a", "/srv/b"], excludes: ["*.tmp", "*.tmp"]);
+
+        settings.Name.Should().Be("Docs");
+        settings.Sources.Should().Equal("/srv/a", "/srv/b");
+        settings.Excludes.Should().Equal("*.tmp");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("  ")]
+    [InlineData("a\tb")]
+    public void Settings_InvalidName_IsRefused(string name)
+    {
+        JobSettings.TryCreate(name, true, ["/srv"], [], false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKey("name");
+    }
+
+    [Fact]
+    public void Settings_NameLongerThanTheLimit_IsRefused()
+    {
+        JobSettings.TryCreate(new string('a', JobSettings.NameMaxLength + 1), true, ["/srv"], [], false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKey("name");
+    }
+
+    [Fact]
+    public void Settings_WithoutSources_AreRefused()
+    {
+        JobSettings.TryCreate("Docs", true, [], [], false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKey("sources");
+    }
+
+    [Fact]
+    public void Settings_WithTooManySources_AreRefused()
+    {
+        var sources = Enumerable.Range(0, JobSettings.MaxSources + 1).Select(i => $"/srv/{i}").ToArray();
+        JobSettings.TryCreate("Docs", true, sources, [], false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKey("sources");
+    }
+
+    [Fact]
+    public void Settings_WithTooManyExcludes_AreRefused()
+    {
+        var excludes = Enumerable.Range(0, JobSettings.MaxExcludes + 1).Select(i => $"*.{i}").ToArray();
+        JobSettings.TryCreate("Docs", true, ["/srv"], excludes, false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKey("excludes");
+    }
+
+    [Fact]
+    public void Settings_WithAnInvalidSourceOrExclude_AreRefused()
+    {
+        JobSettings.TryCreate("Docs", true, ["/srv", "relative"], ["a\nb"], false, out _, out var errors).Should().BeFalse();
+        errors.Should().ContainKeys("sources", "excludes");
+    }
+
+    [Fact]
+    public void Settings_FollowTheAgentPlatform()
+    {
+        JobSettings.TryCreate("Docs", true, ["C:\\Data"], [], windows: true, out _, out _).Should().BeTrue();
+        JobSettings.TryCreate("Docs", true, ["C:\\Data"], [], windows: false, out _, out _).Should().BeFalse();
+    }
+}

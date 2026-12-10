@@ -101,4 +101,22 @@ public enum AuditAction
 
     /// <summary>An agent asked for a destination's secrets (granted, or refused without a pending test).</summary>
     DestinationSecretsIssued,
+
+    /// <summary>A backup job was created. <c>Target</c>: its name. <c>Details.jobId</c>, <c>Details.destinationId</c>.</summary>
+    JobCreated,
+
+    /// <summary>A backup job was changed. <c>Details.jobId</c>, <c>Details.revision</c>.</summary>
+    JobUpdated,
+
+    /// <summary>A backup job was deleted (its repository and backups stay). <c>Details.jobId</c>.</summary>
+    JobDeleted,
+
+    /// <summary>A restic repository was created with the first job of an agent on a destination. <c>Details.repositoryId</c>. Never the password.</summary>
+    RepositoryCreated,
+
+    /// <summary>A user asked to see a repository's password, with a TOTP code; <c>Success</c> is false for a wrong code. Never the password.</summary>
+    RepositoryPasswordRevealed,
+
+    /// <summary>An agent asked for a job's secrets (granted, or refused with <c>Details.reason</c>). <c>Details.jobId</c>, <c>Details.runId</c>.</summary>
+    JobSecretsIssued,
 }
