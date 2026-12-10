@@ -175,7 +175,7 @@ describe('first-run wizard', () => {
     expect(calls.some((c) => c.url === '/api/v1/setup/admin')).toBe(false)
   })
 
-  it('runs every step once: admin, second factor, codes, public URL, brand through the admin API', async () => {
+  it('runs every step once: admin, second factor, codes, public URL, brand through the admin API, then the optional destination', async () => {
     const fake = newFake({ publicUrl: 'https://backup.example.test/' })
     const calls = install(fake)
     const user = userEvent.setup()
@@ -205,7 +205,11 @@ describe('first-run wizard', () => {
     const name = await screen.findByLabelText('Nom du produit')
     await user.clear(name)
     await user.type(name, 'Acme Safe')
-    await user.click(screen.getByRole('button', { name: 'Enregistrer et terminer' }))
+    await user.click(screen.getByRole('button', { name: 'Enregistrer et continuer' }))
+
+    // Step 6 (optional): the first destination. Skipping ends the wizard.
+    expect(await screen.findByLabelText('Nom')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Passer cette étape' }))
 
     await waitFor(() => {
       expect(where()).toBe('/')

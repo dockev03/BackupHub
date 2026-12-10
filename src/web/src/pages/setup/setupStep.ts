@@ -1,6 +1,6 @@
 import { safeStorage } from '@/lib/storage'
 
-export const setupSteps = ['language', 'admin', 'totp', 'url', 'brand'] as const
+export const setupSteps = ['language', 'admin', 'totp', 'url', 'brand', 'destination'] as const
 export type SetupStep = (typeof setupSteps)[number]
 
 const storageKey = 'bh-setup-step'

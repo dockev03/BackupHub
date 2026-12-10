@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AgentDetailPage } from '@/agents/AgentDetailPage'
 import { AgentsPage } from '@/agents/AgentsPage'
+import { DestinationsPage } from '@/destinations/DestinationsPage'
 import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatcher } from '@/auth/guards'
 import { BrandProvider } from '@/brand/BrandProvider'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -82,7 +83,7 @@ export function AppRoutes() {
             <Route path="agents/:id" element={<AgentDetailPage />} />
             <Route path="jobs" element={<PlaceholderPage id="jobs" />} />
             <Route path="runs" element={<PlaceholderPage id="runs" />} />
-            <Route path="destinations" element={<PlaceholderPage id="destinations" />} />
+            <Route path="destinations" element={<DestinationsPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<Navigate to="/settings" replace />} />
