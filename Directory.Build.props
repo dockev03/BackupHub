@@ -10,6 +10,9 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Windows reads IANA time zones (Europe/Paris, F12 bandwidth windows) through ICU, which Windows 11 provides; invariant mode
+         is kept elsewhere (no libicu needed on Linux). Targets Windows, or a Windows machine building for itself (tests). -->
+    <InvariantGlobalization Condition="$(RuntimeIdentifier.StartsWith('win')) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">false</InvariantGlobalization>
     <Deterministic>true</Deterministic>
     <!-- Reproducible restores; lock files are also read by the Trivy dependency scan. -->
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
