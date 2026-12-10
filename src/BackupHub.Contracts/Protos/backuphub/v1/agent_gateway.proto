@@ -16,6 +16,10 @@ service AgentGateway {
 
   // New certificate for a new key, once the current one is within the renewal window (Welcome).
   rpc RenewCertificate (RenewCertificateRequest) returns (RenewCertificateResponse);
+
+  // The rclone configuration of a destination, granted only while a TestDestination sent to this agent for this
+  // destination waits for its answer, and only once (SECURITY.md S5).
+  rpc GetDestinationSecrets (GetDestinationSecretsRequest) returns (GetDestinationSecretsResponse);
 }
 
 message RenewCertificateRequest {
@@ -24,6 +28,16 @@ message RenewCertificateRequest {
 
 message RenewCertificateResponse {
   bytes certificate_der = 1;            // signed by the CA pinned at enrolment, CN = agent id
+}
+
+message GetDestinationSecretsRequest {
+  string destination_id = 1;            // as received in TestDestination
+  string correlation_id = 2;            // of the TestDestination being answered
+}
+
+message GetDestinationSecretsResponse {
+  map<string, string> rclone_env = 1;   // RCLONE_CONFIG_<NAME>_* only, passed to rclone as environment variables
+  string remote = 2;                    // "<name>:" or "<name>:<path>", the remote to test
 }
 
 message AgentMessage {
@@ -59,6 +73,7 @@ message ServerMessage {
   oneof payload {
     Welcome welcome = 2;                // answer to Hello
     ListDirectory list_directory = 3;   // one level of a directory, metadata only
+    TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
   }
 }
 
@@ -77,12 +92,22 @@ message ListDirectory {
   string page_token = 3;        // next_page_token of the previous page, opaque
 }
 
+// Never carries a secret (SECURITY.md S5): the agent fetches them with GetDestinationSecrets.
+message TestDestination {
+  string destination_id = 1;
+}
+
+// Success without data.
+message Ack {
+}
+
 message CommandResponse {
   string correlation_id = 1;
   ResponseStatus status = 2;
   string message = 3;           // human readable, never a secret
   oneof result {
     DirectoryListing directory = 4;
+    Ack ack = 5;
   }
 }
 
@@ -96,6 +121,7 @@ enum ResponseStatus {
   RESPONSE_STATUS_ERROR_UNSUPPORTED = 6;      // unknown command: the set is closed
   RESPONSE_STATUS_ERROR_DISABLED = 7;
   RESPONSE_STATUS_ERROR_INTERNAL = 8;
+  RESPONSE_STATUS_ERROR_DESTINATION = 9;      // the tool ran, the destination refused or could not be reached
 }
 
 message DirectoryListing {

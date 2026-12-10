@@ -1,6 +1,7 @@
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Connection;
+using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
 using BackupHub.Agent.Tools;
@@ -86,6 +87,7 @@ public static class AgentHost
             return new PathGuard(settings.AllowedRoots, BrowsingExclusions.Default(settings.DataDirectory));
         });
         services.AddSingleton<DirectoryLister>();
+        services.AddSingleton<DestinationTester>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();

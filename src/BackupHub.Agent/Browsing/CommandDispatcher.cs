@@ -1,3 +1,4 @@
+using BackupHub.Agent.Destinations;
 using BackupHub.Contracts.V1;
 using Microsoft.Extensions.Logging;
 
@@ -5,9 +6,10 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c> gets <c>ERROR_UNSUPPORTED</c>. A few requests run at once; beyond, <c>ERROR_BUSY</c>.
+/// but <c>ListDirectory</c> and <c>TestDestination</c> gets <c>ERROR_UNSUPPORTED</c>. A few requests run at once;
+/// beyond, <c>ERROR_BUSY</c>.
 /// </summary>
-public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<CommandDispatcher> logger) : IDisposable
+public sealed partial class CommandDispatcher(DirectoryLister lister, DestinationTester tester, ILogger<CommandDispatcher> logger) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -15,8 +17,9 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<Co
 
     private readonly SemaphoreSlim _slots = new(MaxConcurrentCommands, MaxConcurrentCommands);
 
+    /// <param name="secrets">Fetches a destination's secrets on the channel of the stream the message came from.</param>
     /// <returns>The response to send, or null when the message calls for none (<c>Welcome</c>, no correlation id).</returns>
-    public async Task<CommandResponse?> HandleAsync(ServerMessage message, CancellationToken cancellationToken)
+    public async Task<CommandResponse?> HandleAsync(ServerMessage message, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (message.PayloadCase == ServerMessage.PayloadOneofCase.Welcome)
@@ -31,7 +34,7 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<Co
         }
 
         var response = new CommandResponse { CorrelationId = message.CorrelationId };
-        if (message.PayloadCase != ServerMessage.PayloadOneofCase.ListDirectory)
+        if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination))
         {
             // An unknown oneof case reads as None: the server speaks a newer protocol, or something is wrong.
             LogUnsupported(logger, message.PayloadCase);
@@ -45,6 +48,18 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<Co
 
         try
         {
+            if (message.PayloadCase == ServerMessage.PayloadOneofCase.TestDestination)
+            {
+                // Only a GUID: it goes back to the server as is, never to rclone.
+                if (!Guid.TryParseExact(message.TestDestination.DestinationId, "D", out var destinationId))
+                {
+                    return Fail(response, ResponseStatus.ErrorInvalid, "Invalid destination id.");
+                }
+
+                await tester.TestAsync(response, destinationId, secrets, cancellationToken);
+                return response;
+            }
+
             var request = message.ListDirectory;
             response.Directory = await Task.Run(() => lister.List(request.Path, request.PageSize, request.PageToken, cancellationToken), cancellationToken);
             response.Status = ResponseStatus.Ok;
@@ -63,8 +78,8 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<Co
         catch (Exception e)
 #pragma warning restore CA1031
         {
-            LogFailed(logger, e);
-            Fail(response, ResponseStatus.ErrorInternal, "The directory cannot be listed.");
+            LogFailed(logger, message.PayloadCase, e);
+            Fail(response, ResponseStatus.ErrorInternal, "The command failed on the agent.");
         }
         finally
         {
@@ -96,6 +111,6 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, ILogger<Co
     [LoggerMessage(Level = LogLevel.Information, Message = "Directory listing refused: {Status}")]
     private static partial void LogRefused(ILogger logger, ResponseStatus status);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Directory listing failed")]
-    private static partial void LogFailed(ILogger logger, Exception exception);
+    [LoggerMessage(Level = LogLevel.Error, Message = "Command {Payload} failed")]
+    private static partial void LogFailed(ILogger logger, ServerMessage.PayloadOneofCase payload, Exception exception);
 }
