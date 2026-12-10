@@ -58,6 +58,12 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__HeartbeatInterval` | `00:00:30` | Intervalle de heartbeat demandé aux agents (`Welcome`), de 5 s à 10 min |
 | | `BackupHub__Agents__OfflineAfter` | `00:01:30` | Un agent sans message pendant cette durée est déconnecté et affiché hors ligne (de 6 s à 1 h, plus long que `HeartbeatInterval`) |
 | | `BackupHub__Agents__CommandTimeout` | `00:00:10` | Attente maximale de la réponse d'un agent à une requête du serveur (navigateur de fichiers), de 1 s à 1 min ; au-delà, l'UI reçoit 504 |
+| | `BackupHub__Destinations__Google__Scope` | `https://www.googleapis.com/auth/drive.file` | Portée OAuth demandée à Google (une seule portée, sans espace) |
+| | `BackupHub__Destinations__Google__StateLifetime` | `00:10:00` | Délai laissé au navigateur entre le départ vers Google et le retour sur le callback (de 1 min à 1 h) |
+| | `BackupHub__Destinations__Google__TokenRequestTimeout` | `00:00:10` | Délai de l'échange du code avec Google (de 1 s à 2 min) |
+| | `BackupHub__Destinations__Google__AuthorizationEndpoint` / `TokenEndpoint` | points de terminaison de Google | À ne changer que pour un test ou un relais ; HTTPS obligatoire (HTTP seulement vers une adresse de bouclage) |
+
+Le flux OAuth intégré de Google exige que `BACKUPHUB_PUBLIC_URL` soit en **HTTPS avec un nom DNS** (Google refuse HTTP, sauf `localhost`, et les adresses IP) et que l'URI de redirection `<PublicUrl>/api/v1/destinations/oauth/callback` soit déclarée dans le client OAuth. Sinon l'interface propose de coller la sortie de `rclone authorize`.
 | | `BackupHub__Ui__EventsStreamLifetime` | `00:05:00` | Durée de vie d'un flux temps réel du navigateur (`/api/v1/events`) ; le navigateur le rouvre, ce qui revérifie la session (de 1 s à 1 h) |
 | | `BackupHub__Ui__EventsStreamsPerUser` | `5` | Flux temps réel ouverts par utilisateur (onglets) ; au-delà, `429` |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
@@ -81,7 +87,7 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 |---|---|
 | Volume `server-data` : `ca/` | Sans la CA, tous les agents doivent être ré-enrôlés |
 | Volume `server-data` : `tls/` | Sinon nouveau certificat auto-signé, nouvel avertissement navigateur |
-| Volume `server-data` : `keys/` + mot de passe du certificat Data Protection | Sans eux, les sessions ouvertes sont perdues et, à partir de la phase 04, tokens Google et mots de passe Restic stockés sont **illisibles** |
+| Volume `server-data` : `keys/` + mot de passe du certificat Data Protection | Sans eux, les sessions ouvertes sont perdues et les clients OAuth et tokens Google des destinations (et, à partir de la sous-étape 04b, les mots de passe Restic) stockés sont **illisibles** ; les `state` OAuth en cours sont aussi invalidés |
 | Base PostgreSQL (`pg_dump`) | Configuration, jobs, historique |
 | Mots de passe des dépôts Restic, **hors BackupHub** | Seule garantie de restauration si tout le serveur est perdu |
 

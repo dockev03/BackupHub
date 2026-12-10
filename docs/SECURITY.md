@@ -76,13 +76,16 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 ### S6. Google Drive
 
 - Utiliser **un client OAuth Google dédié** (créé par l'utilisateur dans Google Cloud Console), pas l'identifiant partagé par défaut de rclone.
-- Portée la plus restreinte compatible avec rclone (`drive.file` si utilisable, sinon `drive`) : à valider en phase 4 et documenter.
+- Portée la plus restreinte compatible avec rclone (`drive.file` si utilisable, sinon `drive`) : `drive.file` par défaut (`BackupHub:Destinations:Google:Scope`), à valider avec un vrai Drive et Restic (sous-étape 04b ou suivantes) ; à défaut, `drive` et un ADR.
+- Le client OAuth (`client_id`, `client_secret`) et le token sont chiffrés ensemble au repos (Data Protection, sous-clé du tenant) ; aucune API ne renvoie le secret client ni le token, et aucun log ne les contient (le code d'autorisation non plus).
+- Le callback OAuth (`GET /api/v1/destinations/oauth/callback`) est anonyme, car le cookie `SameSite=Strict` n'accompagne pas la redirection de Google : il est authentifié par le `state` (jeton Data Protection, 10 minutes, nonce à usage unique). ADR-0016.
+- Les appels vers Google (échange du code) ne suivent aucune redirection, ont un délai et une taille de réponse bornés, et n'acceptent que HTTPS (HTTP seulement vers une adresse de bouclage, pour les tests).
 - Les données sont **chiffrées par Restic avant envoi** : un accès en lecture au Drive ne révèle pas le contenu sans le mot de passe du dépôt.
 - Risque résiduel : un token Drive volé permet de **supprimer** les sauvegardes. Atténuation documentée : seconde destination future, ou copie hors ligne périodique.
 
 ### S7. Audit et journalisation
 
-- Événements audités : connexion (succès/échec), activation/désactivation 2FA, création/révocation d'agent, création de jeton d'enrôlement, création/modification/suppression de job ou de destination, exécution manuelle, restauration, consultation du mot de passe d'un dépôt, navigation de fichiers (agent + chemin, y compris les refus de l'agent ; agrégée à une entrée par minute par utilisateur, agent, chemin et résultat, pour ne pas inonder le journal : voir `PROTOCOL.md`).
+- Événements audités : connexion (succès/échec), activation/désactivation 2FA, création/révocation d'agent, création de jeton d'enrôlement, création/modification/suppression de job ou de destination (`DestinationCreated`, `DestinationUpdated`, `DestinationDeleted`), autorisation d'une destination (`DestinationAuthorized`, `Details.method` = `oauth` ou `paste`, jamais le token) et son échec (`DestinationAuthorizationFailed`, `Details.reason` = code stable), exécution manuelle, restauration, consultation du mot de passe d'un dépôt, navigation de fichiers (agent + chemin, y compris les refus de l'agent ; agrégée à une entrée par minute par utilisateur, agent, chemin et résultat, pour ne pas inonder le journal : voir `PROTOCOL.md`).
 - Audit append-only (pas d'endpoint de suppression), avec utilisateur, IP source, horodatage UTC, cible, résultat.
 - Les logs applicatifs ne contiennent aucun secret, aucun token, aucun mot de passe.
 
@@ -167,6 +170,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Un jeton d'enrôlement appartient à un tenant ; l'agent enrôlé en hérite et ne peut jamais en changer.
 - Tests d'isolation obligatoires : un utilisateur ou un agent d'un tenant ne lit, ne modifie ni ne référence aucune donnée d'un autre tenant.
 - **Services de plateforme autorisés à ignorer les filtres** (liste exhaustive, à tenir à jour) : `PlatformUserDirectory` (`ResolveTenantByUserNameAsync`, `ResolveTenantByUserIdAsync`, `AnyUserAsync`). Il ne renvoie que des identifiants de tenant ou un booléen, jamais une entité. Usages : recherche du tenant du compte à la connexion (avant toute session), recherche du tenant du compte nommé par le cookie de l'étape mot de passe pour le second facteur, et test « un compte existe » du jeton de setup. Toute autre requête s'exécute dans un tenant résolu. Couvert par `TenantIsolationTests` et `LoginTests`.
+- **Exception du callback OAuth** : `GET /api/v1/destinations/oauth/callback` n'a pas de session ; le tenant vient du `state`, un jeton signé par le serveur à partir de la session au démarrage du flux (ADR-0016). Le scope n'entre dans ce tenant qu'après validation du `state` ; un `state` forgé, expiré, rejoué ou visant la destination d'un autre tenant ne donne accès à rien (test d'intégration).
 - **Sources du tenant en v1** : claim `tenant_id` du cookie de session, posée par `TenantClaimsPrincipalFactory` et conservée par la revalidation du security stamp ; compte trouvé à la connexion ; tenant par défaut pour l'assistant de premier démarrage. Une session sans claim est refusée. Le tenant d'un scope ne peut pas changer une fois posé.
 ## Checklist de revue sécurité (à appliquer à chaque phase)
 

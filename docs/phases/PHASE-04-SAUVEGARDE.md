@@ -60,6 +60,9 @@ Décisions du découpage :
 - **Secrets** : `{clientId, clientSecret, token}` sont chiffrés ensemble par `ITenantDataProtector` (purpose `destination-config`) ; aucune API ne renvoie le secret client ni le token.
 - **Flux intégré disponible** si `PublicUrl` est en HTTPS avec un nom DNS (ou `localhost`) ; sinon `GET /api/v1/destinations/oauth/availability` donne la raison (`public_url_missing`, `not_https`, `host_is_ip`) et le repli devient le mode par défaut de l'UI.
 - **Portée** : `drive.file` par défaut (`BackupHub:Destinations:Google:Scope`). Sa validité avec Restic se vérifie avec un vrai Drive (04b et suivantes) ; à défaut, `drive` et un ADR.
+- **API** : `/api/v1/destinations` (liste et détail ouverts aux lecteurs, écritures réservées aux administrateurs, un autre tenant ne voit rien : 404), `GET /oauth/availability`, `POST /{id}/oauth/start`, `GET /oauth/callback` (anonyme, limité en débit, authentifié par le `state`, ADR-0016), `PUT /{id}/token` (repli). Codes d'erreur stables : `name_taken` (409), `oauth_unavailable` (409, avec `reason`), et pour le retour OAuth `ok`, `state_invalid`, `denied`, `exchange_failed`, `no_refresh_token`.
+- **Hors périmètre de 04a-1** : le refus de supprimer une destination utilisée par un job (04b, quand les jobs existent), le bouton « Tester » (04a-2) et la page front (04a-3).
+- **Reste à valider à la main** (Google réel, impossible en CI) : le critère « Destination Google Drive créée via le flux OAuth intégré » ; la CI couvre le flux avec un faux Google.
 
 ## Critères d'acceptation
 
