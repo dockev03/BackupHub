@@ -22,6 +22,7 @@ public static class DestinationsServiceCollectionExtensions
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
         services.AddScoped<IDestinations, EfDestinations>();
         services.AddScoped<IDestinationOAuth, DestinationOAuth>();
+        services.AddScoped<IDestinationSecrets, EfDestinationSecrets>();
         return services;
     }
 }

@@ -19,6 +19,11 @@ internal static class AgentCommandMapping
             // Page size 0: the agent's default (PROTOCOL.md).
             ListDirectory = new ListDirectory { Path = list.Path, PageToken = list.PageToken },
         },
+        TestDestinationRequest test => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            TestDestination = new TestDestination { DestinationId = test.DestinationId.ToString() },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
 
@@ -35,6 +40,7 @@ internal static class AgentCommandMapping
             ResponseStatus.ErrorUnsupported => AgentReplyStatus.Unsupported,
             ResponseStatus.ErrorDisabled => AgentReplyStatus.Disabled,
             ResponseStatus.ErrorInternal => AgentReplyStatus.Internal,
+            ResponseStatus.ErrorDestination => AgentReplyStatus.Destination,
             _ => null,
         };
         if (status is null)
@@ -42,9 +48,15 @@ internal static class AgentCommandMapping
             return null;
         }
 
+        var message = response.Message;
         if (response.ResultCase == CommandResponse.ResultOneofCase.None)
         {
-            return new AgentReply(status.Value);
+            return new AgentReply(status.Value, Message: message);
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.Ack)
+        {
+            return new AgentReply(status.Value, Acknowledged: true, Message: message);
         }
 
         if (response.ResultCase != CommandResponse.ResultOneofCase.Directory
@@ -74,6 +86,6 @@ internal static class AgentCommandMapping
         }
 
         var next = response.Directory.NextPageToken;
-        return new AgentReply(status.Value, new DirectoryListing(response.Directory.Path, entries, next.Length == 0 ? null : next));
+        return new AgentReply(status.Value, new DirectoryListing(response.Directory.Path, entries, next.Length == 0 ? null : next), Message: message);
     }
 }

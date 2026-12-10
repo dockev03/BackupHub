@@ -97,3 +97,19 @@ public interface IDestinationOAuth
     /// </summary>
     Task<OAuthCompletion> CompleteAsync(string? state, string? code, string? errorCode, Uri redirectUri, CancellationToken cancellationToken);
 }
+
+/// <summary>What a tool run needs of a destination, decrypted. Never returned by an API nor logged.</summary>
+public sealed record DestinationSecrets(Guid Id, DestinationType Type, string RootFolder, DestinationStatus Status, DestinationConfig Config)
+{
+    public sealed override string ToString() => $"DestinationSecrets {{ Id = {Id}, *** }}";
+}
+
+/// <summary>
+/// Reads the decrypted configuration of a destination of the tenant in scope (S19). Used only to hand it to an agent
+/// at run time (S5): through <c>GetDestinationSecrets</c> or, later, <c>GetJobSecrets</c>.
+/// </summary>
+public interface IDestinationSecrets
+{
+    /// <returns>Null when the destination does not exist in the tenant.</returns>
+    Task<DestinationSecrets?> GetAsync(Guid destinationId, CancellationToken cancellationToken);
+}

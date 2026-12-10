@@ -1,7 +1,12 @@
 using System.Security.Claims;
+using BackupHub.Application.Agents;
+using BackupHub.Application.Audit;
 using BackupHub.Application.Destinations;
+using BackupHub.Application.Tenants;
+using BackupHub.Domain.Audit;
 using BackupHub.Domain.Destinations;
 using BackupHub.Infrastructure.Destinations;
+using BackupHub.Server.Agents;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Configuration;
 using Microsoft.Extensions.Options;
@@ -30,6 +35,7 @@ internal static class DestinationEndpoints
         group.MapDelete("/{id:guid}", DeleteAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPut("/{id:guid}/token", SetTokenAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPost("/{id:guid}/oauth/start", StartAsync).RequireAuthorization(AuthSetup.AdminPolicy);
+        group.MapPost("/{id:guid}/test", TestAsync).RequireAuthorization(AuthSetup.AdminPolicy);
 
         // Reached from Google without a session cookie (SameSite=Strict): the signed state is the credential (ADR-0016).
         group.MapGet("/oauth/callback", CallbackAsync).AllowAnonymous().RequireRateLimiting(AuthSetup.RateLimitPolicy);
@@ -187,6 +193,105 @@ internal static class DestinationEndpoints
         return Results.Redirect($"{UiPath}?oauth={(completion.Succeeded ? "ok" : completion.Code)}{id}");
     }
 
+    /// <summary>
+    /// Asks an online agent of the tenant to run <c>rclone lsd</c> on the destination. The request carries no secret:
+    /// the agent fetches them once with <c>GetDestinationSecrets</c> while the test waits (S5). A test that ran answers
+    /// 200, succeeded or not; every attempt that reached an agent's stream is audited.
+    /// </summary>
+    private static async Task<IResult> TestAsync(
+        Guid id,
+        Guid? agentId,
+        HttpContext context,
+        IDestinations destinations,
+        IAgentDirectory agents,
+        IAgentCommands commands,
+        ITenantContext tenant,
+        IAuditLog audit,
+        TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        if (agentId is not { } agent || agent == Guid.Empty)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["agentId"] = ["The agent that runs the test is required."] });
+        }
+
+        if (!TryUserId(context, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (await destinations.GetAsync(id, cancellationToken) is not { } destination)
+        {
+            return Problem(StatusCodes.Status404NotFound, TestErrorCodes.DestinationNotFound, "No such destination.");
+        }
+
+        if (await agents.GetAsync(agent, cancellationToken) is null)
+        {
+            return Problem(StatusCodes.Status404NotFound, TestErrorCodes.AgentNotFound, "No such agent.");
+        }
+
+        if (destination.Status != DestinationStatus.Connected)
+        {
+            return Problem(StatusCodes.Status409Conflict, TestErrorCodes.DestinationNotConnected, "The destination has no token yet: authorize it first.");
+        }
+
+        var started = time.GetTimestamp();
+        var result = await commands.TestDestinationAsync(tenant.TenantId, agent, new TestDestinationRequest(id), cancellationToken);
+        var durationMs = (long)time.GetElapsedTime(started).TotalMilliseconds;
+        if (result.Failure is not AgentCommandFailure.Offline)
+        {
+            // The request reached the stream: the agent may have fetched the secrets, the attempt is recorded.
+            var details = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["destinationId"] = id.ToString(),
+                ["result"] = result.Reply is { } answered ? answered.Status.ToString() : result.Failure.ToString(),
+            };
+            await audit.WriteAsync(
+                new AuditEvent(AuditAction.DestinationTested, result.Reply?.Status == AgentReplyStatus.Ok)
+                {
+                    UserId = userId,
+                    AgentId = agent,
+                    Target = destination.Name,
+                    Details = details,
+                },
+                CancellationToken.None);
+        }
+
+        if (result.Reply is not { } reply)
+        {
+            return result.Failure switch
+            {
+                AgentCommandFailure.Offline or AgentCommandFailure.Disconnected => Problem(StatusCodes.Status409Conflict, BrowseErrorCodes.AgentOffline, "The agent is offline."),
+                AgentCommandFailure.TimedOut => Problem(StatusCodes.Status504GatewayTimeout, BrowseErrorCodes.AgentTimeout, "The agent did not answer in time."),
+                AgentCommandFailure.QueueFull => Busy(context),
+                _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent's answer could not be used."),
+            };
+        }
+
+        return reply.Status switch
+        {
+            AgentReplyStatus.Ok => Results.Ok(new DestinationTestResponse(true, TestErrorCodes.Ok, null, durationMs)),
+            AgentReplyStatus.Destination => Results.Ok(new DestinationTestResponse(false, TestErrorCodes.DestinationError, NullIfEmpty(reply.Message), durationMs)),
+            AgentReplyStatus.Busy => Busy(context),
+            // The agent could not run the test (rclone missing, secrets refused, protocol too old...): its text helps.
+            _ => Results.Problem(
+                statusCode: StatusCodes.Status502BadGateway,
+                title: "The agent could not run the test.",
+                extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = BrowseErrorCodes.AgentError, ["message"] = NullIfEmpty(reply.Message) }),
+        };
+    }
+
+    private static string? NullIfEmpty(string value) => value.Length == 0 ? null : value;
+
+    private static IResult Busy(HttpContext context)
+    {
+        context.Response.Headers.RetryAfter = "1";
+        return Problem(StatusCodes.Status503ServiceUnavailable, BrowseErrorCodes.AgentBusy, "The agent is busy, try again.");
+    }
+
+    private static IResult Problem(int status, string code, string title) =>
+        Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
+
     private static void Validate(string? name, string? folder, Dictionary<string, string[]> errors, out string normalizedName, out string normalizedFolder)
     {
         if (!Destination.TryNormalizeName(name, out normalizedName, out var nameError))
@@ -221,3 +326,17 @@ internal sealed record UpdateDestinationRequest(string? Name, string? RootFolder
 internal sealed record SetTokenRequest(string? Token);
 
 internal sealed record StartOAuthResponse(string AuthorizationUrl);
+
+/// <param name="Succeeded">rclone listed the destination.</param>
+/// <param name="Code"><c>ok</c> or <c>destination_error</c>.</param>
+/// <param name="Message">On failure, the last line printed by rclone, secrets masked by the agent; otherwise null.</param>
+internal sealed record DestinationTestResponse(bool Succeeded, string Code, string? Message, long DurationMs);
+
+internal static class TestErrorCodes
+{
+    public const string Ok = "ok";
+    public const string DestinationError = "destination_error";
+    public const string DestinationNotFound = "destination_not_found";
+    public const string AgentNotFound = "agent_not_found";
+    public const string DestinationNotConnected = "destination_not_connected";
+}

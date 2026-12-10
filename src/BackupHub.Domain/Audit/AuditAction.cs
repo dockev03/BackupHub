@@ -95,4 +95,10 @@ public enum AuditAction
 
     /// <summary>The OAuth flow of a destination failed. <c>Details.reason</c>: a stable code (<c>state_invalid</c>, <c>denied</c>, <c>exchange_failed</c>, <c>no_refresh_token</c>).</summary>
     DestinationAuthorizationFailed,
+
+    /// <summary>A user tested a destination through an agent; <c>Success</c> is the test's result.</summary>
+    DestinationTested,
+
+    /// <summary>An agent asked for a destination's secrets (granted, or refused without a pending test).</summary>
+    DestinationSecretsIssued,
 }

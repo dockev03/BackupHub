@@ -25,6 +25,12 @@ public sealed record ListDirectoryRequest(string Path, string PageToken) : Agent
         && !pageToken.Contains('\0', StringComparison.Ordinal);
 }
 
+/// <summary>
+/// Run <c>rclone lsd</c> on a destination. Carries no secret (S5): while this request waits for its answer, the agent
+/// may fetch the destination's configuration once with <c>GetDestinationSecrets</c> (<see cref="IAgentSecretGrants"/>).
+/// </summary>
+public sealed record TestDestinationRequest(Guid DestinationId) : AgentRequest;
+
 /// <summary>A request waiting in the send queue of a stream, with the correlation id the agent echoes back.</summary>
 public sealed record OutgoingAgentRequest(string CorrelationId, AgentRequest Request);
 
@@ -39,6 +45,9 @@ public enum AgentReplyStatus
     Unsupported,
     Disabled,
     Internal,
+
+    /// <summary>The tool ran; the destination refused or could not be reached.</summary>
+    Destination,
 }
 
 public enum FsEntryKind
@@ -55,8 +64,13 @@ public sealed record FsEntry(string Name, FsEntryKind Type, long SizeBytes, Date
 public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entries, string? NextPageToken);
 
 /// <summary>An answer of the agent, already mapped from the protocol.</summary>
-public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null)
+/// <param name="Acknowledged">The answer carries an <c>Ack</c>: success without data.</param>
+/// <param name="Message">The agent's text, without secret by contract; empty when none.</param>
+public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Directory = null, bool Acknowledged = false, string Message = "")
 {
+    /// <summary>Longest message accepted from the agent; the agent sends 512 characters at most.</summary>
+    public const int MessageMaxLength = 1024;
+
     /// <summary>Most entries in one page (PROTOCOL.md: 500).</summary>
     public const int MaxEntries = 500;
 
@@ -70,14 +84,22 @@ public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Direc
     public bool Answers(AgentRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        if (Message.Length > MessageMaxLength || Message.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
         if (Status != AgentReplyStatus.Ok)
         {
-            return Directory is null;
+            // Only a destination test can fail on the destination's side.
+            return Directory is null && !Acknowledged
+                && (Status != AgentReplyStatus.Destination || request is TestDestinationRequest);
         }
 
         return request switch
         {
-            ListDirectoryRequest list => Directory is { } listing
+            TestDestinationRequest => Acknowledged && Directory is null,
+            ListDirectoryRequest list => !Acknowledged && Directory is { } listing
                 && string.Equals(listing.Path, list.Path, StringComparison.Ordinal)
                 && listing.Entries.Count <= MaxEntries
                 && (listing.NextPageToken is null || listing.NextPageToken.Length <= ListDirectoryRequest.PageTokenMaxLength)
@@ -129,6 +151,19 @@ public sealed record AgentCommandResult(AgentCommandFailure Failure, AgentReply?
 public interface IAgentCommands
 {
     Task<AgentCommandResult> ListDirectoryAsync(Guid tenantId, Guid agentId, ListDirectoryRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Waits <c>DestinationTestTimeout</c>, longer than the command timeout: rclone talks to the destination.</summary>
+    Task<AgentCommandResult> TestDestinationAsync(Guid tenantId, Guid agentId, TestDestinationRequest request, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// The right of an agent to fetch a destination's secrets (S5): granted by a <see cref="TestDestinationRequest"/> sent
+/// to this agent and still waiting for its answer, usable once. It ends with the answer, the timeout or the stream.
+/// </summary>
+public interface IAgentSecretGrants
+{
+    /// <summary>True once for the agent's waiting test of this destination under this correlation id; false otherwise.</summary>
+    bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId);
 }
 
 /// <summary>The request side of an open stream, used by the stream itself (<c>Connect</c>).</summary>

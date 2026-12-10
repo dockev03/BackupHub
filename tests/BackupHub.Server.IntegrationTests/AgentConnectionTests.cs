@@ -32,6 +32,7 @@ namespace BackupHub.Server.IntegrationTests;
 /// once within the renewal window and reconnects with the new one; no key or token reaches the logs. Sub-step 02b-2b:
 /// a stopped agent goes offline, comes back online on restart, and stops for good once revoked. Sub-step 03b: the UI
 /// browses the real agent's directories through the server, within its roots, page by page, audited once per minute.
+/// Sub-step 04a-2: the UI tests a destination through the real agent, which fetches the secrets and runs a fake rclone.
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
@@ -441,6 +442,85 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         await agent.StopAsync(Ct);
         await EventuallyAsync(() => Task.FromResult(!connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
         await ShouldBeRefusedAsync(_browseRoot, HttpStatusCode.Conflict, "agent_offline");
+    }
+
+    [Fact]
+    public async Task Ui_TestsADestination_ThroughTheRealAgent_WithTheSecretsInRclonesEnvironmentOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("A shell script stands for rclone.");
+        }
+
+        const string clientSecret = "GOCSPX-e2e-client-secret";
+        const string refreshToken = "1//e2e-refresh-token";
+        await using var factory = await StartServerAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Ui:AllowInsecureHttp"] = "true",
+            ["BackupHub:Ui:HttpsPort"] = string.Empty,
+        });
+        var (agentId, caFingerprint) = await EnrollAsync(factory);
+        var calls = Path.Combine(_agentData, "rclone-calls");
+        var rclone = Path.Combine(_agentData, "rclone");
+        await File.WriteAllTextAsync(rclone, $"""
+            #!/bin/sh
+            [ "$1" = version ] && exit 0
+            printf '%s\n' "$@" > '{calls}.args'
+            export -p > '{calls}.env'
+            if [ -f '{calls}.fail' ]; then
+              echo "Failed to lsd: invalid_client for $RCLONE_CONFIG_BHGDRIVE_CLIENT_SECRET" >&2
+              exit 1
+            fi
+            [ "$1" = lsd ] && [ "$2" = bhgdrive: ] && [ "$RCLONE_CONFIG_BHGDRIVE_CLIENT_SECRET" = '{clientSecret}' ] || exit 9
+            """.ReplaceLineEndings("\n"), Ct);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(rclone, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        var settings = AgentSettings(factory, caFingerprint);
+        settings["rclonePath"] = rclone;
+        using var agent = AgentService(settings);
+        var connected = factory.Services.GetRequiredService<IConnectedAgents>();
+        await agent.StartAsync(Ct);
+        await EventuallyAsync(() => Task.FromResult(connected.IsConnected(agentId)), TimeSpan.FromSeconds(10));
+
+        var admin = await TestUsers.CreateAsync(factory, Roles.Admin);
+        using var ui = ApiClient.ForUrl(new Uri($"http://127.0.0.1:{factory.HttpPort}"));
+        await ui.SignInAsync(admin);
+        Guid destinationId;
+        using (var created = await ui.PostAsync("/api/v1/destinations", new { name = "Drive", clientId = "id.apps.googleusercontent.com", clientSecret }))
+        {
+            destinationId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+        }
+
+        var token = $$"""{"access_token":"ya29.e2e-access","token_type":"Bearer","refresh_token":"{{refreshToken}}","expiry":"2099-01-01T00:00:00Z"}""";
+        (await ui.SendAsync(HttpMethod.Put, $"/api/v1/destinations/{destinationId}/token", new { token })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using (var response = await ui.PostAsync($"/api/v1/destinations/{destinationId}/test?agentId={agentId}"))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("succeeded").GetBoolean().Should().BeTrue();
+        }
+
+        var arguments = await File.ReadAllTextAsync(calls + ".args", Ct);
+        arguments.Should().NotContain(clientSecret).And.NotContain(refreshToken);
+        var environment = await File.ReadAllTextAsync(calls + ".env", Ct);
+        environment.Should().Contain(refreshToken).And.NotContain("export PATH=").And.NotContain("export HOME=");
+
+        // A refused destination: the test fails with rclone's last line, the secret masked.
+        await File.WriteAllTextAsync(calls + ".fail", string.Empty, Ct);
+        using (var response = await ui.PostAsync($"/api/v1/destinations/{destinationId}/test?agentId={agentId}"))
+        {
+            response.StatusCode.Should().Be(HttpStatusCode.OK);
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+            json.GetProperty("succeeded").GetBoolean().Should().BeFalse();
+            json.GetProperty("message").GetString().Should().Be("Failed to lsd: invalid_client for ***");
+        }
+
+        _agentLogs.AllMessages.Concat(factory.Logs.AllMessages)
+            .Should().NotContain(m => m.Contains(clientSecret, StringComparison.Ordinal) || m.Contains(refreshToken, StringComparison.Ordinal));
+        await agent.StopAsync(Ct);
     }
 
     private string[] KeyFileLines() =>

@@ -36,6 +36,8 @@ export const auditActions = [
   'DestinationDeleted',
   'DestinationAuthorized',
   'DestinationAuthorizationFailed',
+  'DestinationTested',
+  'DestinationSecretsIssued',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

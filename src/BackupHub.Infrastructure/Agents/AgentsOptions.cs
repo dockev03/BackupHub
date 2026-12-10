@@ -56,4 +56,11 @@ public sealed class AgentsOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:01", "00:01:00")]
     public TimeSpan CommandTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// How long the server waits for the answer to <c>TestDestination</c>: the agent runs rclone against the
+    /// destination, for 45 s at most (PROTOCOL.md: 60 s by default).
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:00:50", "00:10:00")]
+    public TimeSpan DestinationTestTimeout { get; set; } = TimeSpan.FromSeconds(60);
 }

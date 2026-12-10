@@ -1,11 +1,15 @@
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Application.Agents;
+using BackupHub.Application.Audit;
+using BackupHub.Application.Destinations;
 using BackupHub.Application.Tenants;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Audit;
 using BackupHub.Infrastructure.Agents;
+using BackupHub.Infrastructure.Destinations;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
@@ -19,12 +23,16 @@ namespace BackupHub.Server.Agents;
 /// another agent or another tenant (S3, S19). One stream per agent: a newer stream closes this one, a revocation
 /// ends it with <c>UNAUTHENTICATED</c>, and a stream silent for <c>OfflineAfter</c> is closed.
 /// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
+/// <c>AgentGateway.GetDestinationSecrets</c>: a destination's rclone configuration, once, for the test waiting for it (S5).
 /// </summary>
 internal sealed partial class AgentGatewayGrpcService(
     IAgentPresence presence,
     IAgentCertificateRenewal renewal,
     IConnectedAgents connectedAgents,
     ITenantScope tenantScope,
+    IAgentSecretGrants secretGrants,
+    IDestinationSecrets destinationSecrets,
+    IAuditLog audit,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
@@ -171,6 +179,59 @@ internal sealed partial class AgentGatewayGrpcService(
     }
 
     /// <summary>
+    /// The secrets of a destination, for the <c>TestDestination</c> this agent is answering: granted once, while the
+    /// test waits (S5). Every call is audited, granted or refused.
+    /// </summary>
+    public override async Task<GetDestinationSecretsResponse> GetDestinationSecrets(GetDestinationSecretsRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var (owner, _) = Authenticated(context);
+        tenantScope.Enter(owner.TenantId);
+
+        if (!Guid.TryParse(request.DestinationId, out var destinationId)
+            || request.CorrelationId.Length is 0 or > AgentCommandMapping.CorrelationIdMaxLength)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid destination or correlation id."));
+        }
+
+        if (!secretGrants.TryConsumeDestinationGrant(owner.AgentId, request.CorrelationId, destinationId))
+        {
+            LogSecretsRefused(logger, owner.AgentId, destinationId);
+            await AuditSecretsAsync(owner.AgentId, destinationId, "no_pending_test");
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "No destination test waits for these secrets."));
+        }
+
+        RcloneRemote? remote;
+        try
+        {
+            var secrets = await destinationSecrets.GetAsync(destinationId, context.CancellationToken);
+            remote = secrets is null ? null : RcloneRemotes.For(secrets);
+        }
+        catch (CryptographicException)
+        {
+            // The Data Protection keys were lost: the configuration is unreadable.
+            remote = null;
+        }
+
+        if (remote is null)
+        {
+            await AuditSecretsAsync(owner.AgentId, destinationId, "destination_unusable");
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "The destination cannot be used."));
+        }
+
+        await AuditSecretsAsync(owner.AgentId, destinationId, null);
+        LogSecretsIssued(logger, owner.AgentId, destinationId);
+        var response = new GetDestinationSecretsResponse { Remote = remote.Root };
+        foreach (var (name, value) in remote.Environment)
+        {
+            response.RcloneEnv[name] = value;
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
     /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
     /// </summary>
@@ -216,6 +277,19 @@ internal sealed partial class AgentGatewayGrpcService(
         {
             LogInvalidResponse(logger, agentId);
         }
+    }
+
+    private Task AuditSecretsAsync(Guid agentId, Guid destinationId, string? refusal)
+    {
+        var details = new Dictionary<string, string> { ["destinationId"] = destinationId.ToString(), ["purpose"] = "test" };
+        if (refusal is not null)
+        {
+            details["reason"] = refusal;
+        }
+
+        return audit.WriteAsync(
+            new AuditEvent(AuditAction.DestinationSecretsIssued, refusal is null) { AgentId = agentId, Target = destinationId.ToString(), Details = details },
+            CancellationToken.None);
     }
 
     private static (AgentCertificateOwner Owner, X509Certificate2 Certificate) Authenticated(ServerCallContext context)
@@ -289,6 +363,12 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an unreadable answer: the request failed, the stream stays open")]
     private static partial void LogInvalidResponse(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} received the secrets of destination {DestinationId} for a test")]
+    private static partial void LogSecretsIssued(ILogger logger, Guid agentId, Guid destinationId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of destination {DestinationId} without a pending test: refused")]
+    private static partial void LogSecretsRefused(ILogger logger, Guid agentId, Guid destinationId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);

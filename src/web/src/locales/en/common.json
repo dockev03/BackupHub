@@ -391,7 +391,9 @@
       "DestinationUpdated": "Destination updated",
       "DestinationDeleted": "Destination deleted",
       "DestinationAuthorized": "Destination authorised",
-      "DestinationAuthorizationFailed": "Destination authorisation failed"
+      "DestinationAuthorizationFailed": "Destination authorisation failed",
+      "DestinationTested": "Destination tested",
+      "DestinationSecretsIssued": "Destination secrets sent to an agent"
     },
     "total_one": "{{count}} event"
   },
