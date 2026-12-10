@@ -110,6 +110,38 @@ public sealed class AgentGatewayTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AStreamClosedWhileItsScheduleIsSent_EndsWithoutError()
+    {
+        // 05a-2: a Hello without revision makes the server send SyncSchedule while the agent may already be leaving.
+        await using var factory = await StartAsync(postgres);
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+        using var client = agent.Connect(factory);
+
+        for (var i = 0; i < 20; i++)
+        {
+            var hello = NewHello();
+            hello.ScheduleRevision = string.Empty;
+            var (call, _) = await OpenAsync(client, hello);
+            using (call)
+            {
+                await call.RequestStream.CompleteAsync();
+                var read = async () =>
+                {
+                    while (await call.ResponseStream.MoveNext(Ct))
+                    {
+                        call.ResponseStream.Current.PayloadCase.Should().Be(ServerMessage.PayloadOneofCase.SyncSchedule);
+                    }
+                };
+
+                await read.Should().NotThrowAsync("closing the stream is the agent's right, at any time");
+                call.GetStatus().StatusCode.Should().Be(StatusCode.OK);
+            }
+
+            await EventuallyAsync(() => Task.FromResult(!factory.Services.GetRequiredService<IConnectedAgents>().IsConnected(agent.AgentId)));
+        }
+    }
+
+    [Fact]
     public async Task Connect_Hello_IsAnsweredByWelcomeAndUpdatesTheAgent()
     {
         await using var factory = await StartAsync(postgres);

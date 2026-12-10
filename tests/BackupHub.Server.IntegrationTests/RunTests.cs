@@ -298,6 +298,30 @@ public sealed class RunTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AScheduledRun_StartedByTheAgentAlone_IsRecordedAsScheduled()
+    {
+        // 05a-2: no RunJobNow, no RunAccepted: the agent's scheduler starts the run, its events create it.
+        await using var setup = await SetupAsync(postgres);
+        await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        var runId = Guid.CreateVersion7();
+        var started = Event(runId, setup.JobId, JobEventType.Started);
+        started.Trigger = ProtoTrigger.Scheduled;
+        var succeeded = Succeeded(runId, setup.JobId);
+        succeeded.Trigger = ProtoTrigger.Scheduled;
+
+        await agent.SendAsync(new AgentMessage { JobEvent = started });
+        await agent.SendAsync(new AgentMessage { JobEvent = succeeded });
+        await FlushAsync(setup.Factory, agent, setup.Agent.AgentId);
+
+        var run = (await RunAsync(setup.Factory, runId))!;
+        run.Trigger.Should().Be(Domain.Jobs.RunTrigger.Scheduled);
+        run.Status.Should().Be(RunStatus.Succeeded);
+        using var response = await setup.Admin.GetAsync($"/api/v1/runs/{runId}");
+        (await JsonOf(response)).GetProperty("trigger").GetString().Should().Be("Scheduled");
+        (await AuditAsync(setup.Factory, AuditAction.RunStarted)).Should().BeEmpty("no one started it");
+    }
+
+    [Fact]
     public async Task Events_AreRecordedOnce_EvenReplayed()
     {
         await using var setup = await SetupAsync(postgres);
