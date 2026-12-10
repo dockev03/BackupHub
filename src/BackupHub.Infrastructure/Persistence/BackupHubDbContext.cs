@@ -207,6 +207,13 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.Property(j => j.Bandwidth)
                 .HasConversion(new BandwidthLimitConverter(), BandwidthLimitConverter.Comparer)
                 .HasColumnType("jsonb");
+            job.Property(j => j.Cron).HasMaxLength(JobSchedule.CronMaxLength);
+            // No database default in the model: EF would skip a false or a first enum value on insert (sentinel). The
+            // migration fills the existing rows.
+            job.Property(j => j.TimeZone).HasMaxLength(JobSchedule.TimeZoneMaxLength);
+            job.Property(j => j.PruneMode).HasConversion<string>().HasMaxLength(16);
+            job.Ignore(j => j.Schedule);
+            job.Ignore(j => j.Retention);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);

@@ -782,7 +782,10 @@
       "sources": "Sources",
       "excludes": "Exclusions",
       "enabled": "Job activé",
-      "bandwidth": "Limite d’envoi"
+      "bandwidth": "Limite d’envoi",
+      "schedule": "Planification",
+      "nextRun": "Prochaine exécution",
+      "retention": "Rétention"
     },
     "actions": {
       "run": "Exécuter maintenant",
@@ -905,6 +908,87 @@
       "copied": "Copié",
       "copyFailed": "La copie a échoué : sélectionnez le mot de passe et copiez-le à la main.",
       "saved": "Je l’ai noté"
+    },
+    "schedule": {
+      "title": "Planification",
+      "mode": "Type de planification",
+      "modes": {
+        "manual": "À la demande",
+        "daily": "Quotidien",
+        "hours": "Toutes les N heures",
+        "weekly": "Hebdomadaire",
+        "advanced": "Cron avancé"
+      },
+      "manualHelp": "Le job ne s’exécute que par « Exécuter maintenant ».",
+      "time": "Heure",
+      "everyHours": "Toutes les (heures)",
+      "weekday": "Jour",
+      "weekdays": {
+        "mon": "Lundi",
+        "tue": "Mardi",
+        "wed": "Mercredi",
+        "thu": "Jeudi",
+        "fri": "Vendredi",
+        "sat": "Samedi",
+        "sun": "Dimanche"
+      },
+      "cron": "Expression cron",
+      "cronPlaceholder": "30 2 * * 1-5",
+      "cronHelp": "5 champs : minute, heure, jour du mois, mois, jour de la semaine (0 ou 7 = dimanche). Au moins 5 minutes entre deux exécutions.",
+      "timeZone": "Fuseau horaire",
+      "catchUp": "Rattraper une exécution manquée",
+      "catchUpHelp": "Si l’agent était arrêté à l’heure prévue, il lance le job une fois à son démarrage, quand la dernière sauvegarde réussie date de plus d’une période.",
+      "preview": "Prochaines exécutions",
+      "previewLoading": "Calcul des prochaines exécutions…",
+      "expression": "Expression :",
+      "issues": {
+        "time": "Indiquez une heure valide (HH:mm).",
+        "hours": "Indiquez un nombre d’heures entre 1 et {{max}}.",
+        "cron": "Indiquez une expression de 5 champs.",
+        "timeZone": "Indiquez un fuseau horaire.",
+        "timeZoneUnknown": "Fuseau horaire inconnu : utilisez un identifiant IANA comme Europe/Paris.",
+        "cronRefused": "Expression refusée : elle doit être valide, s’exécuter au moins une fois et laisser au moins {{minutes}} minutes entre deux exécutions."
+      },
+      "summary": {
+        "manual": "À la demande",
+        "daily": "Tous les jours à {{time}}",
+        "weekly": "Chaque {{day}} à {{time}}",
+        "hours_one": "Toutes les heures",
+        "hours_other": "Toutes les {{count}} heures",
+        "cron": "Cron {{cron}}",
+        "inZone": "{{text}} ({{zone}})"
+      }
+    },
+    "retention": {
+      "title": "Rétention",
+      "keys": {
+        "keepLast": "Derniers",
+        "keepDaily": "Quotidiens",
+        "keepWeekly": "Hebdomadaires",
+        "keepMonthly": "Mensuels",
+        "keepYearly": "Annuels"
+      },
+      "help": "Nombre de snapshots gardés pour chaque règle (0 à {{max}}). Tout à 0 : rien n’est jamais supprimé.",
+      "issue": "Chaque nombre doit être un entier entre 0 et {{max}}.",
+      "prune": "Nettoyage du dépôt (prune)",
+      "pruneModes": {
+        "weekly": "Une fois par semaine",
+        "eachRun": "Après chaque sauvegarde"
+      },
+      "pruneHelp": "Le nettoyage libère l’espace des snapshots oubliés ; il est coûteux sur Google Drive, d’où le rythme hebdomadaire par défaut.",
+      "summary": {
+        "all": "Tout est conservé",
+        "keepLast_one": "{{count}} dernier",
+        "keepLast_other": "{{count}} derniers",
+        "keepDaily_one": "{{count}} quotidien",
+        "keepDaily_other": "{{count}} quotidiens",
+        "keepWeekly_one": "{{count}} hebdomadaire",
+        "keepWeekly_other": "{{count}} hebdomadaires",
+        "keepMonthly_one": "{{count}} mensuel",
+        "keepMonthly_other": "{{count}} mensuels",
+        "keepYearly_one": "{{count}} annuel",
+        "keepYearly_other": "{{count}} annuels"
+      }
     }
   },
   "runs": {

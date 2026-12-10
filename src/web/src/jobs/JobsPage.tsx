@@ -14,6 +14,8 @@ import { RunProgressBar } from '@/runs/RunProgressBar'
 import { RunStatusBadge } from '@/runs/RunStatusBadge'
 import { useRuns, type JobRun } from '@/runs/runsApi'
 import { bandwidthSummary } from './bandwidthLabel'
+import { formatInZone } from './schedule'
+import { retentionSummary, scheduleSummary } from './scheduleLabel'
 import { JobEditor, type JobPrefill } from './JobEditor'
 import { useDeleteJob, useJobs, useRunJob, type BackupJob, type NewRepository } from './jobsApi'
 import { RepositoryPasswordDialog } from './RepositoryPasswordDialog'
@@ -38,7 +40,7 @@ export const newJobParam = 'new'
 
 /** Pages > Jobs (docs/UI.md): the backup jobs, their upload limit and last run, with run now, edit and delete. */
 export function JobsPage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const isAdmin = useMe().data?.roles.includes('Admin') ?? false
   const jobs = useJobs()
   const agents = useAgents({})
@@ -166,6 +168,20 @@ export function JobsPage() {
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                   <dt className="text-muted-foreground">{t('jobs.fields.sources')}</dt>
                   <dd className="font-mono break-all">{job.sources.join('  ')}</dd>
+                  <dt className="text-muted-foreground">{t('jobs.fields.schedule')}</dt>
+                  <dd data-testid="job-schedule">{scheduleSummary(t, job.schedule)}</dd>
+                  {job.nextRunAt !== null && job.schedule !== null && (
+                    <>
+                      <dt className="text-muted-foreground">{t('jobs.fields.nextRun')}</dt>
+                      <dd data-testid="job-next-run">
+                        <time dateTime={job.nextRunAt}>
+                          {formatInZone(job.nextRunAt, job.schedule.timeZone, i18n.language)}
+                        </time>
+                      </dd>
+                    </>
+                  )}
+                  <dt className="text-muted-foreground">{t('jobs.fields.retention')}</dt>
+                  <dd data-testid="job-retention">{retentionSummary(t, job.retention)}</dd>
                   <dt className="text-muted-foreground">{t('jobs.fields.bandwidth')}</dt>
                   <dd data-testid="job-bandwidth">{bandwidthSummary(t, job.bandwidth)}</dd>
                 </dl>

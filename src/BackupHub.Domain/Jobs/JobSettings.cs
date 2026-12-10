@@ -30,6 +30,12 @@ public sealed record JobSettings
     /// <summary>The upload limit (F12); null means unlimited. Validated apart by <see cref="BandwidthLimit.TryCreate"/>.</summary>
     public BandwidthLimit? Bandwidth { get; init; }
 
+    /// <summary>When the job runs on its own; null means only on demand. Validated apart by <see cref="JobSchedule.TryCreate"/>.</summary>
+    public JobSchedule? Schedule { get; init; }
+
+    /// <summary>The snapshots kept. Validated apart by <see cref="RetentionPolicy.TryCreate"/>.</summary>
+    public RetentionPolicy Retention { get; init; } = RetentionPolicy.KeepAll;
+
     /// <param name="windows">The agent runs Windows: its paths follow the Windows rules (<see cref="JobSourceRules"/>).</param>
     /// <param name="errors">Field name (<c>name</c>, <c>sources</c>, <c>excludes</c>) to messages, empty when valid.</param>
     public static bool TryCreate(

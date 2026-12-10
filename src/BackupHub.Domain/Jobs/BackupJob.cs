@@ -2,8 +2,8 @@ namespace BackupHub.Domain.Jobs;
 
 /// <summary>
 /// What an agent backs up and where (DATA-MODEL.md). The agent and the destination are fixed at creation: another
-/// target is another job, so a repository never changes under a job (decision 04b). Scheduling, retention and hooks
-/// come with phase 05.
+/// target is another job, so a repository never changes under a job (decision 04b). The schedule and the retention
+/// are flat columns (05a-1); hooks come with 05b.
 /// </summary>
 public sealed class BackupJob
 {
@@ -32,7 +32,33 @@ public sealed class BackupJob
     /// <summary>Upload limit with optional time windows (F12); null means unlimited.</summary>
     public BandwidthLimit? Bandwidth { get; private set; }
 
-    /// <summary>Incremented by each change: tells the agent its copy of the job is stale (phase 05).</summary>
+    /// <summary>5-field cron expression; null means the job runs only on demand.</summary>
+    public string? Cron { get; private set; }
+
+    /// <summary>IANA identifier in which <see cref="Cron"/> is read.</summary>
+    public string TimeZone { get; private set; } = JobSchedule.DefaultTimeZone;
+
+    /// <summary>Run once at the agent's start when a planned run was missed (PHASE-05).</summary>
+    public bool CatchUp { get; private set; } = true;
+
+    public int KeepLast { get; private set; }
+
+    public int KeepDaily { get; private set; }
+
+    public int KeepWeekly { get; private set; }
+
+    public int KeepMonthly { get; private set; }
+
+    public int KeepYearly { get; private set; }
+
+    public PruneMode PruneMode { get; private set; }
+
+    /// <summary>The schedule, or null for a job run only on demand.</summary>
+    public JobSchedule? Schedule => Cron is null ? null : JobSchedule.Restore(Cron, TimeZone, CatchUp);
+
+    public RetentionPolicy Retention => RetentionPolicy.Restore(KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly, PruneMode);
+
+    /// <summary>Incremented by each change: part of the schedule revision sent to the agent (<c>SyncSchedule</c>).</summary>
     public int Revision { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private init; }
@@ -68,6 +94,16 @@ public sealed class BackupJob
         Sources = settings.Sources;
         Excludes = settings.Excludes;
         Bandwidth = settings.Bandwidth;
+        Cron = settings.Schedule?.Cron;
+        TimeZone = settings.Schedule?.TimeZone ?? JobSchedule.DefaultTimeZone;
+        CatchUp = settings.Schedule?.CatchUp ?? true;
+        var retention = settings.Retention;
+        KeepLast = retention.KeepLast;
+        KeepDaily = retention.KeepDaily;
+        KeepWeekly = retention.KeepWeekly;
+        KeepMonthly = retention.KeepMonthly;
+        KeepYearly = retention.KeepYearly;
+        PruneMode = retention.Prune;
         UpdatedAt = now.ToUniversalTime();
     }
 }

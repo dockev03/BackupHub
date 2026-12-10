@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiRequest } from '@/api/client'
 import type { BandwidthLimit } from './bandwidth'
+import type { JobSchedule, Retention } from './schedule'
 
 /** One job of GET /api/v1/jobs. */
 export interface BackupJob {
@@ -13,6 +14,11 @@ export interface BackupJob {
   excludes: string[]
   /** Null = the upload is not limited. */
   bandwidth: BandwidthLimit | null
+  /** Null = the job runs only on demand. */
+  schedule: JobSchedule | null
+  retention: Retention
+  /** Next planned run of an enabled scheduled job, worked out by the server (the agent follows its own clock). */
+  nextRunAt: string | null
   revision: number
   createdAt: string
   updatedAt: string
@@ -36,6 +42,8 @@ export interface JobFields {
   sources: string[]
   excludes: string[]
   bandwidth: BandwidthLimit | null
+  schedule: JobSchedule | null
+  retention: Retention
 }
 
 export const jobsKey = ['jobs'] as const
@@ -85,5 +93,28 @@ export function useRunJob() {
   return useMutation({
     mutationFn: (id: string) => apiRequest<{ runId: string }>(`${base}/${id}/run`, { method: 'POST' }),
     onSuccess: () => client.invalidateQueries({ queryKey: ['runs'] }),
+  })
+}
+
+/** POST /api/v1/schedules/preview: the expression as stored and its next 5 runs (UTC). */
+export interface SchedulePreview {
+  cron: string
+  timeZone: string
+  occurrences: string[]
+}
+
+/** The next runs of an expression, asked to the server (Cronos, as the agent): no cron library in the browser. */
+export function useSchedulePreview(cron: string | null, timeZone: string) {
+  return useQuery({
+    queryKey: ['schedule-preview', cron, timeZone],
+    queryFn: ({ signal }) =>
+      apiRequest<SchedulePreview>('/api/v1/schedules/preview', {
+        method: 'POST',
+        json: { cron, timeZone },
+        signal,
+      }),
+    enabled: cron !== null && timeZone.trim() !== '',
+    retry: false,
+    staleTime: 60_000,
   })
 }

@@ -37,6 +37,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IDestinationSecrets destinationSecrets,
     IJobSecrets jobSecrets,
     IJobRuns jobRuns,
+    IScheduleSync scheduleSync,
     IRunLiveEvents runEvents,
     IAuditLog audit,
     IOptions<AgentsOptions> options,
@@ -47,6 +48,7 @@ internal sealed partial class AgentGatewayGrpcService(
     internal const string RevokedMessage = "Agent revoked.";
     internal const string SilentMessage = "No message within the offline delay.";
     private const int RunIdMaxLength = AgentCommandMapping.RunIdMaxLength;
+    private const int ScheduleRevisionMaxLength = 64;
 
     public override async Task Connect(IAsyncStreamReader<AgentMessage> requestStream, IServerStreamWriter<ServerMessage> responseStream, ServerCallContext context)
     {
@@ -68,7 +70,8 @@ internal sealed partial class AgentGatewayGrpcService(
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Hello must be the first message."));
         }
 
-        await HandleHelloAsync(agentId, requestStream.Current.Hello, cancellationToken);
+        var hello = requestStream.Current.Hello;
+        await HandleHelloAsync(agentId, hello, cancellationToken);
         // The agent uses this certificate: its predecessor (renewal) or an unused successor is revoked.
         await renewal.RetireOthersAsync(agentId, Thumbprint(certificate), cancellationToken);
 
@@ -100,6 +103,9 @@ internal sealed partial class AgentGatewayGrpcService(
                     },
                 },
                 stream.Token);
+
+            // The agent's jobs, unless it already has this revision: queued, written by the pump below.
+            scheduleSync.Request(owner.TenantId, agentId, hello.ScheduleRevision.Length <= ScheduleRevisionMaxLength ? hello.ScheduleRevision : null);
 
             // Welcome is written: from now on the pump is the only writer (gRPC allows one write at a time).
             using var pumpStop = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);

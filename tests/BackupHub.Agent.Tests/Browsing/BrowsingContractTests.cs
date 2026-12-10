@@ -14,20 +14,28 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "test_destination", "run_job_now", "cancel_run"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run"]);
     }
 
     /// <summary>
-    /// 04c-2: a run carries what to back up, never a secret (fetched with GetJobSecrets, S5) nor a command: no hook,
-    /// no restic option, before phase 05.
+    /// 04c-2 and 05a-1: a run and a schedule carry what to back up, when and what to keep, never a secret (fetched with
+    /// GetJobSecrets, S5) nor a command: no hook (05b references local hooks by name), no restic option as text.
     /// </summary>
     [Fact]
-    public void RunJobNow_CarriesTheJobDefinitionOnly()
+    public void RunJobNow_AndSyncSchedule_CarryJobDefinitionsOnly()
     {
         RunJobNow.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job");
+        SyncSchedule.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("revision", "jobs");
         JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
-            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "destination_id", "bandwidth");
+            .Should().Equal("job_id", "name", "enabled", "sources", "excludes", "cron", "timezone", "retention", "destination_id", "bandwidth", "catch_up");
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
+    }
+
+    /// <summary>05a-1: the retention is counts and a mode, so the server cannot pass a restic flag through it (S4).</summary>
+    [Fact]
+    public void TheRetention_CarriesNumbersOnly()
+    {
+        RetentionPolicy.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.FieldType == FieldType.UInt32 || f.FieldType == FieldType.Enum);
     }
 
     /// <summary>

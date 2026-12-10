@@ -1,5 +1,6 @@
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Enrollment;
+using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
@@ -11,7 +12,7 @@ namespace BackupHub.Agent.Connection;
 /// The first message of each connection: the machine, the versions of restic and rclone (detected again each time, so
 /// that an upgrade shows after the next reconnection) and what <c>agent.json</c> declares, for display only (S2).
 /// </summary>
-public sealed class AgentHelloFactory(IOptions<AgentOptions> options, ToolVersionDetector tools)
+public sealed class AgentHelloFactory(IOptions<AgentOptions> options, ToolVersionDetector tools, ScheduleState schedule)
 {
     public async Task<Hello> CreateAsync(CancellationToken cancellationToken)
     {
@@ -25,8 +26,8 @@ public sealed class AgentHelloFactory(IOptions<AgentOptions> options, ToolVersio
             Info = info,
             AllowedRoots = { settings.AllowedRoots },
             AvailableHooks = { settings.Hooks.Keys.Order(StringComparer.Ordinal) },
-            // No local schedule before phase 03.
-            ScheduleRevision = string.Empty,
+            // The server sends the schedule again only when this is not its current revision.
+            ScheduleRevision = schedule.Revision,
         };
     }
 }

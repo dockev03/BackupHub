@@ -30,6 +30,9 @@ public sealed class CertificateRenewalTests(PostgresFixture postgres)
     {
         ProtocolVersion = AgentProtocol.Version,
         Info = new AgentInfo { Hostname = "vps-01", Os = "linux", OsVersion = "Debian 13", Arch = "x64", AgentVersion = "0.2.1" },
+
+        // Schedule up to date: no SyncSchedule races the end of these short calls (05a-1).
+        ScheduleRevision = FakeAgent.NoJobsScheduleRevision,
     };
 
     /// <summary>Certificates of one hour; the window of 30 min makes them due only after 30 min.</summary>

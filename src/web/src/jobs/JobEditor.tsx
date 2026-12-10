@@ -11,6 +11,17 @@ import { BandwidthEditor } from './BandwidthEditor'
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
 import { useCreateJob, useUpdateJob, type BackupJob, type CreatedJob } from './jobsApi'
+import {
+  toRetentionDraft,
+  toRetentionRequest,
+  toScheduleDraft,
+  toScheduleRequest,
+  validateRetention,
+  validateSchedule,
+  type RetentionDraft,
+  type ScheduleDraft,
+} from './schedule'
+import { RetentionEditor, ScheduleEditor } from './ScheduleEditor'
 
 export interface JobPrefill {
   agentId?: string
@@ -75,6 +86,13 @@ export function JobEditor({
   const [sources, setSources] = useState((job?.sources ?? prefill?.sources ?? []).join('\n'))
   const [excludes, setExcludes] = useState((job?.excludes ?? []).join('\n'))
   const [bandwidth, setBandwidth] = useState<BandwidthDraft>(() => toDraft(job?.bandwidth ?? null))
+  const [schedule, setSchedule] = useState<ScheduleDraft>(() =>
+    toScheduleDraft(job?.schedule ?? null, job === undefined),
+  )
+  // A new job gets the default policy; an existing one keeps its own.
+  const [retention, setRetention] = useState<RetentionDraft>(() =>
+    toRetentionDraft(job === undefined ? null : job.retention),
+  )
   const [submitted, setSubmitted] = useState(false)
   const agent = useAgent(agentId === '' ? undefined : agentId)
 
@@ -82,8 +100,15 @@ export function JobEditor({
   const excludeList = useMemo(() => lines(excludes), [excludes])
   const jobIssues = validateJob(name, sourceList, excludeList)
   const bandwidthIssues = validateBandwidth(bandwidth)
+  const scheduleIssues = validateSchedule(schedule)
+  const retentionIssues = validateRetention(retention)
   const missingTarget = job === undefined && (agentId === '' || destinationId === '')
-  const invalid = jobIssues.length > 0 || bandwidthIssues.length > 0 || missingTarget
+  const invalid =
+    jobIssues.length > 0 ||
+    bandwidthIssues.length > 0 ||
+    scheduleIssues.length > 0 ||
+    retentionIssues.length > 0 ||
+    missingTarget
   const mutation = job === undefined ? create : update
   const code = errorCode(mutation.error)
   const pending = mutation.isPending
@@ -101,6 +126,8 @@ export function JobEditor({
       sources: sourceList,
       excludes: excludeList,
       bandwidth: toRequest(bandwidth),
+      schedule: toScheduleRequest(schedule),
+      retention: toRetentionRequest(retention),
     }
     if (job === undefined) {
       create.mutate({ ...fields, agentId, destinationId }, { onSuccess: onCreated })
@@ -257,6 +284,12 @@ export function JobEditor({
           />
           {t('jobs.fields.enabled')}
         </label>
+        <ScheduleEditor draft={schedule} issues={submitted ? scheduleIssues : []} onChange={setSchedule} />
+        <RetentionEditor
+          draft={retention}
+          issues={submitted ? retentionIssues : []}
+          onChange={setRetention}
+        />
         <BandwidthEditor
           draft={bandwidth}
           issues={submitted ? bandwidthIssues : []}

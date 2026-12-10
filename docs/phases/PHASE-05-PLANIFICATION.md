@@ -51,8 +51,33 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 - [ ] Serveur arrêté : l'agent exécute ses jobs programmés ; au redémarrage du serveur, l'historique complet apparaît sans doublon.
 - [ ] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`).
 - [ ] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété.
-- [ ] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté.
+- [x] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté (05a-1, `ScheduleTests.AChange_ReachesTheConnectedAgent_InLessThanFiveSeconds`).
 - [ ] Tableau de bord exact sur un jeu de données de test (tests front + intégration).
 - [ ] Espace utilisé et quota Google Drive affichés et cohérents avec la console Google.
 - [ ] E-mail reçu pour un échec, pour un succès quand la case est cochée, aucun quand elle ne l'est pas (tests avec serveur SMTP factice).
 - [ ] Job programmé dont l'agent est éteint : e-mail de retard envoyé une seule fois, puis e-mail de reprise au succès suivant.
+
+## Découpage en sous-étapes
+
+| Sous-étape | Contenu |
+|---|---|
+| 05a-1 | Planning côté serveur (cron 5 champs + fuseau IANA, rattrapage, rétention), `SyncSchedule` à la connexion et à chaque modification, UI de planification (préréglages, cron avancé, aperçu des 5 prochaines exécutions) |
+| 05a-2 | Planning persistant de l'agent, exécution selon son horloge, rattrapage, rétention (`restic forget --tag bh-job:<jobId>` + `prune`) |
+| 05a-3 | Exécution hors ligne : cache chiffré des secrets par job (ADR-0005), file persistante des `JobEvent` rejouée dans l'ordre sans doublon |
+| 05b | Hooks, quotas et espace (F13) |
+| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles |
+
+Décisions du découpage :
+
+- 05a est redécoupée en trois (règle des 3 fonctionnalités : serveur et UI, ordonnanceur de l'agent, exécution hors ligne).
+- Bibliothèque cron : **Cronos** 0.13.0 (MIT, sans dépendance), serveur en 05a-1 et agent en 05a-2.
+
+### Notes de la sous-étape 5a-1
+
+- Le domaine expose un port `ICronSchedule` (validation, prochaine occurrence) ; l'adaptateur Cronos vit dans l'infrastructure. Exactement 5 champs (format standard), pas de secondes.
+- Intervalle minimal de **5 minutes** entre deux exécutions, vérifié sur les occurrences d'une année à partir d'une date fixe ; une expression qui ne s'exécute jamais est refusée.
+- Rattrapage activé par défaut ; `PruneMode` hebdomadaire par défaut (`prune` coûte cher sur Google Drive). Le mode de prune est porté par `RetentionPolicy` dans le contrat.
+- Une exécution programmée qui tombe pendant un run du même job sera mise en file **une seule fois** par job (appliqué par l'agent en 05a-2).
+- `SyncSchedule` porte toutes les `JobDefinition` actives et programmées de l'agent (sans secret) et la révision du planning ; le serveur l'envoie après `Welcome` si la révision annoncée dans `Hello` diffère, et après chaque création, modification ou suppression d'un job. Les demandes d'un même agent sont fusionnées et traitées hors de la requête HTTP.
+- En 05a-1 l'agent valide et garde le planning **en mémoire** (accusé `Ack`, refus `ERROR_INVALID`) ; la persistance et l'exécution arrivent en 05a-2.
+- L'aperçu des prochaines exécutions est calculé par le serveur (`POST /api/v1/schedules/preview`) pour que l'UI et l'ordonnanceur partagent la même règle, changements d'heure compris (tests unitaires sur les bascules été/hiver de `Europe/Paris`).

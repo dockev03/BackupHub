@@ -188,6 +188,190 @@ describe('Jobs page', () => {
     })
   })
 
+  describe('schedule', () => {
+    const scheduled = () =>
+      seeded({
+        jobs: [
+          job('j1', 'Documents', {
+            schedule: { cron: '30 2 * * *', timeZone: 'Europe/Paris', catchUp: true },
+            retention: {
+              keepLast: 3,
+              keepDaily: 7,
+              keepWeekly: 0,
+              keepMonthly: 1,
+              keepYearly: 0,
+              pruneMode: 'weekly',
+            },
+            nextRunAt: '2026-12-11T01:30:00Z',
+          }),
+          job('j2', 'Base', { schedule: { cron: '0 */6 * * *', timeZone: 'UTC', catchUp: false } }),
+          job('j3', 'Mensuel', { schedule: { cron: '0 4 1 * *', timeZone: 'UTC', catchUp: true } }),
+          job('j4', 'Archives', { schedule: { cron: '15 3 * * 0', timeZone: 'UTC', catchUp: true } }),
+          job('j5', 'Manuel'),
+        ],
+      })
+
+    it('describes each schedule in words, with the next run and what is kept', async () => {
+      installAgentsApi(scheduled())
+      renderApp('/jobs')
+      const cards = await screen.findAllByTestId('job-card')
+      const text = (index: number, id: string) =>
+        within(cards[index] ?? document.body).getByTestId(id).textContent
+      expect(text(0, 'job-schedule')).toBe('Tous les jours à 02:30 (Europe/Paris)')
+      expect(text(0, 'job-next-run')).toMatch(/11 déc\. 2026.*02:30/)
+      expect(text(0, 'job-retention')).toBe('3 derniers, 7 quotidiens, 1 mensuel')
+      expect(text(1, 'job-schedule')).toBe('Toutes les 6 heures (UTC)')
+      expect(text(1, 'job-retention')).toBe('Tout est conservé')
+      expect(text(2, 'job-schedule')).toBe('Cron 0 4 1 * * (UTC)')
+      expect(text(3, 'job-schedule')).toBe('Chaque Dimanche à 03:15 (UTC)')
+      expect(text(4, 'job-schedule')).toBe('À la demande')
+      expect(within(cards[4] ?? document.body).queryByTestId('job-next-run')).not.toBeInTheDocument()
+    })
+
+    it('opens an existing job on its preset, and previews the next 5 runs', async () => {
+      const server = scheduled()
+      installAgentsApi(server)
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Documents' }))
+      expect(await screen.findByRole('radio', { name: 'Quotidien' })).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByLabelText('Heure')).toHaveValue('02:30')
+      const preview = await screen.findByRole('list', { name: 'Prochaines exécutions' })
+      expect(within(preview).getAllByRole('listitem')).toHaveLength(5)
+      expect(server.previews.at(-1)).toEqual({ cron: '30 2 * * *', timeZone: 'Europe/Paris' })
+      expect(screen.getByTestId('schedule-preview')).toHaveTextContent('Expression : 30 2 * * *')
+    })
+
+    it('writes the expression of each preset', async () => {
+      const calls = installAgentsApi(scheduled())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Manuel' }))
+      expect(await screen.findByRole('radio', { name: 'À la demande' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByText(/ne s’exécute que par/)).toBeInTheDocument()
+
+      await user.click(screen.getByRole('radio', { name: 'Hebdomadaire' }))
+      await user.selectOptions(screen.getByLabelText('Jour'), 'fri')
+      await user.clear(screen.getByLabelText('Heure'))
+      await user.type(screen.getByLabelText('Heure'), '23:45')
+      await user.clear(screen.getByLabelText('Fuseau horaire'))
+      await user.type(screen.getByLabelText('Fuseau horaire'), 'America/New_York')
+      await user.click(screen.getByLabelText(/Rattraper une exécution manquée/))
+      expect(await screen.findByTestId('schedule-preview')).toHaveTextContent('Expression : 45 23 * * 5')
+
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => {
+        expect(callsTo(calls, 'PUT', '/api/v1/jobs/j5')).toHaveLength(1)
+      })
+      const body = callsTo(calls, 'PUT', '/api/v1/jobs/j5')[0]?.body as Record<string, unknown>
+      expect(body['schedule']).toEqual({ cron: '45 23 * * 5', timeZone: 'America/New_York', catchUp: false })
+      // The job kept everything: the editor does not impose the default policy on it.
+      expect(body['retention']).toEqual({
+        keepLast: 0,
+        keepDaily: 0,
+        keepWeekly: 0,
+        keepMonthly: 0,
+        keepYearly: 0,
+        pruneMode: 'weekly',
+      })
+    })
+
+    it('runs every N hours, and on demand again sends no schedule', async () => {
+      const calls = installAgentsApi(scheduled())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Base' }))
+      expect(await screen.findByRole('radio', { name: 'Toutes les N heures' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      expect(screen.getByLabelText('Toutes les (heures)')).toHaveValue('6')
+      await user.clear(screen.getByLabelText('Toutes les (heures)'))
+      await user.type(screen.getByLabelText('Toutes les (heures)'), '24')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      expect(await screen.findByText('Indiquez un nombre d’heures entre 1 et 23.')).toBeInTheDocument()
+      expect(callsTo(calls, 'PUT', '/api/v1/jobs/j2')).toHaveLength(0)
+
+      await user.click(screen.getByRole('radio', { name: 'À la demande' }))
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => {
+        expect(callsTo(calls, 'PUT', '/api/v1/jobs/j2')).toHaveLength(1)
+      })
+      expect(
+        (callsTo(calls, 'PUT', '/api/v1/jobs/j2')[0]?.body as Record<string, unknown>)['schedule'],
+      ).toBeNull()
+    })
+
+    it('opens an advanced expression in cron mode and shows why the server refuses one', async () => {
+      installAgentsApi(scheduled())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Mensuel' }))
+      expect(await screen.findByRole('radio', { name: 'Cron avancé' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      )
+      const cron = screen.getByLabelText('Expression cron')
+      expect(cron).toHaveValue('0 4 1 * *')
+
+      await user.clear(cron)
+      await user.type(cron, '*/1 * * * *')
+      expect(
+        await screen.findByText(/au moins 5 minutes entre deux exécutions/, { selector: '[role=alert]' }),
+      ).toBeInTheDocument()
+
+      await user.clear(cron)
+      await user.type(cron, '0 4 *')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      expect(await screen.findByText('Indiquez une expression de 5 champs.')).toBeInTheDocument()
+    })
+
+    it('says when the time zone is unknown', async () => {
+      installAgentsApi(scheduled())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Documents' }))
+      const zone = await screen.findByLabelText('Fuseau horaire')
+      await user.clear(zone)
+      await user.type(zone, 'Mars/Olympus')
+      expect(await screen.findByText(/Fuseau horaire inconnu/)).toBeInTheDocument()
+    })
+
+    it('checks the retention counts before sending', async () => {
+      const calls = installAgentsApi(scheduled())
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Documents' }))
+      const daily = await screen.findByLabelText('Quotidiens')
+      await user.clear(daily)
+      await user.type(daily, '-2')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      expect(await screen.findByText(/entier entre 0 et 10000/)).toBeInTheDocument()
+      expect(callsTo(calls, 'PUT', '/api/v1/jobs/j1')).toHaveLength(0)
+
+      await user.clear(daily)
+      await user.type(daily, '14')
+      await user.selectOptions(screen.getByLabelText('Nettoyage du dépôt (prune)'), 'eachRun')
+      await user.click(screen.getByRole('button', { name: 'Enregistrer' }))
+      await waitFor(() => {
+        expect(callsTo(calls, 'PUT', '/api/v1/jobs/j1')).toHaveLength(1)
+      })
+      expect(
+        (callsTo(calls, 'PUT', '/api/v1/jobs/j1')[0]?.body as Record<string, unknown>)['retention'],
+      ).toEqual({
+        keepLast: 3,
+        keepDaily: 14,
+        keepWeekly: 0,
+        keepMonthly: 1,
+        keepYearly: 0,
+        pruneMode: 'eachRun',
+      })
+    })
+  })
+
   describe('editor', () => {
     it('creates a job with an upload limit, then shows the repository password once', async () => {
       const calls = installAgentsApi(seeded())
@@ -229,6 +413,16 @@ describe('Jobs page', () => {
           defaultKiBPerSecond: 1024,
           timeZone: 'Europe/Paris',
           windows: [{ start: '08:00', end: '19:00', days: ['sat', 'sun'], kiBPerSecond: 4096 }],
+        },
+        // A new job runs daily at 02:00 in the browser's zone and keeps 7 days, 4 weeks and 12 months by default.
+        schedule: { cron: '0 2 * * *', timeZone: expect.any(String) as unknown, catchUp: true },
+        retention: {
+          keepLast: 0,
+          keepDaily: 7,
+          keepWeekly: 4,
+          keepMonthly: 12,
+          keepYearly: 0,
+          pruneMode: 'weekly',
         },
       })
       await user.click(within(dialog).getByRole('button', { name: 'Je l’ai noté' }))

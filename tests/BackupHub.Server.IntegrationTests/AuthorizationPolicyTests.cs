@@ -51,6 +51,12 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         "POST /api/v1/auth/2fa/recovery-codes",
     };
 
+    /// <summary>POST endpoints that compute without changing anything: open to a Viewer (ScheduleTests).</summary>
+    private static readonly HashSet<string> Computations = new(StringComparer.Ordinal)
+    {
+        "POST /api/v1/schedules/preview",
+    };
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -110,7 +116,7 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
             audit.StatusCode.Should().Be(HttpStatusCode.OK);
         }
 
-        foreach (var endpoint in ApiEndpoints(factory).Where(e => !e.StartsWith("GET ", StringComparison.Ordinal) && !Public.Contains(e) && !SelfService.Contains(e)))
+        foreach (var endpoint in ApiEndpoints(factory).Where(e => !e.StartsWith("GET ", StringComparison.Ordinal) && !Public.Contains(e) && !SelfService.Contains(e) && !Computations.Contains(e)))
         {
             using var response = await SendAsync(client, endpoint);
             response.StatusCode.Should().Be(HttpStatusCode.Forbidden, endpoint);

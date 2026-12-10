@@ -579,6 +579,36 @@ test('jobs and runs: a job with an upload limit, run now, live progress, cancel,
     await editor.getByLabel('De', { exact: true }).last().fill('22:00')
     await editor.getByLabel('À', { exact: true }).last().fill('06:00')
     await shot('jobs-1-editeur')
+
+    // Schedule (05a-1): a new job starts daily at 02:00; the next 5 runs come from the server (Cronos).
+    const planning = editor.getByRole('group', { name: 'Planification' })
+    await expect(planning.getByRole('radio', { name: 'Quotidien' })).toHaveAttribute('aria-checked', 'true')
+    await planning.getByLabel('Heure', { exact: true }).fill('02:30')
+    await planning.getByLabel('Fuseau horaire', { exact: true }).fill('Europe/Paris')
+    const preview = planning.getByRole('list', { name: 'Prochaines exécutions' })
+    await expect(preview.getByRole('listitem')).toHaveCount(5)
+    await expect(preview.getByRole('listitem').first()).toContainText('02:30 UTC+1')
+    await expect(planning.getByTestId('schedule-preview')).toContainText('30 2 * * *')
+    await planning.scrollIntoViewIfNeeded()
+    await shot('jobs-4-planification-quotidienne')
+    await planning.getByRole('radio', { name: 'Hebdomadaire' }).click()
+    await planning.getByLabel('Jour', { exact: true }).selectOption({ label: 'Samedi' })
+    await expect(planning.getByTestId('schedule-preview')).toContainText('30 2 * * 6')
+    await expect(preview.getByRole('listitem').first()).toContainText('sam.')
+    await shot('jobs-5-planification-hebdomadaire')
+    await planning.getByRole('radio', { name: 'Cron avancé' }).click()
+    await expect(planning.getByLabel('Expression cron')).toHaveValue('')
+    await planning.getByLabel('Expression cron').fill('*/2 * * * *')
+    await expect(planning.getByText(/au moins 5 minutes entre deux exécutions/).last()).toBeVisible()
+    await shot('jobs-6-cron-refuse')
+    await planning.getByLabel('Expression cron').fill('30 2 * * 1-5')
+    await expect(preview.getByRole('listitem')).toHaveCount(5)
+    await expect(preview.getByRole('listitem').nth(1)).toContainText('lun.')
+    await shot('jobs-7-cron-avance')
+    const retention = editor.getByRole('group', { name: 'Rétention' })
+    await retention.getByLabel('Derniers').fill('3')
+    await retention.scrollIntoViewIfNeeded()
+    await shot('jobs-8-retention')
     await editor.getByRole('button', { name: 'Créer le job' }).click()
 
     // The repository password is shown once, and never reappears in the page afterwards.
@@ -593,6 +623,15 @@ test('jobs and runs: a job with an upload limit, run now, live progress, cancel,
     await expect(card.getByTestId('job-bandwidth')).toContainText('2 Mio/s de 08:00 à 19:00 (Jours ouvrés)')
     await expect(card.getByTestId('job-bandwidth')).toContainText('Illimité de 22:00 à 06:00 (Week-end)')
     await expect(card.getByText('Jamais exécuté')).toBeVisible()
+    await expect(card.getByTestId('job-schedule')).toHaveText('Cron 30 2 * * 1-5 (Europe/Paris)')
+    await expect(card.getByTestId('job-next-run')).toContainText('02:30')
+    await expect(card.getByTestId('job-retention')).toHaveText(
+      '3 derniers, 7 quotidiens, 4 hebdomadaires, 12 mensuels',
+    )
+    // The agent received the job in its schedule (SyncSchedule after the creation).
+    await expect
+      .poll(() => agent.log(), { timeout: 5_000 })
+      .toMatch(/Schedule revision [0-9a-f]{32} received \(1 jobs\)/)
     await shot('jobs-3-liste')
 
     // Run now: a long run, followed live, then cancelled.

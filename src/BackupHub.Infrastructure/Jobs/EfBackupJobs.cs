@@ -13,13 +13,16 @@ namespace BackupHub.Infrastructure.Jobs;
 /// <summary>
 /// Backup jobs of the tenant in scope (S19: global query filter and save interceptor). A job references only the
 /// tenant's agent and destination (another tenant's are not found), and its sources are checked against the roots the
-/// agent declared (S4; the agent checks them again before running).
+/// agent declared (S4; the agent checks them again before running). Each change asks for a <c>SyncSchedule</c> to the
+/// job's agent.
 /// </summary>
 internal sealed class EfBackupJobs(
     BackupHubDbContext db,
     ITenantDataProtector protector,
     TimeProvider timeProvider,
-    IAuditLog audit) : IBackupJobs
+    IAuditLog audit,
+    ICronSchedule cron,
+    IScheduleSync scheduleSync) : IBackupJobs
 {
     public async Task<IReadOnlyList<BackupJobDto>> ListAsync(Guid? agentId, CancellationToken cancellationToken)
     {
@@ -61,7 +64,7 @@ internal sealed class EfBackupJobs(
             return JobResult.Of(JobOutcome.DestinationNotConnected);
         }
 
-        var validation = Validate(agent, input);
+        var validation = Validate(agent, input, cron);
         if (validation.Refusal is { } refusal)
         {
             return refusal;
@@ -130,6 +133,7 @@ internal sealed class EfBackupJobs(
             }
 
             await WriteAuditAsync(AuditAction.JobCreated, userId, job);
+            scheduleSync.Request(job.TenantId, job.AgentId);
             return new JobResult(JobOutcome.Done, ToDto(job), created);
         }
     }
@@ -144,7 +148,7 @@ internal sealed class EfBackupJobs(
         }
 
         var agent = await db.Agents.AsNoTracking().SingleAsync(a => a.Id == job.AgentId, cancellationToken);
-        var validation = Validate(agent, input);
+        var validation = Validate(agent, input, cron);
         if (validation.Refusal is { } refusal)
         {
             return refusal;
@@ -168,6 +172,7 @@ internal sealed class EfBackupJobs(
         }
 
         await WriteAuditAsync(AuditAction.JobUpdated, userId, job);
+        scheduleSync.Request(job.TenantId, job.AgentId);
         return new JobResult(JobOutcome.Done, ToDto(job));
     }
 
@@ -182,17 +187,21 @@ internal sealed class EfBackupJobs(
         db.BackupJobs.Remove(job);
         await db.SaveChangesAsync(cancellationToken);
         await WriteAuditAsync(AuditAction.JobDeleted, userId, job);
+        scheduleSync.Request(job.TenantId, job.AgentId);
         return JobOutcome.Done;
     }
 
     /// <summary>The settings when the input is valid for this agent; otherwise the refusal to return.</summary>
-    private static Validation Validate(Agent agent, JobInput input)
+    private static Validation Validate(Agent agent, JobInput input, ICronSchedule cron)
     {
         var windows = string.Equals(agent.Os, "windows", StringComparison.Ordinal);
         var bandwidthValid = BandwidthLimit.TryCreate(input.Bandwidth, out var bandwidth, out var bandwidthErrors);
-        if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors) || !bandwidthValid)
+        var scheduleValid = JobSchedule.TryCreate(input.Schedule, cron, out var schedule, out var scheduleErrors);
+        var retentionValid = RetentionPolicy.TryCreate(input.Retention, out var retention, out var retentionErrors);
+        if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors)
+            || !bandwidthValid || !scheduleValid || !retentionValid)
         {
-            foreach (var (field, messages) in bandwidthErrors)
+            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors))
             {
                 errors[field] = messages;
             }
@@ -200,7 +209,7 @@ internal sealed class EfBackupJobs(
             return new Validation(new JobResult(JobOutcome.Invalid, Errors: errors), null);
         }
 
-        var settings = created! with { Bandwidth = bandwidth };
+        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention };
         var outside = settings.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
         return outside.Length > 0
             ? new Validation(new JobResult(JobOutcome.SourceOutsideRoots, Errors: new Dictionary<string, string[]> { ["sources"] = outside }), null)
@@ -231,29 +240,7 @@ internal sealed class EfBackupJobs(
             },
             CancellationToken.None);
 
-    private static BackupJobDto ToDto(BackupJob job) => new(
-        job.Id,
-        job.AgentId,
-        job.DestinationId,
-        job.Name,
-        job.Enabled,
-        job.Sources,
-        job.Excludes,
-        ToDto(job.Bandwidth),
-        job.Revision,
-        job.CreatedAt,
-        job.UpdatedAt);
-
-    private static BandwidthLimitDto? ToDto(BandwidthLimit? limit) => limit is null
-        ? null
-        : new BandwidthLimitDto(
-            limit.DefaultKiBPerSecond,
-            limit.TimeZone,
-            [.. limit.Windows.Select(w => new BandwidthWindowDto(
-                w.Start.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-                w.End.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-                BandwidthLimit.DayNames(w.Days),
-                w.KiBPerSecond))]);
+    private BackupJobDto ToDto(BackupJob job) => JobMapping.ToDto(job, cron, timeProvider.GetUtcNow());
 
     private sealed record Validation(JobResult? Refusal, JobSettings? Settings);
 }

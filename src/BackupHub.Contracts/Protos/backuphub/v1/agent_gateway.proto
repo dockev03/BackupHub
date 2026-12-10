@@ -89,23 +89,51 @@ message ServerMessage {
   oneof payload {
     Welcome welcome = 2;                // answer to Hello
     ListDirectory list_directory = 3;   // one level of a directory, metadata only
+    SyncSchedule sync_schedule = 4;     // complete definition of the agent's jobs; answered with Ack
     RunJobNow run_job_now = 5;          // start a run now; answered with RunAccepted, then JobEvent messages
     CancelRun cancel_run = 6;           // stop the run in progress; answered with Ack, then a CANCELLED JobEvent
     TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
   }
 }
 
-// What a job backs up. The paths and patterns are checked again by the agent (SECURITY.md S4).
-// Fields 6 to 10 (cron, timezone, retention, pre_hook, post_hook) and 12 (tags) come with the schedule (phase 05).
-// Field 13 (bandwidth) is the upload limit of the job (F12), worked out by the agent when a run starts.
+// What a job backs up, when and what it keeps. The paths and patterns are checked again by the agent (SECURITY.md S4).
+// Never a secret: the agent fetches them with GetJobSecrets. Fields 9 and 10 (pre_hook, post_hook) and 12 (tags) are
+// reserved for later steps of phase 05.
 message JobDefinition {
   string job_id = 1;
   string name = 2;
   bool enabled = 3;
   repeated string sources = 4;          // absolute paths, inside the agent's roots
   repeated string excludes = 5;         // restic --exclude patterns
+  string cron = 6;                      // 5-field cron expression; empty: the job runs only on demand
+  string timezone = 7;                  // IANA identifier in which cron is read, on the agent's clock
+  RetentionPolicy retention = 8;        // absent or all 0: every snapshot is kept
   string destination_id = 11;
   BandwidthLimit bandwidth = 13;        // absent: the upload is not limited
+  bool catch_up = 14;                   // run once at start when a planned run was missed
+}
+
+// restic forget --tag bh-job:<job_id> --keep-*: only the counts above 0 are passed.
+message RetentionPolicy {
+  uint32 keep_last = 1;
+  uint32 keep_daily = 2;
+  uint32 keep_weekly = 3;
+  uint32 keep_monthly = 4;
+  uint32 keep_yearly = 5;
+  PruneMode prune_mode = 6;
+}
+
+enum PruneMode {
+  PRUNE_MODE_UNSPECIFIED = 0;
+  PRUNE_MODE_WEEKLY = 1;                // prune at most once a week per job
+  PRUNE_MODE_EACH_RUN = 2;              // prune after each forget that removed snapshots
+}
+
+// The complete set of the agent's jobs, sent at connection when the agent's revision (Hello.schedule_revision) is not
+// the current one, and after each change of one of its jobs. Replaces what the agent knew.
+message SyncSchedule {
+  string revision = 1;                  // 32 lowercase hexadecimal characters
+  repeated JobDefinition jobs = 2;
 }
 
 // The upload limit of a job: restic --limit-upload, in KiB/s. 0 means unlimited. The agent reads the windows in

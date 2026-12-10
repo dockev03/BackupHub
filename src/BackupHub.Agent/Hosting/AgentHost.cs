@@ -79,6 +79,7 @@ public static class AgentHost
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<AgentExitStatus>();
         services.AddSingleton<ToolVersionDetector>();
+        services.AddSingleton<ScheduleState>();
         services.AddSingleton<AgentHelloFactory>();
         services.AddSingleton<DiskUsageProbe>();
         services.AddSingleton<CertificateRenewer>();

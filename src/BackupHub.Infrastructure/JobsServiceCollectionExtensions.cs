@@ -1,4 +1,5 @@
 using BackupHub.Application.Jobs;
+using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Jobs;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,6 +16,8 @@ public static class JobsServiceCollectionExtensions
         services.AddScoped<IJobRuns, EfJobRuns>();
         services.AddSingleton<RunLiveEventHub>();
         services.AddSingleton<IRunLiveEvents>(sp => sp.GetRequiredService<RunLiveEventHub>());
+        services.AddSingleton<ICronSchedule, CronosSchedule>();
+        services.AddSingleton<IScheduleSync, ScheduleSync>();
         services.AddSingleton<LostRunSweeper>();
         services.AddHostedService(sp => sp.GetRequiredService<LostRunSweeper>());
         return services;

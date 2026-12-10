@@ -50,7 +50,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         var executor = new BackupExecutor(options, tools, guard, NullLogger<BackupExecutor>.Instance) { StopGracePeriod = grace };
         _runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
-        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, NullLogger<CommandDispatcher>.Instance);
+        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), NullLogger<CommandDispatcher>.Instance);
         _pump = _events.PumpAsync(
             (message, _) =>
             {

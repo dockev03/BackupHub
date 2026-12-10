@@ -6,7 +6,7 @@ using BackupHub.Server.Auth;
 namespace BackupHub.Server.Jobs;
 
 /// <summary>
-/// <c>/api/v1/jobs</c>: backup jobs, without scheduling yet (phase 05). Reading is open to every signed-in user,
+/// <c>/api/v1/jobs</c>: backup jobs with their schedule and retention. Reading is open to every signed-in user,
 /// changes are for administrators; another tenant's job, agent or destination is not found (S19). A creation that
 /// creates the repository of the agent on the destination returns its password, once (SECURITY.md S5).
 /// </summary>
@@ -73,7 +73,7 @@ internal static class JobEndpoints
             return Results.Unauthorized();
         }
 
-        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth);
+        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth, request?.Schedule, request?.Retention);
         var result = await jobs.UpdateAsync(id, input, userId, cancellationToken);
         return result.Outcome == JobOutcome.Done ? Results.Ok(result.Job) : Refused(result);
     }
@@ -90,7 +90,7 @@ internal static class JobEndpoints
     }
 
     private static JobInput ToInput(CreateJobRequest request) =>
-        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth);
+        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth, request.Schedule, request.Retention);
 
     private static IResult Refused(JobResult result) => result.Outcome switch
     {
@@ -120,10 +120,29 @@ internal static class JobEndpoints
 }
 
 /// <param name="Enabled">Defaults to true.</param>
-internal sealed record CreateJobRequest(Guid? AgentId, Guid? DestinationId, string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
+internal sealed record CreateJobRequest(
+    Guid? AgentId,
+    Guid? DestinationId,
+    string? Name,
+    bool? Enabled,
+    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<string?>? Excludes,
+    BandwidthLimitInput? Bandwidth,
+    JobScheduleInput? Schedule,
+    RetentionInput? Retention);
 
-/// <summary>The agent and the destination of a job do not change (decision 04b).</summary>
-internal sealed record UpdateJobRequest(string? Name, bool? Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
+/// <summary>
+/// The agent and the destination of a job do not change (decision 04b). Like every field, an absent schedule or
+/// retention replaces the current one: the job then runs only on demand, or keeps everything.
+/// </summary>
+internal sealed record UpdateJobRequest(
+    string? Name,
+    bool? Enabled,
+    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<string?>? Excludes,
+    BandwidthLimitInput? Bandwidth,
+    JobScheduleInput? Schedule,
+    RetentionInput? Retention);
 
 /// <param name="Password">The restic password, shown this once: the user keeps it outside the application.</param>
 internal sealed record CreatedRepositoryResponse(Guid Id, string Path, string Password);

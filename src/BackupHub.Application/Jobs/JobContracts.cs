@@ -8,7 +8,17 @@ public sealed record BandwidthWindowDto(string Start, string End, IReadOnlyList<
 /// <summary>The upload limit of a job (F12): a default (null = unlimited) and windows read in <c>TimeZone</c>.</summary>
 public sealed record BandwidthLimitDto(int? DefaultKiBPerSecond, string TimeZone, IReadOnlyList<BandwidthWindowDto> Windows);
 
-/// <summary>A backup job as the API shows it. <c>Bandwidth</c> is null when the upload is not limited.</summary>
+/// <summary>When a job runs on its own: a 5-field cron expression read in <c>TimeZone</c> (IANA), on the agent's clock.</summary>
+public sealed record JobScheduleDto(string Cron, string TimeZone, bool CatchUp);
+
+/// <summary>The snapshots a job keeps; all counts at 0 keep everything. <c>PruneMode</c> is <c>weekly</c> or <c>eachRun</c>.</summary>
+public sealed record RetentionDto(int KeepLast, int KeepDaily, int KeepWeekly, int KeepMonthly, int KeepYearly, string PruneMode);
+
+/// <summary>
+/// A backup job as the API shows it. <c>Bandwidth</c> is null when the upload is not limited, <c>Schedule</c> when the job
+/// runs only on demand. <c>NextRunAt</c> is the next planned run of an enabled scheduled job, worked out by the server
+/// (the agent follows its own clock).
+/// </summary>
 public sealed record BackupJobDto(
     Guid Id,
     Guid AgentId,
@@ -18,12 +28,24 @@ public sealed record BackupJobDto(
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Excludes,
     BandwidthLimitDto? Bandwidth,
+    JobScheduleDto? Schedule,
+    RetentionDto Retention,
+    DateTimeOffset? NextRunAt,
     int Revision,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 
 /// <summary>The editable fields of a job, as received; validated by the use case against the agent's platform and roots.</summary>
-public sealed record JobInput(string? Name, bool Enabled, IReadOnlyList<string?>? Sources, IReadOnlyList<string?>? Excludes, BandwidthLimitInput? Bandwidth);
+/// <param name="Schedule">Absent, or without cron expression: the job runs only on demand.</param>
+/// <param name="Retention">Absent: every snapshot is kept.</param>
+public sealed record JobInput(
+    string? Name,
+    bool Enabled,
+    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<string?>? Excludes,
+    BandwidthLimitInput? Bandwidth,
+    JobScheduleInput? Schedule = null,
+    RetentionInput? Retention = null);
 
 public enum JobOutcome
 {
@@ -63,7 +85,10 @@ public sealed record JobResult(
     public static JobResult Of(JobOutcome outcome) => new(outcome);
 }
 
-/// <summary>Backup jobs of the tenant in scope (S19). Scheduling, retention and hooks come with phase 05.</summary>
+/// <summary>
+/// Backup jobs of the tenant in scope (S19). Each change is followed by a <c>SyncSchedule</c> to the job's agent
+/// (<see cref="IScheduleSync"/>).
+/// </summary>
 public interface IBackupJobs
 {
     /// <summary>By name, optionally for one agent.</summary>
@@ -134,4 +159,15 @@ public sealed record JobSecretsResult(JobSecretsOutcome Outcome, JobSecrets? Sec
 public interface IJobSecrets
 {
     Task<JobSecretsResult> GetAsync(Guid agentId, Guid jobId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Sends an agent the complete definition of its jobs (<c>SyncSchedule</c>, PROTOCOL.md) in the background: after each
+/// change of one of its jobs, and when it connects with a revision other than the current one. Requests for the same
+/// agent are merged and sent in order; an agent offline is synchronized at its next connection.
+/// </summary>
+public interface IScheduleSync
+{
+    /// <param name="knownRevision">The revision the agent announced in <c>Hello</c>: nothing is sent when it is current. Null always sends.</param>
+    void Request(Guid tenantId, Guid agentId, string? knownRevision = null);
 }
