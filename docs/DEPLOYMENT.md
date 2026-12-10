@@ -58,6 +58,7 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__HeartbeatInterval` | `00:00:30` | Intervalle de heartbeat demandé aux agents (`Welcome`), de 5 s à 10 min |
 | | `BackupHub__Agents__OfflineAfter` | `00:01:30` | Un agent sans message pendant cette durée est déconnecté et affiché hors ligne (de 6 s à 1 h, plus long que `HeartbeatInterval`) |
 | | `BackupHub__Agents__CommandTimeout` | `00:00:10` | Attente maximale de la réponse d'un agent à une requête du serveur (navigateur de fichiers), de 1 s à 1 min ; au-delà, l'UI reçoit 504 |
+| | `BackupHub__Agents__DestinationTestTimeout` | `00:01:00` | Attente maximale du test d'une destination par un agent (rclone, tué par l'agent après 45 s), de 50 s à 10 min ; au-delà, l'UI reçoit 504 |
 | | `BackupHub__Destinations__Google__Scope` | `https://www.googleapis.com/auth/drive.file` | Portée OAuth demandée à Google (une seule portée, sans espace) |
 | | `BackupHub__Destinations__Google__StateLifetime` | `00:10:00` | Délai laissé au navigateur entre le départ vers Google et le retour sur le callback (de 1 min à 1 h) |
 | | `BackupHub__Destinations__Google__TokenRequestTimeout` | `00:00:10` | Délai de l'échange du code avec Google (de 1 s à 2 min) |
@@ -120,6 +121,8 @@ Le jeton ne passe **jamais en argument** (visible dans `ps`) : `--token` est ref
 Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wget` (sauf `--tools-dir`). Options utiles : `--no-enroll`, `--no-service`, `--tools-dir <dossier>` (installation hors ligne : archives restic et rclone posées dans ce dossier, SHA-256 vérifié quand même). Relancer le script met à jour les binaires sans toucher à `agent.json` ni à l'identité. `sudo ./install.sh --uninstall` retire le service et les binaires et garde configuration et identité ; `--purge` supprime tout.
 
 **Unité systemd** : `Type=notify`, `Restart=on-failure` (5 s), `RestartPreventExitStatus=4` (identité refusée par le serveur : agent révoqué ou inconnu, un redémarrage n'y changerait rien, l'unité reste en échec jusqu'au ré-enrôlement) et un durcissement minimal (`NoNewPrivileges`, `PrivateTmp`, `ProtectKernel*`, `ProtectControlGroups`, `RestrictSUIDSGID`, `LockPersonality`). Ni `ProtectSystem` ni `ProtectHome` : l'agent lit tout ce qu'on lui demande de sauvegarder et restaure où on le lui demande.
+
+**Proxy sortant** : `restic` et `rclone` sont lancés avec un environnement construit de zéro (`SECURITY.md` S5). Seules les variables `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (et leurs minuscules), `SSL_CERT_FILE` et `SSL_CERT_DIR` du service leur sont transmises : pour passer par un proxy, les définir dans l'environnement du service (`systemctl edit backuphub-agent`, section `[Service]`, `Environment=HTTPS_PROXY=...`). Leurs fichiers temporaires vont dans `<dataDirectory>/tmp`.
 
 ### Plateformes des binaires agent
 

@@ -31,6 +31,9 @@ service AgentGateway {
 
   // Renouvellement du certificat avant expiration.
   rpc RenewCertificate (RenewCertificateRequest) returns (RenewCertificateResponse);
+
+  // Configuration rclone d'une destination, pour le TestDestination en attente (phase 04).
+  rpc GetDestinationSecrets (GetDestinationSecretsRequest) returns (GetDestinationSecretsResponse);
 }
 ```
 
@@ -141,7 +144,12 @@ message ServerMessage {
     CancelRun         cancel_run = 6;
     RestoreRequest    restore = 7;          // phase 6
     Ping              ping = 8;
+    TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
   }
+}
+
+message TestDestination {
+  string destination_id = 1;            // aucun secret : voir GetDestinationSecrets
 }
 
 message ListDirectory {
@@ -194,12 +202,15 @@ message CommandResponse {
   string correlation_id = 1;
   ResponseStatus status = 2;            // OK | ERROR_INVALID | ERROR_FORBIDDEN_PATH |
                                         // ERROR_NOT_FOUND | ERROR_BUSY | ERROR_UNSUPPORTED | ERROR_DISABLED | ERROR_INTERNAL
+                                        // | ERROR_DESTINATION (phase 04 : l'outil a tourné, la destination a refusé)
   string message = 3;                   // lisible, sans secret
   oneof result {
     DirectoryListing directory = 4;
-    Ack ack = 5;                        // phase 04
+    Ack ack = 5;                        // phase 04 : succès sans donnée
   }
 }
+
+message Ack {}
 
 message DirectoryListing {
   string path = 1;                      // chemin demandé ; vide pour la liste des racines
@@ -216,7 +227,7 @@ message FsEntry {
 }
 ```
 
-Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (`RESPONSE_STATUS_OK`, `FS_ENTRY_TYPE_FILE`...) et la valeur `0` est `..._UNSPECIFIED`. `Ack` est ajouté par la phase 04 : seul `DirectoryListing` existe depuis la sous-étape 03a.
+Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (`RESPONSE_STATUS_OK`, `FS_ENTRY_TYPE_FILE`...) et la valeur `0` est `..._UNSPECIFIED`. `TestDestination`, `Ack` et `ERROR_DESTINATION` (9) existent depuis la sous-étape 04a-2.
 
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
 
@@ -226,7 +237,7 @@ Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGat
 
 - **File d'envoi par flux** : chaque flux `Connect` ouvert a une file bornée ; une tâche unique l'écrit sur le flux après le `Welcome` (gRPC n'autorise qu'une écriture à la fois). Au-delà de 32 requêtes en attente sur un flux, la requête est refusée sans attendre (HTTP 503).
 - **`correlation_id`** : un GUID généré par le serveur (32 caractères hexadécimaux), jamais repris d'une requête HTTP. Une réponse dont l'identifiant est vide, dépasse 64 caractères ou n'attend plus rien (arrivée après le timeout, ou inconnue) est ignorée et journalisée en `Debug`, sans le chemin.
-- **Timeout** : `BackupHub:Agents:CommandTimeout` (10 s par défaut) ; la requête échoue alors (HTTP 504), sa place est libérée, et sa réponse tardive est ignorée.
+- **Timeout** : `BackupHub:Agents:CommandTimeout` (10 s par défaut), `BackupHub:Agents:DestinationTestTimeout` (60 s par défaut, 50 s au moins) pour `TestDestination` ; la requête échoue alors (HTTP 504), sa place est libérée, et sa réponse tardive est ignorée.
 - **Fin du flux** (remplacé, révoqué, muet ou fermé par l'agent) : toutes les requêtes en attente échouent aussitôt (HTTP 409), la file est fermée.
 - **Tenant** : l'agent est cherché dans le registre avec le tenant de la session (S19) ; un agent d'un autre tenant est « hors ligne » pour elle, et l'API répond 404 avant même ce point.
 - **Réponse illisible** (statut ou type d'entrée inconnu, résultat d'un autre type, plus de 500 entrées, chemin différent de celui demandé, nom vide ou contenant un caractère nul, taille négative, jeton de plus de 2 048 caractères, résultat joint à une erreur) : la requête échoue (HTTP 502), journalisée en `Warning` ; **le flux reste ouvert**, un agent fautif ne fait échouer que sa requête.
@@ -269,6 +280,35 @@ Implémentation de référence : `src/BackupHub.Agent/Browsing` (`PathGuard`, `D
 - **Pagination** : `page_size` 0 = 200, plafonné à 500. Le jeton est la clé de la dernière entrée envoyée (rang, nom), encodée en base64url : l'agent ne garde aucun état et un dossier modifié entre deux pages ne répète ni ne saute les entrées restées en place. Jeton altéré, trop long (plus de 2 048 caractères) ou non canonique : `ERROR_INVALID`.
 - **Risque résiduel** : un lien remplacé entre la vérification et le listage (concurrence) ne donne accès qu'à des métadonnées, jamais au contenu ; le listage porte sur le chemin déjà résolu.
 
+### Test d'une destination (`TestDestination`)
+
+Implémentation de référence : `DestinationEndpoints.TestAsync` et `AgentGatewayGrpcService.GetDestinationSecrets` (serveur), `DestinationTester` et `ChildProcessRunner` (agent), depuis la sous-étape 04a-2.
+
+1. `POST /api/v1/destinations/{id}/test?agentId=` (administrateurs). Le serveur vérifie la destination (du tenant, `Connected`) et l'agent (du tenant), puis envoie `TestDestination { destination_id }` sur le flux. **Aucun secret ne transite par le flux** (`SECURITY.md` S5).
+2. Tant que cette requête attend sa réponse, l'agent a **le droit d'appeler une fois** `GetDestinationSecrets` avec ce `destination_id` et le `correlation_id` de la requête. Le droit disparaît à la réponse, au timeout, à la fin du flux, ou après usage. Toute autre demande (autre agent, autre destination, autre requête, deuxième appel) : `PERMISSION_DENIED`. Identifiants mal formés : `INVALID_ARGUMENT`. Destination devenue inutilisable : `FAILED_PRECONDITION`. Chaque appel est audité (`DestinationSecretsIssued`, accordé ou refusé).
+3. La réponse ne contient que des variables `RCLONE_CONFIG_<NOM>_*` et le remote (`bhgdrive:`). L'agent **refuse toute la réponse** si une variable sort de ce motif ou du nom du remote (`LD_PRELOAD`, `PATH`...), si elle dépasse 16 variables ou 16 Kio par valeur, ou si le remote ne commence pas par `<nom>:` (puis pas par `-`).
+4. L'agent exécute `rclone lsd <remote> --config <périphérique nul> --cache-dir <données>/tmp/rclone-cache --retries 1 --low-level-retries 1` : racine du Drive, rien n'est écrit sur la destination ; configuration gardée en mémoire par rclone, un token rafraîchi n'est jamais écrit. Un seul test à la fois (sinon `ERROR_BUSY`) ; rclone est tué après 45 s.
+5. Réponse : `OK` + `Ack`, ou `ERROR_DESTINATION` avec la dernière ligne non vide de la sortie d'erreur de rclone, **chaque valeur secrète reçue remplacée par `***`** (y compris les champs du token JSON), caractères de contrôle retirés, 512 caractères au plus. rclone absent, secrets refusés ou configuration refusée : `ERROR_INTERNAL` avec un texte fixe.
+
+**Lanceur de sous-processus** (`ChildProcessRunner`, réutilisé par restic en 04c) : exécutable lancé directement, sans shell, arguments passés un par un (aucune interprétation) ; environnement du processus **vide au départ**, rempli explicitement ; entrée standard fermée ; sorties lues jusqu'au bout, 64 Kio gardés (la fin) par sortie ; arbre de processus tué au timeout ou à l'annulation. Environnement de rclone : les variables du remote, `TMPDIR`/`TEMP`/`TMP` vers `<données>/tmp`, et, si le service les a, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` (et leurs minuscules), `SSL_CERT_FILE`, `SSL_CERT_DIR` ; sous Windows aussi `SystemRoot` et `windir`. Rien d'autre (ni `PATH`, ni `HOME`).
+
+Réponses de l'API :
+
+| Cas | HTTP | `code` |
+|---|---|---|
+| Test exécuté, réussi | 200 `{ succeeded: true, code: "ok", message: null, durationMs }` | |
+| Test exécuté, refusé par la destination | 200 `{ succeeded: false, code: "destination_error", message, durationMs }` | |
+| `agentId` absent | 400 | (validation) |
+| Destination inconnue ou d'un autre tenant | 404 | `destination_not_found` |
+| Agent inconnu ou d'un autre tenant | 404 | `agent_not_found` |
+| Destination sans token | 409 | `destination_not_connected` |
+| Agent hors ligne | 409 | `agent_offline` |
+| `ERROR_BUSY` ou file pleine | 503, `Retry-After: 1` | `agent_busy` |
+| Pas de réponse dans `DestinationTestTimeout` | 504 | `agent_timeout` |
+| Agent incapable de faire le test, réponse illisible | 502, champ `message` de l'agent | `agent_error` |
+
+**Audit** : `DestinationTested` (utilisateur, agent, cible = nom de la destination, `Success` = test réussi) pour toute tentative arrivée sur le flux de l'agent ; pas pour un agent hors ligne.
+
 ## Renouvellement du certificat
 
 ```proto
@@ -301,6 +341,17 @@ message GetJobSecretsResponse {
 ```
 
 Le serveur vérifie que le job appartient bien à l'agent identifié par le certificat. Chaque appel est audité.
+
+```proto
+message GetDestinationSecretsRequest { string destination_id = 1; string correlation_id = 2; }
+
+message GetDestinationSecretsResponse {
+  map<string, string> rclone_env = 1;   // RCLONE_CONFIG_BHGDRIVE_TYPE, _CLIENT_ID, _CLIENT_SECRET, _SCOPE, _TOKEN
+  string remote = 2;                    // "bhgdrive:"
+}
+```
+
+Accordé seulement pour un `TestDestination` en attente (voir « Test d'une destination »). Pour Google Drive, `SCOPE` est la portée sans son préfixe `https://www.googleapis.com/auth/` (rclone l'ajoute lui-même) et `TOKEN` le JSON attendu par rclone. Seul l'adaptateur `RcloneRemotes` (serveur) connaît la correspondance entre un type de destination et rclone.
 
 ## Agents mobiles : `MobileGateway`
 
@@ -344,6 +395,8 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Intervalle heartbeat | 30 s |
 | Agent considéré hors ligne | 90 s sans message (`OfflineAfter`, plus long que l'intervalle de heartbeat) ; flux fermé en `UNAVAILABLE` |
 | Timeout `ListDirectory` (`CommandTimeout`) | 10 s (de 1 s à 1 min) |
+| Timeout `TestDestination` (`DestinationTestTimeout`) | 60 s (de 50 s à 10 min) ; rclone tué par l'agent après 45 s |
+| Tests de destination simultanés par agent | 1 (`ERROR_BUSY` au-delà) |
 | Requêtes en attente par flux (serveur) | 32 |
 | Taille page `ListDirectory` | 200 (max 500) |
 | Taille max message gRPC | 4 Mo |

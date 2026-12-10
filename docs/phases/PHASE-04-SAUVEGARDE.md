@@ -64,6 +64,18 @@ Décisions du découpage :
 - **Hors périmètre de 04a-1** : le refus de supprimer une destination utilisée par un job (04b, quand les jobs existent), le bouton « Tester » (04a-2) et la page front (04a-3).
 - **Reste à valider à la main** (Google réel, impossible en CI) : le critère « Destination Google Drive créée via le flux OAuth intégré » ; la CI couvre le flux avec un faux Google.
 
+### Notes de la sous-étape 4a-2
+
+- **Contrat** : `TestDestination { destination_id }` (champ 9 de `ServerMessage`), `Ack` (champ 5 du résultat), statut `ERROR_DESTINATION` (9), RPC unaire `GetDestinationSecrets { destination_id, correlation_id }`. Détail et codes HTTP : `PROTOCOL.md`, « Test d'une destination ».
+- **Secrets** : accordés une fois, seulement pendant l'attente du test envoyé à cet agent pour cette destination (`IAgentSecretGrants`, porté par la requête en attente dans `ConnectedAgents`). Lecture côté serveur par `IDestinationSecrets` (configuration déchiffrée, jamais renvoyée par une API) ; correspondance destination -> rclone dans le seul adaptateur `RcloneRemotes`.
+- **Commande** : `rclone lsd bhgdrive:` sur la **racine du Drive** (décision 04a-2) : valide le client, le token, l'API Drive et le réseau sans rien écrire. Le dossier racine n'existe pas avant la première sauvegarde (et `drive.file` ne montre que ce que rclone a créé) : il sera créé par `restic init` (04b/04c).
+- **Portée** : rclone attend `drive.file` et ajoute lui-même `https://www.googleapis.com/auth/` ; l'adaptateur retire ce préfixe de la portée OAuth stockée.
+- **Lanceur de sous-processus** (`src/BackupHub.Agent/Processes/ChildProcessRunner`) : sans shell, environnement vide au départ, sorties bornées, arbre tué au timeout ; premier usage pour rclone, réutilisé par restic en 04c. Proxys et certificats du service transmis à rclone (décision 04a-2).
+- **Message d'échec** : dernière ligne de la sortie d'erreur de rclone, secrets masqués, 512 caractères au plus (décision 04a-2).
+- **Timeouts** : rclone tué après 45 s par l'agent ; le serveur attend `DestinationTestTimeout` (60 s).
+- **Tests** : faux rclone en script shell (Linux) dans les tests de l'agent et le test bout en bout avec le vrai agent (`AgentConnectionTests`) ; sous Windows, ces tests sont ignorés.
+- **Reste à valider à la main** : test d'une destination Google Drive réelle depuis un agent Linux et un agent Windows (critère 1, avec l'OAuth réel de 4a-1).
+
 ## Critères d'acceptation
 
 - [ ] Destination Google Drive créée via le flux OAuth intégré, test réussi.
