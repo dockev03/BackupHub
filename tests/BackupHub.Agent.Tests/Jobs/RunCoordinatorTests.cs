@@ -1,0 +1,335 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using BackupHub.Agent.Browsing;
+using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Tools;
+using BackupHub.Contracts.V1;
+using Grpc.Core;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace BackupHub.Agent.Tests.Jobs;
+
+/// <summary>
+/// Phase 04, sub-step 04c-2: <c>RunJobNow</c> and <c>CancelRun</c> routed by the dispatcher to a single run, answered
+/// at once; <c>ERROR_BUSY</c> while a run is in progress; STARTED, PROGRESS (at most once per second), then
+/// SUCCEEDED, FAILED or CANCELLED on the stream; cancellation by <c>SIGINT</c>, then kill after the grace period.
+/// A fake restic stands for the real one.
+/// </summary>
+public sealed class RunCoordinatorTests : IAsyncDisposable
+{
+    private static readonly Guid JobId = Guid.Parse("0193c6a4-0000-7000-8000-000000000011");
+
+    private readonly string _directory = Directory.CreateTempSubdirectory("bh-run-").FullName;
+    private readonly JobEventOutbox _events = new(NullLogger<JobEventOutbox>.Instance);
+    private readonly ConcurrentQueue<JobEvent> _sent = new();
+    private readonly CancellationTokenSource _connection = new();
+    private readonly DestinationTester _tester;
+    private readonly Task _pump;
+    private readonly RunCoordinator _runs;
+    private readonly CommandDispatcher _dispatcher;
+
+    public RunCoordinatorTests() : this(TimeSpan.FromSeconds(10))
+    {
+    }
+
+    private RunCoordinatorTests(TimeSpan grace)
+    {
+        Directory.CreateDirectory(Path.Combine(Root, "docs"));
+        FakeTool.Script(_directory, "rclone", "exit 0");
+        var options = Options.Create(new AgentOptions
+        {
+            DataDirectory = Path.Combine(_directory, "data"),
+            ResticPath = Path.Combine(_directory, "restic"),
+            RclonePath = Path.Combine(_directory, "rclone"),
+        });
+        var tools = new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance);
+        var guard = new PathGuard([Root], BrowsingExclusions.Default(options.Value.DataDirectory));
+        var executor = new BackupExecutor(options, tools, guard, NullLogger<BackupExecutor>.Instance) { StopGracePeriod = grace };
+        _runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
+        _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
+        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, NullLogger<CommandDispatcher>.Instance);
+        _pump = _events.PumpAsync(
+            (message, _) =>
+            {
+                _sent.Enqueue(message.JobEvent);
+                return Task.CompletedTask;
+            },
+            _connection.Token);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private string Root => Path.Combine(_directory, "root");
+
+    private string Started => Path.Combine(_directory, "started");
+
+    private string Interrupted => Path.Combine(_directory, "interrupted");
+
+    public async ValueTask DisposeAsync()
+    {
+        await _runs.StopAsync(Ct);
+        await _connection.CancelAsync();
+        await _pump;
+        _dispatcher.Dispose();
+        _tester.Dispose();
+        _events.Dispose();
+        _connection.Dispose();
+        Directory.Delete(_directory, recursive: true);
+    }
+
+    /// <summary>A fake restic: the repository exists, and <c>backup</c> runs <paramref name="backup"/>.</summary>
+    private void FakeRestic(string backup) =>
+        FakeTool.Script(_directory, "restic", $$"""
+            for a in "$@"; do
+              case "$a" in
+                snapshots) exit 0;;
+                backup)
+                  {{backup}}
+                  ;;
+              esac
+            done
+            exit 1
+            """);
+
+    /// <summary>Waits in the background, as restic does, and leaves on <c>SIGINT</c> after cleaning up.</summary>
+    private string LongBackup => $$"""
+        trap 'echo interrupted > "{{Interrupted}}"; kill $pid; exit 130' INT
+        /bin/sleep 30 >/dev/null 2>&1 &
+        pid=$!
+        echo started > "{{Started}}"
+        wait $pid
+        exit 0
+        """;
+
+    private static ServerMessage RunJobNow(JobDefinition? job, string correlationId = "run-1") =>
+        new() { CorrelationId = correlationId, RunJobNow = new RunJobNow { Job = job } };
+
+    private JobDefinition Job(bool enabled = true, string? jobId = null, string? source = null) => new()
+    {
+        JobId = jobId ?? JobId.ToString("D"),
+        Name = "Documents",
+        Enabled = enabled,
+        Sources = { source ?? Path.Combine(Root, "docs") },
+        Excludes = { "*.tmp" },
+        DestinationId = Guid.NewGuid().ToString("D"),
+    };
+
+    private static ServerMessage CancelRun(string runId) => new() { CorrelationId = "cancel-1", CancelRun = new CancelRun { RunId = runId } };
+
+    private async Task<CommandResponse> Handle(ServerMessage message, IJobSecretsClient? secrets = null) =>
+        (await _dispatcher.HandleAsync(message, new NoDestinationSecrets(), secrets ?? new FakeJobSecrets(), Ct))!;
+
+    private async Task<Guid> StartAsync(IJobSecretsClient? secrets = null, JobDefinition? job = null)
+    {
+        var response = await Handle(RunJobNow(job ?? Job()), secrets);
+        response.Status.Should().Be(ResponseStatus.Ok, response.Message);
+        response.ResultCase.Should().Be(CommandResponse.ResultOneofCase.RunAccepted);
+        return Guid.Parse(response.RunAccepted.RunId);
+    }
+
+    private async Task<List<JobEvent>> FinishedRunAsync()
+    {
+        await _runs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        await EventuallyAsync(() => _sent.Any(e => e.Type is JobEventType.Succeeded or JobEventType.Failed or JobEventType.Cancelled));
+        return [.. _sent];
+    }
+
+    private static async Task EventuallyAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "the condition should be met within 10 s");
+            await Task.Delay(20, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task RunJobNow_IsAcceptedAtOnce_ThenStartedProgressAndSucceededReachTheStream()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic($"""
+            echo '{ResticOutputTests.StatusLine}'
+            echo '{ResticOutputTests.StatusLine}'
+            echo '{ResticOutputTests.StatusLine}'
+            echo '{ResticOutputTests.SummaryLine}'
+            exit 0
+            """);
+        var secrets = new FakeJobSecrets();
+
+        var runId = await StartAsync(secrets);
+        var events = await FinishedRunAsync();
+
+        runId.Version.Should().Be(7);
+        secrets.Calls.Should().Equal((JobId, runId));
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Progress, JobEventType.Succeeded);
+        events.Should().AllSatisfy(e =>
+        {
+            e.RunId.Should().Be(runId.ToString("D"));
+            e.JobId.Should().Be(JobId.ToString("D"));
+            e.Trigger.Should().Be(RunTrigger.Manual);
+            e.TimestampUnixMs.Should().BePositive();
+        });
+        events[1].Progress.Should().Be(new ProgressInfo
+        {
+            PercentDone = 0.3,
+            FilesDone = 3,
+            TotalFiles = 10,
+            BytesDone = 300,
+            TotalBytes = 1000,
+            ErrorCount = 1,
+            SecondsElapsed = 3,
+            SecondsRemaining = 7,
+        });
+        events[2].Summary.SnapshotId.Should().Be(ResticOutputTests.SnapshotId);
+        events[2].Summary.DataAddedBytes.Should().Be(4096);
+        events[2].Summary.DurationMs.Should().Be(1500);
+        events[2].ErrorMessage.Should().BeEmpty();
+        _runs.RunningRunId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ASecondRun_IsBusy_AndCancelRun_StopsResticWithSigint()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(LongBackup);
+        var runId = await StartAsync();
+        await EventuallyAsync(() => File.Exists(Started));
+
+        _runs.RunningRunId.Should().Be(runId);
+        var busy = await Handle(RunJobNow(Job(), "run-2"));
+        busy.Status.Should().Be(ResponseStatus.ErrorBusy);
+        busy.CorrelationId.Should().Be("run-2");
+        (await Handle(CancelRun(Guid.CreateVersion7().ToString("D")))).Status.Should().Be(ResponseStatus.ErrorNotFound);
+
+        var watch = Stopwatch.StartNew();
+        var cancelled = await Handle(CancelRun(runId.ToString("D")));
+        var events = await FinishedRunAsync();
+
+        cancelled.Status.Should().Be(ResponseStatus.Ok);
+        cancelled.ResultCase.Should().Be(CommandResponse.ResultOneofCase.Ack);
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(8), "restic left on SIGINT, before the grace period");
+        File.Exists(Interrupted).Should().BeTrue("restic was interrupted, not killed");
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Cancelled);
+        _runs.RunningRunId.Should().BeNull();
+        (await Handle(CancelRun(runId.ToString("D")))).Status.Should().Be(ResponseStatus.ErrorNotFound);
+    }
+
+    [Fact]
+    public async Task ARestic_ThatIgnoresSigint_IsKilledAfterTheGracePeriod()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        await using var test = new RunCoordinatorTests(TimeSpan.FromMilliseconds(500));
+        test.FakeRestic($$"""
+            trap '' INT
+            echo started > "{{test.Started}}"
+            /bin/sleep 30
+            exit 0
+            """);
+        var runId = await test.StartAsync();
+        await EventuallyAsync(() => File.Exists(test.Started));
+
+        var watch = Stopwatch.StartNew();
+        (await test.Handle(CancelRun(runId.ToString("D")))).Status.Should().Be(ResponseStatus.Ok);
+        var events = await test.FinishedRunAsync();
+
+        watch.Elapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(400)).And.BeLessThan(TimeSpan.FromSeconds(10));
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Cancelled);
+    }
+
+    [Fact]
+    public async Task StoppingTheAgent_CancelsTheRunInProgress_AndRefusesNewOnes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(LongBackup);
+        await StartAsync();
+        await EventuallyAsync(() => File.Exists(Started));
+
+        await _runs.StopAsync(Ct);
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Cancelled);
+        (await Handle(RunJobNow(Job(), "run-2"))).Status.Should().Be(ResponseStatus.ErrorBusy);
+    }
+
+    [Fact]
+    public async Task RefusedSecrets_EndTheRunWithFailed_AndAMessageWithoutSecret()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic("exit 0");
+
+        await StartAsync(new FakeJobSecrets(new RpcException(new Status(StatusCode.PermissionDenied, "No."))));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().Contain("PermissionDenied");
+        events[1].Summary.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ASourceOutsideTheRoots_EndsTheRunWithFailed_BeforeAnySecretIsAskedFor()
+    {
+        FakeRestic("exit 0");
+        var secrets = new FakeJobSecrets();
+        var outside = Path.Combine(_directory, "outside");
+        Directory.CreateDirectory(outside);
+
+        await StartAsync(secrets, Job(source: outside));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().StartWith("Source refused by the agent");
+        secrets.Calls.Should().BeEmpty();
+    }
+
+    public static TheoryData<string, JobDefinition?, ResponseStatus> RefusedRequests => new()
+    {
+        { "no job", null, ResponseStatus.ErrorInvalid },
+        { "job id not a GUID", new JobDefinition { JobId = "job-1", Enabled = true, Sources = { "/srv" } }, ResponseStatus.ErrorInvalid },
+        { "disabled job", new JobDefinition { JobId = JobId.ToString("D"), Enabled = false, Sources = { "/srv" } }, ResponseStatus.ErrorDisabled },
+    };
+
+    [Theory]
+    [MemberData(nameof(RefusedRequests))]
+    public async Task ARefusedRunJobNow_StartsNothing(string reason, JobDefinition? job, ResponseStatus expected)
+    {
+        var response = await Handle(RunJobNow(job));
+
+        response.Status.Should().Be(expected, reason);
+        response.ResultCase.Should().Be(CommandResponse.ResultOneofCase.None);
+        _runs.RunningRunId.Should().BeNull();
+        _events.Pending.Should().BeEmpty();
+        _sent.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("run-1")]
+    [InlineData("0193c6a4000070008000000000000022")]
+    public async Task CancelRun_WithAnInvalidId_IsInvalid(string runId)
+    {
+        var response = await Handle(CancelRun(runId));
+
+        response.Status.Should().Be(ResponseStatus.ErrorInvalid);
+    }
+
+    private sealed class FakeJobSecrets(RpcException? error = null) : IJobSecretsClient
+    {
+        public ConcurrentQueue<(Guid JobId, Guid RunId)> Calls { get; } = new();
+
+        public Task<GetJobSecretsResponse> GetAsync(Guid jobId, Guid runId, CancellationToken cancellationToken)
+        {
+            Calls.Enqueue((jobId, runId));
+            return error is null ? Task.FromResult(JobSecretsTests.Valid()) : Task.FromException<GetJobSecretsResponse>(error);
+        }
+    }
+
+    private sealed class NoDestinationSecrets : IDestinationSecretsClient
+    {
+        public Task<GetDestinationSecretsResponse> GetAsync(string destinationId, string correlationId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Not used by runs.");
+    }
+}

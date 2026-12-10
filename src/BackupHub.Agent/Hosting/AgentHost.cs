@@ -90,9 +90,13 @@ public static class AgentHost
         services.AddSingleton<DirectoryLister>();
         services.AddSingleton<DestinationTester>();
         services.AddSingleton<BackupExecutor>();
+        services.AddSingleton<JobEventOutbox>();
+        services.AddSingleton<RunCoordinator>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();
+        // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.
+        services.AddHostedService(sp => sp.GetRequiredService<RunCoordinator>());
     }
 }
 

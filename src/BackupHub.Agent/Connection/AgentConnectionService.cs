@@ -3,6 +3,7 @@ using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Hosting;
 using BackupHub.Agent.Identity;
+using BackupHub.Agent.Jobs;
 using BackupHub.Contracts.V1;
 using Grpc.Core;
 using Microsoft.Extensions.Hosting;
@@ -17,8 +18,9 @@ namespace BackupHub.Agent.Connection;
 /// backoff with jitter (<see cref="ReconnectBackoff"/>); a refused identity (<c>UNAUTHENTICATED</c>) stops it with
 /// <see cref="AgentExitStatus.IdentityRefused"/>. Once the certificate is within the renewal window given in
 /// <c>Welcome</c>, the agent renews it (<see cref="CertificateRenewer"/>) and reopens the stream with the new one.
-/// Requests of the server (<c>ListDirectory</c>, <c>TestDestination</c>) are answered by <see cref="CommandDispatcher"/>, alongside heartbeats;
-/// one write at a time goes to the stream.
+/// Requests of the server (<c>ListDirectory</c>, <c>TestDestination</c>, <c>RunJobNow</c>, <c>CancelRun</c>) are answered by
+/// <see cref="CommandDispatcher"/>, alongside heartbeats (with the run in progress) and the <c>JobEvent</c> messages of
+/// <see cref="JobEventOutbox"/>; one write at a time goes to the stream.
 /// </summary>
 public sealed partial class AgentConnectionService(
     IOptions<AgentOptions> options,
@@ -26,6 +28,8 @@ public sealed partial class AgentConnectionService(
     DiskUsageProbe disks,
     CertificateRenewer renewer,
     CommandDispatcher commands,
+    RunCoordinator runs,
+    JobEventOutbox jobEvents,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -112,11 +116,13 @@ public sealed partial class AgentConnectionService(
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var writer = new SerializedStreamWriter(call.RequestStream);
-        var reading = ReadAsync(call.ResponseStream, writer, new GrpcDestinationSecretsClient(channel), streamEnded.Token);
+        var channelClients = new ChannelClients(new GrpcDestinationSecretsClient(channel), new GrpcJobSecretsClient(channel));
+        var reading = ReadAsync(call.ResponseStream, writer, channelClients, streamEnded.Token);
         var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
+        var publishing = jobEvents.PumpAsync(writer.WriteAsync, streamEnded.Token);
         var renewing = RenewWhenDueAsync(channel, store, identity, terms.RenewalWindow, streamEnded.Token);
-        var first = await Task.WhenAny(reading, heartbeating, renewing);
-        if (first == heartbeating && heartbeating.IsFaulted)
+        var first = await Task.WhenAny(reading, heartbeating, publishing, renewing);
+        if ((first == heartbeating || first == publishing) && first.IsFaulted)
         {
             // A failed write says little: the status of the call (ABORTED, UNAUTHENTICATED...) is in the response stream.
             await Task.WhenAny(reading, Task.Delay(StatusGracePeriod, timeProvider, stoppingToken));
@@ -130,6 +136,7 @@ public sealed partial class AgentConnectionService(
         }
 
         await heartbeating;
+        await publishing;
         return await renewing;
     }
 
@@ -195,7 +202,7 @@ public sealed partial class AgentConnectionService(
     }
 
     /// <summary>Returns when the server ends the stream normally; throws its status otherwise.</summary>
-    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, SerializedStreamWriter writer, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
+    private async Task ReadAsync(IAsyncStreamReader<ServerMessage> responses, SerializedStreamWriter writer, ChannelClients secrets, CancellationToken cancellationToken)
     {
         var inFlight = new List<Task>();
         try
@@ -217,11 +224,11 @@ public sealed partial class AgentConnectionService(
         }
     }
 
-    private async Task AnswerAsync(ServerMessage message, SerializedStreamWriter writer, IDestinationSecretsClient secrets, CancellationToken cancellationToken)
+    private async Task AnswerAsync(ServerMessage message, SerializedStreamWriter writer, ChannelClients secrets, CancellationToken cancellationToken)
     {
         try
         {
-            var response = await commands.HandleAsync(message, secrets, cancellationToken);
+            var response = await commands.HandleAsync(message, secrets.Destinations, secrets.Jobs, cancellationToken);
             if (response is null)
             {
                 LogIgnored(logger, message.PayloadCase);
@@ -244,7 +251,11 @@ public sealed partial class AgentConnectionService(
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
             {
-                var heartbeat = new Heartbeat { TimestampUnixMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds() };
+                var heartbeat = new Heartbeat
+                {
+                    TimestampUnixMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
+                    RunningRunId = runs.RunningRunId?.ToString("D") ?? string.Empty,
+                };
                 heartbeat.Disks.AddRange(disks.Measure());
                 await requests.WriteAsync(new AgentMessage { Heartbeat = heartbeat }, cancellationToken);
                 LogHeartbeat(logger, heartbeat.Disks.Count);
@@ -255,6 +266,9 @@ public sealed partial class AgentConnectionService(
         {
         }
     }
+
+    /// <summary>The secrets services on the channel of the current stream: a run keeps the one it started with.</summary>
+    private sealed record ChannelClients(IDestinationSecretsClient Destinations, IJobSecretsClient Jobs);
 
     /// <summary>The status and its detail, never a message content (no key or certificate is ever logged).</summary>
     private static string Describe(Exception e) => e switch

@@ -332,6 +332,60 @@ public sealed class AgentGatewayTests(PostgresFixture postgres)
         refusal.StatusCode.Should().Be(StatusCode.InvalidArgument);
     }
 
+    /// <summary>
+    /// 04c-2: job events are accepted on the stream and logged (stored in 04d); an unreadable one is ignored, never
+    /// fatal; a heartbeat names the run in progress.
+    /// </summary>
+    [Fact]
+    public async Task Connect_JobEvents_AreLogged_AndNeverCloseTheStream()
+    {
+        await using var factory = await StartAsync(postgres);
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+        using var client = agent.Connect(factory);
+        var (call, _) = await OpenAsync(client);
+        using var _ = call;
+        var runId = Guid.CreateVersion7();
+        var jobId = Guid.CreateVersion7();
+        JobEvent Event(JobEventType type) => new()
+        {
+            RunId = runId.ToString("D"),
+            JobId = jobId.ToString("D"),
+            Type = type,
+            Trigger = RunTrigger.Manual,
+            TimestampUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+        };
+        var failed = Event(JobEventType.Failed);
+        failed.ErrorMessage = "restic: secret-looking detail";
+        var old = DateTimeOffset.UtcNow.AddHours(-1);
+        await InTenantAsync(factory, db => db.Agents
+            .Where(a => a.Id == agent.AgentId)
+            .ExecuteUpdateAsync(s => s.SetProperty(a => a.LastSeenAt, old), Ct));
+
+        AgentMessage[] messages =
+        [
+            new() { JobEvent = Event(JobEventType.Started) },
+            new() { JobEvent = Event(JobEventType.Progress) },
+            new() { JobEvent = new JobEvent { RunId = "not-a-run", JobId = jobId.ToString("D"), Type = JobEventType.Started, Trigger = RunTrigger.Manual } },
+            new() { JobEvent = Event(JobEventType.Unspecified) },
+            new() { JobEvent = Event((JobEventType)42) },
+            new() { JobEvent = new JobEvent(Event(JobEventType.Started)) { Trigger = RunTrigger.Unspecified } },
+            new() { JobEvent = failed },
+            Message(new Heartbeat { TimestampUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), RunningRunId = runId.ToString("D") }),
+        ];
+        foreach (var message in messages)
+        {
+            await call.RequestStream.WriteAsync(message, Ct);
+        }
+
+        // The heartbeat after the events went through: the stream is still open.
+        await EventuallyAsync(async () => (await AgentAsync(factory, agent.AgentId)).LastSeenAt > old.AddMinutes(30));
+        // The valid events are logged in Information, below what the test sink keeps: only the refusals show here.
+        var logs = factory.Logs.AllMessages;
+        logs.Count(m => m.Contains("unreadable job event", StringComparison.Ordinal)).Should().Be(4);
+        logs.Should().NotContain(m => m.Contains("secret-looking", StringComparison.Ordinal));
+        factory.Services.GetRequiredService<IConnectedAgents>().IsConnected(agent.AgentId).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Connect_IdentityComesFromTheCertificate_AnotherAgentIsUntouched()
     {
