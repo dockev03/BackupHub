@@ -17,22 +17,10 @@ import {
   type RateUnit,
   type WindowDraft,
 } from './bandwidth'
+import { knownTimeZones } from './schedule'
 
 const iconButtonClass =
   'rounded-pill hover:bg-surface-2 text-foreground inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors'
-
-/** The time zones the browser knows, for the suggestions of the zone field (empty where the browser lacks the list). */
-function knownTimeZones(): string[] {
-  try {
-    return (
-      (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.(
-        'timeZone',
-      ) ?? []
-    )
-  } catch {
-    return []
-  }
-}
 
 function RateField({
   id,

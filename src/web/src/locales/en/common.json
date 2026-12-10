@@ -782,7 +782,10 @@
       "sources": "Sources",
       "excludes": "Exclusions",
       "enabled": "Job enabled",
-      "bandwidth": "Upload limit"
+      "bandwidth": "Upload limit",
+      "schedule": "Schedule",
+      "nextRun": "Next run",
+      "retention": "Retention"
     },
     "actions": {
       "run": "Run now",
@@ -905,6 +908,87 @@
       "copied": "Copied",
       "copyFailed": "Copying failed: select the password and copy it by hand.",
       "saved": "I have saved it"
+    },
+    "schedule": {
+      "title": "Schedule",
+      "mode": "Schedule type",
+      "modes": {
+        "manual": "On demand",
+        "daily": "Daily",
+        "hours": "Every N hours",
+        "weekly": "Weekly",
+        "advanced": "Advanced cron"
+      },
+      "manualHelp": "The job only runs with “Run now”.",
+      "time": "Time",
+      "everyHours": "Every (hours)",
+      "weekday": "Day",
+      "weekdays": {
+        "mon": "Monday",
+        "tue": "Tuesday",
+        "wed": "Wednesday",
+        "thu": "Thursday",
+        "fri": "Friday",
+        "sat": "Saturday",
+        "sun": "Sunday"
+      },
+      "cron": "Cron expression",
+      "cronPlaceholder": "30 2 * * 1-5",
+      "cronHelp": "5 fields: minute, hour, day of month, month, day of week (0 or 7 = Sunday). At least 5 minutes between two runs.",
+      "timeZone": "Time zone",
+      "catchUp": "Catch up on a missed run",
+      "catchUpHelp": "If the agent was off at the planned time, it runs the job once when it starts, when the last successful backup is older than one period.",
+      "preview": "Next runs",
+      "previewLoading": "Working out the next runs…",
+      "expression": "Expression:",
+      "issues": {
+        "time": "Enter a valid time (HH:mm).",
+        "hours": "Enter a number of hours between 1 and {{max}}.",
+        "cron": "Enter a 5-field expression.",
+        "timeZone": "Enter a time zone.",
+        "timeZoneUnknown": "Unknown time zone: use an IANA identifier such as Europe/Paris.",
+        "cronRefused": "Expression refused: it must be valid, run at least once and leave at least {{minutes}} minutes between two runs."
+      },
+      "summary": {
+        "manual": "On demand",
+        "daily": "Every day at {{time}}",
+        "weekly": "Every {{day}} at {{time}}",
+        "hours_one": "Every hour",
+        "hours_other": "Every {{count}} hours",
+        "cron": "Cron {{cron}}",
+        "inZone": "{{text}} ({{zone}})"
+      }
+    },
+    "retention": {
+      "title": "Retention",
+      "keys": {
+        "keepLast": "Latest",
+        "keepDaily": "Daily",
+        "keepWeekly": "Weekly",
+        "keepMonthly": "Monthly",
+        "keepYearly": "Yearly"
+      },
+      "help": "Number of snapshots kept for each rule (0 to {{max}}). All at 0: nothing is ever removed.",
+      "issue": "Each number must be a whole number between 0 and {{max}}.",
+      "prune": "Repository clean-up (prune)",
+      "pruneModes": {
+        "weekly": "Once a week",
+        "eachRun": "After each backup"
+      },
+      "pruneHelp": "The clean-up frees the space of forgotten snapshots; it is costly on Google Drive, hence the weekly default.",
+      "summary": {
+        "all": "Everything kept",
+        "keepLast_one": "{{count}} latest",
+        "keepLast_other": "{{count}} latest",
+        "keepDaily_one": "{{count}} daily",
+        "keepDaily_other": "{{count}} daily",
+        "keepWeekly_one": "{{count}} weekly",
+        "keepWeekly_other": "{{count}} weekly",
+        "keepMonthly_one": "{{count}} monthly",
+        "keepMonthly_other": "{{count}} monthly",
+        "keepYearly_one": "{{count}} yearly",
+        "keepYearly_other": "{{count}} yearly"
+      }
     }
   },
   "runs": {

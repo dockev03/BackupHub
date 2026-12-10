@@ -47,6 +47,8 @@ export interface FakeAgentsServer {
   runs: JobRun[]
   /** Runs per page of GET /runs (the page size asked for is ignored when smaller). */
   runPageSize: number
+  /** Expressions asked to POST /schedules/preview, in order. */
+  previews: { cron: string; timeZone: string }[]
   /** Answer of POST /jobs/{id}/run. */
   runAnswer: { status: number; body: unknown }
   /** Answer of POST /runs/{id}/cancel. */
@@ -156,6 +158,7 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     },
     testAnswer: { status: 200, body: { succeeded: true, code: 'ok', message: null, durationMs: 1234 } },
     jobs: [],
+    previews: [],
     runs: [],
     runPageSize: 200,
     runAnswer: { status: 202, body: { runId: 'run-new' } },
@@ -396,6 +399,16 @@ export function job(id: string, name: string, overrides: Partial<BackupJob> = {}
     sources: ['/srv/docs'],
     excludes: [],
     bandwidth: null,
+    schedule: null,
+    retention: {
+      keepLast: 0,
+      keepDaily: 0,
+      keepWeekly: 0,
+      keepMonthly: 0,
+      keepYearly: 0,
+      pruneMode: 'weekly',
+    },
+    nextRunAt: null,
     revision: 1,
     createdAt: '2026-12-09T10:00:00Z',
     updatedAt: '2026-12-09T10:00:00Z',
@@ -443,6 +456,18 @@ function handleJobs(
       items: wanted.slice(start, next),
       nextPageToken: next < wanted.length ? String(next) : null,
     })
+  }
+  if (path === '/api/v1/schedules/preview' && method === 'POST') {
+    const request = body as { cron: string; timeZone: string }
+    server.previews.push(request)
+    if (request.timeZone === 'Mars/Olympus')
+      return respond({ title: 'Invalid', errors: { 'schedule.timeZone': ['Unknown time zone.'] } }, 400)
+    if (request.cron.startsWith('* ') || request.cron.startsWith('*/1 '))
+      return respond({ title: 'Invalid', errors: { 'schedule.cron': ['Too often.'] } }, 400)
+    const occurrences = [0, 1, 2, 3, 4].map((day) =>
+      new Date(Date.UTC(2026, 11, 11 + day, 1, 30)).toISOString(),
+    )
+    return respond({ cron: request.cron, timeZone: request.timeZone, occurrences })
   }
   const cancel = /^\/api\/v1\/runs\/([^/]+)\/cancel$/.exec(path)
   if (cancel !== null && method === 'POST')
