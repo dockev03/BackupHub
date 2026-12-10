@@ -394,6 +394,9 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CatchUp")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("ContinueOnPreHookFailure")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -428,6 +431,14 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PostHook")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PreHook")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 

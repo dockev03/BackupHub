@@ -212,8 +212,11 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // migration fills the existing rows.
             job.Property(j => j.TimeZone).HasMaxLength(JobSchedule.TimeZoneMaxLength);
             job.Property(j => j.PruneMode).HasConversion<string>().HasMaxLength(16);
+            job.Property(j => j.PreHook).HasMaxLength(JobHooks.NameMaxLength);
+            job.Property(j => j.PostHook).HasMaxLength(JobHooks.NameMaxLength);
             job.Ignore(j => j.Schedule);
             job.Ignore(j => j.Retention);
+            job.Ignore(j => j.Hooks);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);

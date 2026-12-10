@@ -14,6 +14,9 @@ public sealed record JobScheduleDto(string Cron, string TimeZone, bool CatchUp);
 /// <summary>The snapshots a job keeps; all counts at 0 keep everything. <c>PruneMode</c> is <c>weekly</c> or <c>eachRun</c>.</summary>
 public sealed record RetentionDto(int KeepLast, int KeepDaily, int KeepWeekly, int KeepMonthly, int KeepYearly, string PruneMode);
 
+/// <summary>The hooks of a job: names of hooks declared in the agent's <c>agent.json</c>, null for none.</summary>
+public sealed record JobHooksDto(string? PreHook, string? PostHook, bool ContinueOnPreHookFailure);
+
 /// <summary>
 /// A backup job as the API shows it. <c>Bandwidth</c> is null when the upload is not limited, <c>Schedule</c> when the job
 /// runs only on demand. <c>NextRunAt</c> is the next planned run of an enabled scheduled job, worked out by the server
@@ -30,6 +33,7 @@ public sealed record BackupJobDto(
     BandwidthLimitDto? Bandwidth,
     JobScheduleDto? Schedule,
     RetentionDto Retention,
+    JobHooksDto Hooks,
     DateTimeOffset? NextRunAt,
     int Revision,
     DateTimeOffset CreatedAt,
@@ -45,7 +49,8 @@ public sealed record JobInput(
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule = null,
-    RetentionInput? Retention = null);
+    RetentionInput? Retention = null,
+    JobHooksInput? Hooks = null);
 
 public enum JobOutcome
 {
@@ -67,6 +72,9 @@ public enum JobOutcome
 
     /// <summary>A source is not within the roots the agent declared (<see cref="JobResult.Errors"/> lists them).</summary>
     SourceOutsideRoots,
+
+    /// <summary>A hook is not declared in the agent's <c>agent.json</c> (<see cref="JobResult.Errors"/> lists them under <c>hooks</c>).</summary>
+    HookUnknown,
 }
 
 /// <summary>A repository created with a job: the only time its password is returned without a TOTP check.</summary>

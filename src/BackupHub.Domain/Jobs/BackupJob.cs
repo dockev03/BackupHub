@@ -3,7 +3,7 @@ namespace BackupHub.Domain.Jobs;
 /// <summary>
 /// What an agent backs up and where (DATA-MODEL.md). The agent and the destination are fixed at creation: another
 /// target is another job, so a repository never changes under a job (decision 04b). The schedule and the retention
-/// are flat columns (05a-1); hooks come with 05b.
+/// are flat columns (05a-1), so are the hooks (05b).
 /// </summary>
 public sealed class BackupJob
 {
@@ -52,6 +52,16 @@ public sealed class BackupJob
     public int KeepYearly { get; private set; }
 
     public PruneMode PruneMode { get; private set; }
+
+    /// <summary>Name of a hook declared in the agent's <c>agent.json</c>, run before the backup; null for none.</summary>
+    public string? PreHook { get; private set; }
+
+    /// <summary>Name of a hook declared in the agent's <c>agent.json</c>, run after the run; null for none.</summary>
+    public string? PostHook { get; private set; }
+
+    public bool ContinueOnPreHookFailure { get; private set; }
+
+    public JobHooks Hooks => JobHooks.Restore(PreHook, PostHook, ContinueOnPreHookFailure);
 
     /// <summary>The schedule, or null for a job run only on demand.</summary>
     public JobSchedule? Schedule => Cron is null ? null : JobSchedule.Restore(Cron, TimeZone, CatchUp);
@@ -104,6 +114,9 @@ public sealed class BackupJob
         KeepMonthly = retention.KeepMonthly;
         KeepYearly = retention.KeepYearly;
         PruneMode = retention.Prune;
+        PreHook = settings.Hooks.PreHook;
+        PostHook = settings.Hooks.PostHook;
+        ContinueOnPreHookFailure = settings.Hooks.ContinueOnPreHookFailure;
         UpdatedAt = now.ToUniversalTime();
     }
 }

@@ -31,6 +31,7 @@ internal static class JobMapping
                 retention.KeepMonthly,
                 retention.KeepYearly,
                 RetentionPolicy.ModeName(retention.Prune)),
+            new JobHooksDto(job.PreHook, job.PostHook, job.ContinueOnPreHookFailure),
             next.Count > 0 ? next[0] : null,
             job.Revision,
             job.CreatedAt,

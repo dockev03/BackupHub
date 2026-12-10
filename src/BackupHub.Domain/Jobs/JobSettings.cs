@@ -36,6 +36,9 @@ public sealed record JobSettings
     /// <summary>The snapshots kept. Validated apart by <see cref="RetentionPolicy.TryCreate"/>.</summary>
     public RetentionPolicy Retention { get; init; } = RetentionPolicy.KeepAll;
 
+    /// <summary>The local hooks run around the backup. Validated apart by <see cref="JobHooks.TryCreate"/>.</summary>
+    public JobHooks Hooks { get; init; } = JobHooks.None;
+
     /// <param name="windows">The agent runs Windows: its paths follow the Windows rules (<see cref="JobSourceRules"/>).</param>
     /// <param name="errors">Field name (<c>name</c>, <c>sources</c>, <c>excludes</c>) to messages, empty when valid.</param>
     public static bool TryCreate(

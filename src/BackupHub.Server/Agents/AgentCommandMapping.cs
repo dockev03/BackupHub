@@ -65,6 +65,9 @@ internal static class AgentCommandMapping
             Cron = job.Schedule?.Cron ?? string.Empty,
             Timezone = job.Schedule?.TimeZone ?? string.Empty,
             CatchUp = job.Schedule?.CatchUp ?? false,
+            PreHook = job.Hooks.PreHook ?? string.Empty,
+            PostHook = job.Hooks.PostHook ?? string.Empty,
+            ContinueOnPreHookFailure = job.Hooks.ContinueOnPreHookFailure,
             Retention = new RetentionPolicy
             {
                 KeepLast = (uint)job.Retention.KeepLast,
