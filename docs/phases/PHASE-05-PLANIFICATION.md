@@ -48,7 +48,7 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 ## Critères d'acceptation
 
 - [x] Un job programmé toutes les 5 minutes s'exécute sans intervention, en heure locale correcte (test incluant un changement d'heure été/hiver en unitaire) (05a-2, `JobSchedulerTests.AJobEveryFiveMinutes_RunsAtEachOccurrence_WithoutIntervention`, `CronPlanTests` sur les bascules de `Europe/Paris`).
-- [ ] Serveur arrêté : l'agent exécute ses jobs programmés ; au redémarrage du serveur, l'historique complet apparaît sans doublon.
+- [x] Serveur arrêté : l'agent exécute ses jobs programmés ; au redémarrage du serveur, l'historique complet apparaît sans doublon (05a-3, `AgentConnectionTests.ServerStopped_TheAgentRunsItsScheduledJobs_AndTheFullHistoryAppearsOnce_WhenTheServerIsBack` : vrai agent, faux restic, serveur redémarré sur la même base ; rejeu idempotent dans `RunTests.Events_AreRecordedOnce_EvenReplayed`).
 - [x] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`) (05a-2, faux restic : arguments `forget --keep-last` et prune dans `BackupExecutorTests` et `RunCoordinatorTests`. Avec `--keep-within=7d` (S15), le compte `keep_last` ne s'applique qu'aux snapshots de plus de 7 jours ; vérification avec un vrai restic et Google Drive à faire à la main).
 - [ ] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété.
 - [x] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté (05a-1, `ScheduleTests.AChange_ReachesTheConnectedAgent_InLessThanFiveSeconds`).
@@ -91,3 +91,10 @@ Décisions du découpage :
 - Hors connexion avant 05a-3 : le run programmé est tenté et se termine en `FAILED` faute de secrets (décision 05a-2).
 - Rétention : `restic forget --tag bh-job:<jobId> --group-by= --keep-*` après chaque backup réussi, `--prune` à chaque run ou une fois par semaine. **Conflit S15 tranché (option A)** : l'agent ajoute toujours `--keep-within=7d` tant que le déverrouillage de F26 (phase 07) n'existe pas. Un échec de rétention laisse le run réussi avec un avertissement (décision 05a-2).
 - Correctif serveur : la fermeture du flux par l'agent pendant l'écriture d'un `SyncSchedule` annulait l'écriture et faisait finir l'appel en erreur (échec CI de la PR 33). La pompe laisse désormais finir l'écriture en cours (5 s au plus) ; un planning non accusé pour cause de déconnexion est journalisé comme hors ligne.
+
+### Notes de la sous-étape 5a-3
+
+- Aucun nouveau paquet : AES-GCM de la BCL, DPAPI par `System.Security.Cryptography.ProtectedData` déjà référencé par l'agent.
+- Cache des secrets (`JobSecretCache`, `ISecretSealer`) : `job-secrets.bin` + `secrets.key` (Linux et macOS), DPAPI machine (Windows). Alimenté par chaque `GetJobSecrets` valide d'un job **du planning courant** (un run manuel d'un job non programmé ne laisse rien), utilisé seulement si le serveur est injoignable, purgé au retrait du job, sur refus du serveur et à la révocation reçue. Pas d'expiration (décision 05a-3).
+- File des événements (`JobEventOutbox`, `JobEventStore`) : `job-events.bin`, 10 000 événements hors `PROGRESS`, ajout en fin de fichier à la publication, retrait regroupé (1 s). **Option A** (décision 05a-3) : les événements écrits dans les 5 dernières minutes sont renvoyés après une fin de flux qui n'est pas l'arrêt de l'agent ; le serveur, idempotent, n'en garde qu'un.
+- Le critère d'acceptation est vérifié par le rattrapage au démarrage (05a-2) plutôt que par une horloge simulée : l'historique local est reculé de deux jours pendant que le serveur est arrêté.
