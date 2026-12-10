@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { join } from 'node:path'
-import { agentRunsAsRoot, createFixtures, startAgent } from './agent-process.ts'
+import { agentRunsAsRoot, createFakeTools, createFixtures, startAgent } from './agent-process.ts'
 import { freshTotpCode } from './totp.ts'
 
 // A real server, a real database, the built front. The scenarios build on each other (one account, created once by
@@ -509,4 +509,140 @@ test('destinations: creation by pasting the rclone token, rename, test through a
   await expect(table).toContainText('Destination testée')
   await expect(table).toContainText('Destination supprimée')
   await expect(page.locator('body')).not.toContainText('GOCSPX-e2e-secret')
+})
+
+test('jobs and runs: a job with an upload limit, run now, live progress, cancel, a finished run, audit', async ({
+  page,
+}) => {
+  test.setTimeout(300_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+
+  // A connected destination (token pasted, as in the destinations scenario).
+  await page.getByRole('link', { name: 'Destinations' }).click()
+  await page.getByRole('button', { name: 'Nouvelle destination' }).first().click()
+  const create = page.getByRole('dialog', { name: 'Nouvelle destination Google Drive' })
+  await create.getByLabel('Nom').fill('Drive jobs')
+  await create.getByLabel('ID client OAuth').fill('jobs-client.apps.googleusercontent.com')
+  await create.getByLabel('Secret client OAuth').fill('GOCSPX-jobs-secret')
+  await create.getByRole('button', { name: 'Continuer' }).click()
+  const expiry = new Date(Date.now() + 3_600_000).toISOString()
+  await create
+    .getByLabel('Résultat de rclone authorize')
+    .fill(`{"access_token":"ya29.jobs","token_type":"Bearer","refresh_token":"1//jobs","expiry":"${expiry}"}`)
+  await create.getByRole('button', { name: 'Enregistrer le token' }).click()
+  await expect(create).toHaveCount(0)
+
+  // A real agent with stand-ins for restic and rclone.
+  const root = createFixtures(5)
+  const tools = createFakeTools()
+  await page.getByRole('link', { name: 'Agents' }).click()
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+  await wizard.getByLabel('Libellé du jeton').fill('Jobs E2E')
+  await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+  await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+  const text = await wizard.getByTestId('install-command').innerText()
+  const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+  const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+  const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+  expect(token && fingerprint && server).toBeTruthy()
+  const agent = startAgent({
+    serverUrl: server ?? '',
+    caFingerprint: fingerprint ?? '',
+    token: token ?? '',
+    root,
+    tools,
+  })
+  try {
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+
+    // The selection of the file browser opens the job editor.
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('tab', { name: 'Fichiers' }).click()
+    await page.getByRole('button', { name: `Ouvrir ${root}` }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner small' }).click()
+    await page.getByRole('link', { name: 'Créer un job avec cette sélection' }).click()
+
+    const editor = page.getByRole('dialog', { name: 'Nouveau job' })
+    await expect(editor.getByLabel('Sources')).toHaveValue(`${root}/small`)
+    await editor.getByLabel('Nom').fill('Documents E2E')
+    await editor.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await editor.getByLabel('Limiter la vitesse d’envoi').check()
+    await editor.getByLabel('Limite en dehors des plages').fill('1')
+    await editor.getByRole('button', { name: 'Ajouter une plage' }).click()
+    await editor.getByLabel('Limite dans la plage').fill('2')
+    await editor.getByRole('button', { name: 'Ajouter une plage' }).click()
+    await editor.getByRole('button', { name: 'Week-end' }).last().click()
+    await editor.getByLabel('De', { exact: true }).last().fill('22:00')
+    await editor.getByLabel('À', { exact: true }).last().fill('06:00')
+    await shot('jobs-1-editeur')
+    await editor.getByRole('button', { name: 'Créer le job' }).click()
+
+    // The repository password is shown once, and never reappears in the page afterwards.
+    const repository = page.getByRole('dialog', { name: 'Mot de passe du dépôt' })
+    await expect(repository.getByTestId('repository-password')).toHaveText(/^[A-Za-z0-9_-]{43}$/)
+    await shot('jobs-2-mot-de-passe-depot')
+    await repository.getByRole('button', { name: 'Je l’ai noté' }).click()
+    await expect(page.getByTestId('repository-password')).toHaveCount(0)
+
+    const card = page.getByTestId('job-card').filter({ hasText: 'Documents E2E' })
+    await expect(card.getByTestId('job-bandwidth')).toContainText('1 Mio/s par défaut')
+    await expect(card.getByTestId('job-bandwidth')).toContainText('2 Mio/s de 08:00 à 19:00 (Jours ouvrés)')
+    await expect(card.getByTestId('job-bandwidth')).toContainText('Illimité de 22:00 à 06:00 (Week-end)')
+    await expect(card.getByText('Jamais exécuté')).toBeVisible()
+    await shot('jobs-3-liste')
+
+    // Run now: a long run, followed live, then cancelled.
+    tools.setDuration(40)
+    await card.getByRole('button', { name: 'Exécuter maintenant le job Documents E2E' }).click()
+    await expect(card.getByRole('progressbar')).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('link', { name: 'Exécutions' }).click()
+    const row = page.getByTestId('run-row').first()
+    await expect(row.getByText('En cours')).toBeVisible()
+    await expect
+      .poll(async () => Number(await row.getByRole('progressbar').getAttribute('aria-valuenow')), {
+        timeout: 30_000,
+      })
+      .toBeGreaterThan(0)
+    await page.waitForTimeout(900) // the card's entrance animation
+    await shot('runs-1-en-cours')
+    await row.getByRole('button', { name: 'Annuler l’exécution du job Documents E2E' }).click()
+    await expect(row.getByText('Annulée')).toBeVisible({ timeout: 30_000 })
+    await expect(row.getByRole('progressbar')).toHaveCount(0)
+
+    // A second run goes to its end: the restic figures show in the details.
+    tools.setDuration(2)
+    await page.getByRole('link', { name: 'Jobs' }).click()
+    await page
+      .getByTestId('job-card')
+      .filter({ hasText: 'Documents E2E' })
+      .getByRole('button', { name: 'Exécuter maintenant le job Documents E2E' })
+      .click()
+    await page.getByRole('link', { name: 'Exécutions' }).click()
+    await expect(page.getByTestId('run-row').first().getByText('Réussie')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('run-row')).toHaveCount(2)
+    await shot('runs-2-historique')
+    await page.getByTestId('run-row').first().getByRole('button', { name: 'Documents E2E' }).click()
+    const detail = page.getByRole('dialog', { name: 'Exécution de Documents E2E' })
+    await expect(detail).toContainText('150')
+    await expect(detail).toContainText('20 Mo')
+    await shot('runs-3-detail')
+    await detail.getByRole('button', { name: 'Fermer' }).click()
+  } catch (error) {
+    console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    agent.cleanup()
+  }
+
+  // Both manual actions were audited, and no secret appears.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Job créé')
+  await expect(table).toContainText('Exécution lancée')
+  await expect(table).toContainText("Annulation d'exécution demandée")
+  await expect(page.locator('body')).not.toContainText('GOCSPX-jobs-secret')
 })

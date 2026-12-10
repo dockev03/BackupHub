@@ -314,6 +314,10 @@ message BandwidthWindow {
 - **Contrôle d'appartenance** : un événement n'est enregistré que pour un job de l'agent du certificat, dans son tenant ; un run déjà connu doit avoir le même job et le même agent. Sinon l'événement est ignoré et journalisé en `Warning`, **le flux reste ouvert** (S3, S19). Un run déjà connu reste mis à jour si son job a été supprimé depuis (l'historique est gardé).
 - **État `Lost`** : chaque événement et chaque `Heartbeat` dont `running_run_id` désigne le run en mettent à jour `LastSeenAt`. Toutes les minutes, le serveur passe en `Lost` les runs `Running` sans nouvelles depuis `BackupHub:Runs:LostAfter` (10 min par défaut, de 2 min à 24 h), tenant par tenant, en une seule instruction (une fin enregistrée entre-temps n'est jamais écrasée). Une nouvelle tardive l'emporte : un `Heartbeat` qui nomme le run, ou un nouveau `STARTED`, le remet en `Running` ; un événement final le termine.
 
+#### Relais vers le navigateur (04e)
+
+Le serveur relaie les événements d'un run au navigateur sur le flux SSE `GET /api/v1/events` (ADR-0015), événement `run`, uniquement aux sessions du tenant du run : `{ runId, jobId, agentId, kind, status, at, progress }`. `kind` vaut `started` (à `RunAccepted` et au `STARTED` de l'agent), `progress` (chaque `PROGRESS`, avec `progress` : `percentDone` de 0 à 1, `filesDone`, `totalFiles`, `bytesDone`, `totalBytes`, `errorCount`, `secondsElapsed`, `secondsRemaining`) ou `finished` (`status` : `Succeeded`, `Failed` ou `Cancelled`). Ni nom de fichier, ni message d'erreur, ni tenant n'y figurent : l'API de lecture reste la seule source du détail. Une progression n'est relayée que pour un run connu, `Running` et de l'agent du certificat ; les nombres sont ramenés à des valeurs saines.
+
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
 
 ### Envoi et corrélation côté serveur

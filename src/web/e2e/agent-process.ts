@@ -77,6 +77,8 @@ export function startAgent(options: {
   caFingerprint: string
   token: string
   root: string
+  /** Absolute paths of restic and rclone (the stand-ins of `createFakeTools`), else the agent finds none. */
+  tools?: { restic: string; rclone: string }
 }): RunningAgent {
   if (process.env.E2E_NO_BUILD !== '1') {
     execFileSync('dotnet', ['build', agentProject, '--configuration', 'Release', '--nologo', '-v', 'q'], {
@@ -94,6 +96,9 @@ export function startAgent(options: {
       caFingerprint: options.caFingerprint,
       dataDirectory,
       allowedRoots: [options.root],
+      ...(options.tools === undefined
+        ? {}
+        : { resticPath: options.tools.restic, rclonePath: options.tools.rclone }),
     }),
   )
   chmodSync(home, 0o755)
@@ -124,6 +129,58 @@ export function startAgent(options: {
       child.kill('SIGKILL')
       rmSync(home, { recursive: true, force: true })
       rmSync(options.root, { recursive: true, force: true })
+    },
+  }
+}
+
+/**
+ * Stand-ins for restic and rclone (no network, no Drive): `restic backup` prints restic's JSON progress for the number
+ * of seconds written in the `duration` file next to it, then a summary; SIGINT ends it as the real one does. They use
+ * shell builtins and absolute paths only, because the agent starts them with an empty environment.
+ */
+export function createFakeTools(): {
+  restic: string
+  rclone: string
+  setDuration: (seconds: number) => void
+} {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-tools-'))
+  const restic = join(dir, 'restic')
+  const rclone = join(dir, 'rclone')
+  const durationFile = join(dir, 'duration')
+  writeFileSync(durationFile, '2\n')
+  writeFileSync(
+    restic,
+    `#!/bin/sh
+for arg in "$@"; do
+  case "$arg" in
+    version) echo "restic 0.20.0 compiled with go1.25 on linux/amd64"; exit 0 ;;
+    snapshots|init) exit 0 ;;
+    backup) mode=backup ;;
+  esac
+done
+[ "$mode" = backup ] || exit 0
+trap 'exit 1' INT
+read -r total < "\${0%/*}/duration"
+i=0
+while [ "$i" -lt "$total" ]; do
+  /bin/sleep 1
+  i=$((i + 1))
+  p=$((i * 99 / total))
+  printf '{"message_type":"status","seconds_elapsed":%s,"seconds_remaining":%s,"percent_done":0.%02d,"total_files":200,"files_done":%s,"total_bytes":52428800,"bytes_done":%s}\\n' "$i" "$((total - i))" "$p" "$((p * 2))" "$((p * 524288))"
+done
+printf '{"message_type":"summary","files_new":150,"files_changed":10,"files_unmodified":40,"data_added":20971520,"total_bytes_processed":52428800,"total_duration":%s.5,"snapshot_id":"%064d"}\\n' "$total" 7
+exit 0
+`,
+  )
+  writeFileSync(rclone, '#!/bin/sh\necho "rclone v1.70.0"\nexit 0\n')
+  for (const path of [restic, rclone]) chmodSync(path, 0o755)
+  chmodSync(dir, 0o755)
+  chmodSync(durationFile, 0o666)
+  return {
+    restic,
+    rclone,
+    setDuration: (seconds) => {
+      writeFileSync(durationFile, `${String(seconds)}\n`)
     },
   }
 }

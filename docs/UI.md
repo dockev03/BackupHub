@@ -49,13 +49,15 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Rappel visible : métadonnées uniquement, aucun contenu de fichier n'est lu.
 
 ### Jobs
-- Liste : nom, agent, destination, planification en clair (« Tous les jours à 03:00 »), prochaine exécution, dernier statut, activé.
-- Éditeur : sources (avec sélecteur basé sur le navigateur), exclusions, planification (préréglages + cron avancé avec aperçu des 5 prochaines exécutions), rétention (préréglages + valeurs fines), hooks (liste déroulante limitée aux hooks de l'agent), destination.
-- Actions : exécuter maintenant, activer/désactiver, dupliquer, supprimer.
+- Liste (04e) : nom, agent, destination, sources, limite d'envoi en clair (« 2 Mio/s de 08:00 à 19:00 (Jours ouvrés) »), dernier statut, progression en direct d'un run en cours, activé. Planification en clair et prochaine exécution : phase 05.
+- Éditeur (04e) : nom, agent et destination (choisis à la création, ensuite fixes), sources (un chemin absolu par ligne, ou « Créer un job avec cette sélection » depuis l'onglet Fichiers de l'agent), exclusions, activation, **limite d'envoi** (limite par défaut, plages horaires avec jours « Jours ouvrés », « Week-end », « Tous les jours » ou jour par jour, fuseau). Phase 05 : planification (préréglages + cron avancé avec aperçu des 5 prochaines exécutions), rétention, hooks (liste déroulante limitée aux hooks de l'agent).
+- Création : le mot de passe du dépôt est affiché une seule fois quand le job crée le dépôt.
+- Actions : exécuter maintenant, modifier, supprimer (04e) ; activer/désactiver depuis la liste et dupliquer : phase 05.
 
 ### Exécutions
-- Historique filtrable (agent, job, statut, période).
-- Détail : chronologie, statistiques Restic, snapshot, extrait de log, erreur.
+- Historique (04e) du plus récent au plus ancien, filtrable par agent et par job (dans l'adresse), « Charger plus ». Filtre par statut et période : à venir avec l'API.
+- Progression en temps réel des runs en cours (barre, octets, fichiers, temps restant) par l'événement SSE `run` ; bouton « Annuler » (administrateurs).
+- Détail : chronologie, statistiques Restic, snapshot, message de l'agent (avertissement ou erreur) ; extrait de log : phase 05.
 
 ### Destinations
 - Liste de cartes (nom, statut, dossier racine, client OAuth) et création guidée d'une destination Google Drive en deux étapes : client OAuth et dossier racine, puis autorisation. Actions (administrateurs) : tester (choix d'un agent en ligne, résultat selon les codes stables de l'API), autoriser ou ré-autoriser, renommer, supprimer avec confirmation. Le flux intégré n'est proposé que si `GET /api/v1/destinations/oauth/availability` répond `available` ; sinon (`public_url_missing`, `not_https`, `host_is_ip`) l'interface guide le repli `rclone authorize` (client OAuth « Application de bureau »). Après le flux, le navigateur revient sur `/destinations?oauth=ok|<code>&id=<destination>`.
