@@ -59,6 +59,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<JobRun> JobRuns => Set<JobRun>();
 
+    public DbSet<RepositoryStats> RepositoryStats => Set<RepositoryStats>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -263,6 +265,19 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // The sweep of lost runs reads the running ones only.
             run.HasIndex(r => new { r.Status, r.LastSeenAt });
             run.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<RepositoryStats>(stats =>
+        {
+            stats.ToTable("RepositoryStats");
+            stats.HasKey(s => s.Id);
+            stats.Property(s => s.Id).ValueGeneratedNever();
+            // The measures go with their repository (repositories are not deleted in this phase).
+            stats.HasOne<Repository>().WithMany().HasForeignKey(s => s.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            stats.HasOne<Tenant>().WithMany().HasForeignKey(s => s.TenantId).OnDelete(DeleteBehavior.Restrict);
+            stats.HasIndex(s => new { s.RepositoryId, s.CollectedAt });
+            stats.HasIndex(s => new { s.TenantId, s.CollectedAt });
+            stats.HasQueryFilter(s => s.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

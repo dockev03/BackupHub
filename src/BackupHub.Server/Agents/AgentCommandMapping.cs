@@ -38,6 +38,11 @@ internal static class AgentCommandMapping
             CorrelationId = outgoing.CorrelationId,
             SyncSchedule = ToSchedule(sync),
         },
+        GetRepositoryStatsRequest stats => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            GetRepositoryStats = new GetRepositoryStats { JobId = stats.JobId.ToString() },
+        },
         CancelRunRequest cancel => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
@@ -166,6 +171,19 @@ internal static class AgentCommandMapping
             return runId.Length <= RunIdMaxLength && Guid.TryParse(runId, out var parsed) && parsed != Guid.Empty
                 ? new AgentReply(status.Value, Message: message, RunId: parsed)
                 : null;
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.RepositoryStats)
+        {
+            var stats = response.RepositoryStats;
+            return new AgentReply(status.Value, Message: message, Stats: new RepositoryStatsReply(
+                stats.StoredBytes,
+                stats.UncompressedBytes,
+                stats.SnapshotCount,
+                stats.HasQuotaTotalBytes ? stats.QuotaTotalBytes : null,
+                stats.HasQuotaUsedBytes ? stats.QuotaUsedBytes : null,
+                stats.HasQuotaFreeBytes ? stats.QuotaFreeBytes : null,
+                stats.HasQuotaTrashedBytes ? stats.QuotaTrashedBytes : null));
         }
 
         if (response.ResultCase != CommandResponse.ResultOneofCase.Directory

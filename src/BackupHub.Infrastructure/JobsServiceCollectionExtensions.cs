@@ -20,6 +20,11 @@ public static class JobsServiceCollectionExtensions
         services.AddSingleton<IScheduleSync, ScheduleSync>();
         services.AddSingleton<LostRunSweeper>();
         services.AddHostedService(sp => sp.GetRequiredService<LostRunSweeper>());
+        services.AddScoped<EfStorageStats>();
+        services.AddScoped<IStorageStats>(sp => sp.GetRequiredService<EfStorageStats>());
+        services.AddSingleton<RepositoryStatsCollector>();
+        services.AddSingleton<IRepositoryStatsRequests>(sp => sp.GetRequiredService<RepositoryStatsCollector>());
+        services.AddHostedService(sp => sp.GetRequiredService<RepositoryStatsCollector>());
         return services;
     }
 }

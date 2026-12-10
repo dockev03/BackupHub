@@ -63,4 +63,11 @@ public sealed class AgentsOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:00:50", "00:10:00")]
     public TimeSpan DestinationTestTimeout { get; set; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// How long the server waits for <c>GetRepositoryStats</c>: the agent gives <c>restic stats</c> and
+    /// <c>rclone about</c> 10 min each (F13).
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:01:00", "01:00:00")]
+    public TimeSpan RepositoryStatsTimeout { get; set; } = TimeSpan.FromMinutes(25);
 }

@@ -593,6 +593,50 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.ToTable("Repositories", (string)null);
                 });
 
+            modelBuilder.Entity("BackupHub.Domain.Jobs.RepositoryStats", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CollectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<long?>("QuotaFreeBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("QuotaTotalBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("QuotaTrashedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("QuotaUsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("RepositoryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SnapshotCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("StoredBytes")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("UncompressedBytes")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RepositoryId", "CollectedAt");
+
+                    b.HasIndex("TenantId", "CollectedAt");
+
+                    b.ToTable("RepositoryStats", (string)null);
+                });
+
             modelBuilder.Entity("BackupHub.Domain.Tenants.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -978,6 +1022,21 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("DestinationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BackupHub.Domain.Jobs.RepositoryStats", b =>
+                {
+                    b.HasOne("BackupHub.Domain.Jobs.Repository", null)
+                        .WithMany()
+                        .HasForeignKey("RepositoryId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.HasOne("BackupHub.Domain.Tenants.Tenant", null)

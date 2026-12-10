@@ -125,4 +125,7 @@ public enum AuditAction
 
     /// <summary>A user asked to cancel a run; <c>Success</c> is the agent's acknowledgement. <c>Details.runId</c>, <c>Details.jobId</c>, <c>Details.result</c>.</summary>
     RunCancelRequested,
+
+    /// <summary>A user asked for a measure of a repository (F13); <c>Success</c> when it was asked to the agent. <c>Details.repositoryId</c>, <c>Details.result</c>.</summary>
+    RepositoryStatsRequested,
 }

@@ -39,6 +39,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IJobRuns jobRuns,
     IScheduleSync scheduleSync,
     IRunLiveEvents runEvents,
+    IRepositoryStatsRequests statsRequests,
     IAuditLog audit,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
@@ -476,6 +477,11 @@ internal sealed partial class AgentGatewayGrpcService(
                 tenantId, runId, jobId, agentId,
                 status == RunStatus.Running ? RunLiveKind.Started : RunLiveKind.Finished,
                 status, timeProvider.GetUtcNow(), null));
+            // A prune freed space: measure again now rather than at the next daily pass (F13).
+            if (status == RunStatus.Succeeded && jobEvent.Summary is { Pruned: true })
+            {
+                statsRequests.Request(tenantId, jobId);
+            }
         }
     }
 
