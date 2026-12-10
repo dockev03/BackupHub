@@ -12,6 +12,7 @@ using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
 using BackupHub.Server.Configuration;
+using BackupHub.Server.Destinations;
 using BackupHub.Server.Events;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -66,6 +67,7 @@ internal static class ServerSetup
             sp.GetRequiredService<IOptions<ServerOptions>>().Value,
             sp.GetRequiredService<IOptions<AgentsOptions>>().Value,
             builder.Environment.ContentRootPath));
+        services.AddBackupHubDestinations();
         services.AddSingleton<EnrollmentRateLimiter>();
         services.AddSingleton<DirectoryBrowseAuditThrottle>();
         services.AddAgentCertificateAuthentication();
@@ -153,6 +155,7 @@ internal static class ServerSetup
         app.MapServerInfoEndpoints();
         app.MapEnrollmentTokenEndpoints();
         app.MapAgentEndpoints();
+        app.MapDestinationEndpoints();
         app.MapServerEventsEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).
         app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();

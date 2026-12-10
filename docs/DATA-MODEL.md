@@ -77,10 +77,13 @@ L'état **en ligne / hors ligne** n'est pas stocké : il est calculé depuis le 
 | Champ | Type | Note |
 |---|---|---|
 | Id | uuid | |
-| Name | text | |
-| Type | enum | `GoogleDrive` (seul type v1) |
-| RootFolder | text | dossier racine dans le Drive, ex. `BackupHub` |
-| EncryptedRcloneConfig | bytea | client_id, client_secret, token JSON, chiffrés (Data Protection) |
+| TenantId | uuid | filtre global (S19) |
+| Name | text | 1 à 64 caractères, unique par tenant (sans tenir compte de la casse) |
+| Type | enum | `GoogleDrive` (seul type v1), stocké en texte |
+| RootFolder | text | chemin relatif dans le Drive (sans `/` initial ou final, ni `.` ni `..`), défaut `BackupHub` |
+| Status | enum | `Pending` (client OAuth saisi, pas de token) ou `Connected` (token stocké) ; seule une destination `Connected` est utilisable par un job |
+| EncryptedRcloneConfig | text | JSON `{clientId, clientSecret, scope, token?}` chiffré par Data Protection avec la sous-clé du tenant (purpose `destination-config`) ; Data Protection produit du texte, pas un `bytea` |
+| OAuthNonceHash | text? | SHA-256 du nonce du `state` OAuth en cours ; effacé au premier callback (usage unique, ADR-0016) |
 | CreatedAt / UpdatedAt | timestamptz | |
 
 ### Repository
