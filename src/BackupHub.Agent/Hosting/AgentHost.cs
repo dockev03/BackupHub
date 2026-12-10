@@ -79,7 +79,11 @@ public static class AgentHost
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<AgentExitStatus>();
         services.AddSingleton<ToolVersionDetector>();
+        services.AddSingleton(sp => new ScheduleStore(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory));
         services.AddSingleton<ScheduleState>();
+        services.AddSingleton(sp => new JobLocalState(
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory, sp.GetRequiredService<ILogger<JobLocalState>>()));
+        services.AddSingleton<CurrentJobSecretsClient>();
         services.AddSingleton<AgentHelloFactory>();
         services.AddSingleton<DiskUsageProbe>();
         services.AddSingleton<CertificateRenewer>();
@@ -93,9 +97,18 @@ public static class AgentHost
         services.AddSingleton<BackupExecutor>();
         services.AddSingleton<JobEventOutbox>();
         services.AddSingleton<RunCoordinator>();
+        services.AddSingleton<IRunStarter>(sp => sp.GetRequiredService<RunCoordinator>());
+        services.AddSingleton(sp => new JobScheduler(
+            sp.GetRequiredService<ScheduleState>(),
+            sp.GetRequiredService<IRunStarter>(),
+            sp.GetRequiredService<JobLocalState>(),
+            sp.GetRequiredService<CurrentJobSecretsClient>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<JobScheduler>>()));
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<AgentConnectionService>();
+        services.AddHostedService(sp => sp.GetRequiredService<JobScheduler>());
         // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.
         services.AddHostedService(sp => sp.GetRequiredService<RunCoordinator>());
     }

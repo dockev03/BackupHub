@@ -24,6 +24,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
 
     private readonly string _directory = Directory.CreateTempSubdirectory("bh-run-").FullName;
     private readonly JobEventOutbox _events = new(NullLogger<JobEventOutbox>.Instance);
+    private readonly JobLocalState _history = new();
     private readonly ConcurrentQueue<JobEvent> _sent = new();
     private readonly CancellationTokenSource _connection = new();
     private readonly DestinationTester _tester;
@@ -48,7 +49,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         var tools = new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance);
         var guard = new PathGuard([Root], BrowsingExclusions.Default(options.Value.DataDirectory));
         var executor = new BackupExecutor(options, tools, guard, NullLogger<BackupExecutor>.Instance) { StopGracePeriod = grace };
-        _runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
+        _runs = new RunCoordinator(executor, _events, _history, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
         _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), NullLogger<CommandDispatcher>.Instance);
         _pump = _events.PumpAsync(
@@ -80,12 +81,15 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         Directory.Delete(_directory, recursive: true);
     }
 
-    /// <summary>A fake restic: the repository exists, and <c>backup</c> runs <paramref name="backup"/>.</summary>
+    private string ForgetCalls => Path.Combine(_directory, "forget-calls");
+
+    /// <summary>A fake restic: the repository exists, <c>backup</c> runs <paramref name="backup"/>, <c>forget</c> records its arguments.</summary>
     private void FakeRestic(string backup) =>
         FakeTool.Script(_directory, "restic", $$"""
             for a in "$@"; do
               case "$a" in
                 snapshots) exit 0;;
+                forget) echo "$@" >> "{{ForgetCalls}}"; exit 0;;
                 backup)
                   {{backup}}
                   ;;
@@ -189,6 +193,55 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         events[2].Summary.DurationMs.Should().Be(1500);
         events[2].ErrorMessage.Should().BeEmpty();
         _runs.RunningRunId.Should().BeNull();
+    }
+
+    private static string SucceedingBackup => $"""
+        echo '{ResticOutputTests.SummaryLine}'
+        exit 0
+        """;
+
+    private async Task<List<string>> RunTwiceAsync(JobDefinition job)
+    {
+        for (var i = 0; i < 2; i++)
+        {
+            _sent.Clear();
+            await StartAsync(job: job);
+            (await FinishedRunAsync()).Last().Type.Should().Be(JobEventType.Succeeded);
+        }
+
+        return File.Exists(ForgetCalls) ? [.. await File.ReadAllLinesAsync(ForgetCalls, Ct)] : [];
+    }
+
+    [Fact]
+    public async Task AWeeklyPrune_IsDoneOnce_ThenWaitsAWeek_AndTheSuccessIsRecorded()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(SucceedingBackup);
+        var job = Job();
+        job.Retention = new RetentionPolicy { KeepLast = 2, PruneMode = PruneMode.Weekly };
+
+        var forgets = await RunTwiceAsync(job);
+
+        forgets.Should().HaveCount(2);
+        forgets[0].Should().EndWith("--keep-last=2 --keep-within=7d --prune");
+        forgets[1].Should().EndWith("--keep-last=2 --keep-within=7d", "pruned less than a week ago");
+        var history = _history.Get(JobId)!;
+        history.LastSuccess.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(30));
+        history.LastPrune.Should().BeBefore(history.LastSuccess!.Value);
+    }
+
+    [Fact]
+    public async Task APruneOnEachRun_IsDoneEveryTime_AndNoPolicyForgetsNothing()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(SucceedingBackup);
+        var job = Job();
+        job.Retention = new RetentionPolicy { KeepDaily = 7, PruneMode = PruneMode.EachRun };
+
+        (await RunTwiceAsync(job)).Should().AllSatisfy(f => f.Should().EndWith("--keep-daily=7 --keep-within=7d --prune"));
+
+        File.Delete(ForgetCalls);
+        (await RunTwiceAsync(Job())).Should().BeEmpty("no retention: everything is kept");
     }
 
     [Fact]

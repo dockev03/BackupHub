@@ -1,11 +1,21 @@
 using BackupHub.Agent.Jobs;
 using BackupHub.Contracts.V1;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace BackupHub.Agent.Tests.Jobs;
 
-/// <summary>Phase 05, sub-step 05a-1: the agent keeps the latest well-formed schedule and announces its revision.</summary>
-public sealed class ScheduleStateTests
+/// <summary>
+/// Phase 05, sub-steps 05a-1 and 05a-2: the agent keeps the latest well-formed schedule, stores it on disk and reads it
+/// back at start, so that it announces the same revision in <c>Hello</c> after a restart.
+/// </summary>
+public sealed class ScheduleStateTests : IDisposable
 {
+    private readonly string _directory = Directory.CreateTempSubdirectory("bh-schedule-").FullName;
+
+    public void Dispose() => Directory.Delete(_directory, recursive: true);
+
+    private ScheduleState Stored() => new(new ScheduleStore(_directory), NullLogger<ScheduleState>.Instance);
+
     private static readonly string Revision = new string('0', 31) + "f";
 
     private static SyncSchedule Schedule(string revision, params string[] jobIds)
@@ -73,5 +83,67 @@ public sealed class ScheduleStateTests
         var state = new ScheduleState();
 
         state.TryApply(Schedule(Revision, [.. Enumerable.Range(0, ScheduleState.MaxJobs + 1).Select(_ => Guid.NewGuid().ToString())]), out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void AnAcceptedSchedule_IsStored_AndReadBackAfterARestart()
+    {
+        var id = Guid.NewGuid().ToString();
+        var schedule = Schedule(Revision, id);
+        schedule.Jobs[0].Cron = "*/5 * * * *";
+        schedule.Jobs[0].Timezone = "Europe/Paris";
+        Stored().TryApply(schedule, out _).Should().BeTrue();
+
+        var restarted = Stored();
+
+        restarted.Revision.Should().Be(Revision, "Hello announces it: the server sends nothing if it did not change");
+        restarted.Jobs.Should().ContainSingle().Which.Should().Be(schedule.Jobs[0]);
+        if (!OperatingSystem.IsWindows())
+        {
+            File.GetUnixFileMode(Path.Combine(_directory, ScheduleStore.FileName)).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    [Fact]
+    public void ARefusedSchedule_DoesNotReplaceTheStoredOne()
+    {
+        Stored().TryApply(Schedule(Revision, Guid.NewGuid().ToString()), out _).Should().BeTrue();
+        Stored().TryApply(Schedule("bad"), out _).Should().BeFalse();
+
+        Stored().Revision.Should().Be(Revision);
+    }
+
+    [Fact]
+    public void AnUnreadableStoredSchedule_IsIgnored_TheServerSendsItAgain()
+    {
+        File.WriteAllBytes(Path.Combine(_directory, ScheduleStore.FileName), [0xFF, 0xFF, 0xFF, 0x01]);
+
+        var state = Stored();
+
+        state.Revision.Should().BeEmpty();
+        state.TryApply(Schedule(Revision), out _).Should().BeTrue("the next schedule replaces the file");
+        Stored().Revision.Should().Be(Revision);
+    }
+
+    [Fact]
+    public void AStoredScheduleThatBreaksTheRules_IsIgnored()
+    {
+        var id = Guid.NewGuid().ToString();
+        new ScheduleStore(_directory).Save(Schedule(Revision, id, id));
+
+        Stored().Revision.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Changed_IsRaised_OnlyForAnAcceptedSchedule()
+    {
+        var state = new ScheduleState();
+        var raised = 0;
+        state.Changed += (_, _) => raised++;
+
+        state.TryApply(Schedule("bad"), out _);
+        state.TryApply(Schedule(Revision), out _);
+
+        raised.Should().Be(1);
     }
 }
