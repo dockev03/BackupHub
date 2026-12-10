@@ -30,6 +30,9 @@ public sealed class Repository
 
     public DateTimeOffset CreatedAt { get; private init; }
 
+    /// <summary>When a run first created the repository with <c>restic init</c>; null until then.</summary>
+    public DateTimeOffset? InitializedAt { get; private set; }
+
     public static string PathFor(string rootFolder, Guid agentId)
     {
         ArgumentException.ThrowIfNullOrEmpty(rootFolder);
@@ -51,4 +54,17 @@ public sealed class Repository
     }
 
     public void MarkRevealed(DateTimeOffset now) => PasswordRevealedAt = now.ToUniversalTime();
+
+    /// <summary>A run reported that it created the repository (<c>restic init</c>). The first report wins.</summary>
+    /// <returns>True when this report was the first.</returns>
+    public bool MarkInitialized(DateTimeOffset at)
+    {
+        if (InitializedAt is not null)
+        {
+            return false;
+        }
+
+        InitializedAt = at.ToUniversalTime();
+        return true;
+    }
 }

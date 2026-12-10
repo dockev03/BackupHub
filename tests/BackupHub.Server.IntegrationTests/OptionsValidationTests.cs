@@ -80,6 +80,21 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
         start.Should().Throw<OptionsValidationException>().WithMessage("*TrustedProxies*");
     }
 
+    [Theory]
+    [InlineData("00:01:00")]
+    [InlineData("2.00:00:00")]
+    public async Task LostAfter_OutOfRange_PreventsStartup(string lostAfter)
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Runs:LostAfter"] = lostAfter,
+        });
+
+        var start = () => factory.CreateClient();
+
+        start.Should().Throw<OptionsValidationException>().WithMessage("*LostAfter*");
+    }
+
     private static AgentsOptionsValidator AgentsValidator() => new(Options.Create(new UiOptions()));
 
     [Fact]

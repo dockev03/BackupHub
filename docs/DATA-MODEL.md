@@ -99,7 +99,7 @@ Un dépôt Restic par couple (Agent, Destination).
 | EncryptedPassword | text | 32 octets aléatoires en base64url, chiffrés par Data Protection avec la sous-clé du tenant (purpose `repository-password`) ; Data Protection produit du texte |
 | PasswordRevealedAt | timestamptz? | dernière révélation (TOTP, auditée) |
 | CreatedAt | timestamptz | |
-| InitializedAt | timestamptz? | `restic init` réussi (ajouté avec les runs, 04d) |
+| InitializedAt | timestamptz? | premier run réussi qui a créé le dépôt (`restic init`), depuis 04d-1 |
 
 Créé avec le premier job d'un couple (agent, destination), jamais supprimé par l'application en v1.
 
@@ -126,18 +126,20 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | Champ | Type | Note |
 |---|---|---|
 | Id | uuid | `run_id` généré par l'agent |
-| JobId / AgentId | uuid | |
+| TenantId | uuid | filtre global (S19) |
+| JobId / AgentId | uuid | pas de clé étrangère vers le job : un job supprimé garde son historique |
 | Trigger | enum | `Scheduled`, `Manual` |
 | Status | enum | `Running`, `Succeeded`, `Failed`, `Cancelled`, `Lost` |
-| StartedAt / FinishedAt | timestamptz | |
-| SnapshotId | text? | id Restic |
-| FilesNew / FilesChanged / FilesUnmodified | bigint | |
-| DataAddedBytes / TotalBytesProcessed | bigint | |
-| DurationMs | bigint | |
-| ErrorMessage | text? | sans secret |
-| LogExcerpt | text? | dernières lignes, tronqué |
+| StartedAt / FinishedAt | timestamptz | heure de l'agent (heure du serveur si absente ou trop en avance) |
+| LastSeenAt | timestamptz | heure serveur de la dernière nouvelle (événement, heartbeat qui nomme le run) |
+| SnapshotId | text? | id Restic (run réussi) |
+| FilesNew / FilesChanged / FilesUnmodified | bigint? | run réussi |
+| DataAddedBytes / TotalBytesProcessed | bigint? | run réussi |
+| DurationMs | bigint? | résumé restic, sinon écart entre début et fin |
+| ErrorMessage | text? | message de l'agent, sans secret : erreur, ou avertissement d'un run réussi ; 1 024 caractères au plus |
+| LogExcerpt | text? | dernières lignes, tronqué ; phase 05 (pas encore stocké) |
 
-Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis un délai configurable.
+Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cancelled` une seule fois ; un événement final sans début crée le run terminé. Statut `Lost` : run `Running` sans nouvelles depuis `BackupHub:Runs:LostAfter` (10 min par défaut) ; une nouvelle tardive le remet en `Running` ou le termine.
 
 ### AuditEntry
 

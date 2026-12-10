@@ -56,6 +56,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<Repository> Repositories => Set<Repository>();
 
+    public DbSet<JobRun> JobRuns => Set<JobRun>();
+
     protected override void OnModelCreating(ModelBuilder builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -226,6 +228,27 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             repository.HasIndex(r => r.DestinationId);
             repository.HasIndex(r => r.TenantId);
             repository.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<JobRun>(run =>
+        {
+            run.ToTable("JobRuns");
+            run.HasKey(r => r.Id);
+            // The agent's run_id: a second creation of the same run fails on the key (idempotence).
+            run.Property(r => r.Id).ValueGeneratedNever();
+            run.Property(r => r.Trigger).HasConversion<string>().HasMaxLength(16);
+            run.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+            run.Property(r => r.SnapshotId).HasMaxLength(RunSummary.SnapshotIdMaxLength);
+            run.Property(r => r.ErrorMessage).HasMaxLength(JobRun.MessageMaxLength);
+            // No key to the job: a deleted job keeps its history. Agents are never deleted (revoked only).
+            run.HasOne<Agent>().WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.Restrict);
+            run.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            run.HasIndex(r => new { r.TenantId, r.StartedAt });
+            run.HasIndex(r => new { r.JobId, r.StartedAt });
+            run.HasIndex(r => new { r.AgentId, r.StartedAt });
+            // The sweep of lost runs reads the running ones only.
+            run.HasIndex(r => new { r.Status, r.LastSeenAt });
+            run.HasQueryFilter(r => r.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

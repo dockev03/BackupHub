@@ -76,7 +76,8 @@ public interface IBackupJobs
 }
 
 /// <summary>A restic repository as the API shows it: never the password.</summary>
-public sealed record RepositoryDto(Guid Id, Guid AgentId, Guid DestinationId, string Path, DateTimeOffset CreatedAt, DateTimeOffset? PasswordRevealedAt);
+/// <param name="InitializedAt">When a run first created it with <c>restic init</c>; null until then.</param>
+public sealed record RepositoryDto(Guid Id, Guid AgentId, Guid DestinationId, string Path, DateTimeOffset CreatedAt, DateTimeOffset? PasswordRevealedAt, DateTimeOffset? InitializedAt);
 
 /// <summary>Repositories of the tenant in scope (S19).</summary>
 public interface IRepositories

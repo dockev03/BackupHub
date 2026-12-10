@@ -269,7 +269,7 @@ Dans le `.proto`, les valeurs d'énumération portent le préfixe de leur type (
 
 ### Runs (`RunJobNow`, `CancelRun`)
 
-Depuis la sous-étape 04c-2 (côté agent ; envoi par le serveur et stockage des `JobRun` en 04d).
+Depuis la sous-étape 04c-2 (côté agent) et 04d-1 (envoi par le serveur, stockage des `JobRun`).
 
 - **Un run à la fois par agent, sans file d'attente** (décision 04c) : un `RunJobNow` reçu pendant un run, même pour le même job, reçoit `ERROR_BUSY`. Le run ne prend aucune des 4 places de requêtes : la réponse `RunAccepted { run_id }` part dès le démarrage, la suite arrive en `JobEvent` (`STARTED`, `PROGRESS`, puis `SUCCEEDED`, `FAILED` ou `CANCELLED`, déclencheur `MANUAL`).
 - **Refus immédiats** : `JobDefinition` absente ou `job_id` qui n'est pas un GUID -> `ERROR_INVALID` ; job désactivé -> `ERROR_DISABLED`. Les sources et exclusions sont contrôlées par l'exécuteur (liens résolus, voir PHASE-04, notes 4c-1) : un refus termine le run en `FAILED` avec un message citant la source.
@@ -277,6 +277,15 @@ Depuis la sous-étape 04c-2 (côté agent ; envoi par le serveur et stockage des
 - **`Heartbeat.running_run_id`** : le run en cours, vide sinon ; il disparaît après la mise en file de l'événement final.
 - **`CancelRun`** : `run_id` qui n'est pas un GUID -> `ERROR_INVALID` ; autre que le run en cours (ou run terminé) -> `ERROR_NOT_FOUND` ; sinon `Ack`, puis `CANCELLED`. Sous Linux et macOS, restic reçoit `SIGINT` (il libère son verrou et arrête rclone) puis l'arbre de processus est tué après 10 s ; sous Windows, l'arbre est tué aussitôt. Le dépassement d'un timeout tue toujours aussitôt. L'arrêt du service agent annule de même le run en cours.
 - **Côté serveur (04c-2)** : `job_event` est accepté à tout moment après `Hello` et journalisé (run, job, type ; jamais le message d'erreur) ; un événement illisible (`run_id` ou `job_id` qui n'est pas un GUID, type ou déclencheur inconnu ou non renseigné) est ignoré et journalisé en `Warning`, **le flux reste ouvert**.
+
+#### Envoi et stockage côté serveur (04d-1)
+
+- **`POST /api/v1/jobs/{id}/run`** (administrateurs) : le serveur envoie `RunJobNow` avec la `JobDefinition` du job (champs 1 à 5 et 11, **aucun secret**) à l'agent du job, dans le tenant de la session, et attend la réponse pendant `CommandTimeout`. `RunAccepted` -> **202** (`{ runId }`, en-tête `Location: /api/v1/runs/{runId}`) et le `JobRun` est créé aussitôt (`Running`, `Manual`). Refus : job inconnu ou d'un autre tenant -> 404 ; job désactivé (vérifié avant l'envoi, ou `ERROR_DISABLED`) -> 409 `job_disabled` ; `ERROR_BUSY` (un run est en cours) -> 409 `run_in_progress` ; agent hors ligne ou flux fermé -> 409 `agent_offline` ; timeout -> 504 ; file pleine -> 503 ; autre refus ou réponse illisible (`run_id` qui n'est pas un GUID, `Ack` au lieu de `RunAccepted`, `RunAccepted` joint à une erreur) -> 502 `agent_error`.
+- **`POST /api/v1/runs/{id}/cancel`** (administrateurs) : run inconnu ou d'un autre tenant -> 404 ; run qui n'est pas `Running` -> 409 `run_not_running` sans rien envoyer ; sinon `CancelRun` : `Ack` -> **202** (le run se termine par `CANCELLED`), `ERROR_NOT_FOUND` (l'agent ne fait plus tourner ce run) -> 409 `run_not_running` ; les autres échecs comme ci-dessus.
+- **Audit** : `RunStarted` et `RunCancelRequested` dès que la requête a atteint le flux de l'agent (`Success` = accepté ; `Details.jobId`, `Details.runId`, `Details.result`).
+- **Stockage idempotent** (clé `run_id` + type) : `STARTED` crée le run ou ne change rien ; `SUCCEEDED`, `FAILED` et `CANCELLED` le terminent une seule fois (un deuxième événement final est ignoré) ou le créent terminé si son début a été perdu ; `RunAccepted` et `STARTED` peuvent arriver dans les deux ordres (une création concurrente perd sur la clé primaire et s'applique au gagnant). `PROGRESS` n'est pas stocké. L'heure d'un événement est celle de l'agent, sauf si elle est absente ou à plus de 5 min dans le futur (heure du serveur). Le message (erreur, ou avertissement d'un run réussi) est borné à 1 024 caractères et n'est jamais journalisé. Un `SUCCEEDED` avec `repository_initialized` date `Repository.InitializedAt` (la première fois).
+- **Contrôle d'appartenance** : un événement n'est enregistré que pour un job de l'agent du certificat, dans son tenant ; un run déjà connu doit avoir le même job et le même agent. Sinon l'événement est ignoré et journalisé en `Warning`, **le flux reste ouvert** (S3, S19). Un run déjà connu reste mis à jour si son job a été supprimé depuis (l'historique est gardé).
+- **État `Lost`** : chaque événement et chaque `Heartbeat` dont `running_run_id` désigne le run en mettent à jour `LastSeenAt`. Toutes les minutes, le serveur passe en `Lost` les runs `Running` sans nouvelles depuis `BackupHub:Runs:LostAfter` (10 min par défaut, de 2 min à 24 h), tenant par tenant, en une seule instruction (une fin enregistrée entre-temps n'est jamais écrasée). Une nouvelle tardive l'emporte : un `Heartbeat` qui nomme le run, ou un nouveau `STARTED`, le remet en `Running` ; un événement final le termine.
 
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
 
@@ -286,7 +295,7 @@ Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGat
 
 - **File d'envoi par flux** : chaque flux `Connect` ouvert a une file bornée ; une tâche unique l'écrit sur le flux après le `Welcome` (gRPC n'autorise qu'une écriture à la fois). Au-delà de 32 requêtes en attente sur un flux, la requête est refusée sans attendre (HTTP 503).
 - **`correlation_id`** : un GUID généré par le serveur (32 caractères hexadécimaux), jamais repris d'une requête HTTP. Une réponse dont l'identifiant est vide, dépasse 64 caractères ou n'attend plus rien (arrivée après le timeout, ou inconnue) est ignorée et journalisée en `Debug`, sans le chemin.
-- **Timeout** : `BackupHub:Agents:CommandTimeout` (10 s par défaut), `BackupHub:Agents:DestinationTestTimeout` (60 s par défaut, 50 s au moins) pour `TestDestination` ; la requête échoue alors (HTTP 504), sa place est libérée, et sa réponse tardive est ignorée.
+- **Timeout** : `BackupHub:Agents:CommandTimeout` (10 s par défaut ; aussi `RunJobNow` et `CancelRun`, auxquels l'agent répond aussitôt), `BackupHub:Agents:DestinationTestTimeout` (60 s par défaut, 50 s au moins) pour `TestDestination` ; la requête échoue alors (HTTP 504), sa place est libérée, et sa réponse tardive est ignorée.
 - **Fin du flux** (remplacé, révoqué, muet ou fermé par l'agent) : toutes les requêtes en attente échouent aussitôt (HTTP 409), la file est fermée.
 - **Tenant** : l'agent est cherché dans le registre avec le tenant de la session (S19) ; un agent d'un autre tenant est « hors ligne » pour elle, et l'API répond 404 avant même ce point.
 - **Réponse illisible** (statut ou type d'entrée inconnu, résultat d'un autre type, plus de 500 entrées, chemin différent de celui demandé, nom vide ou contenant un caractère nul, taille négative, jeton de plus de 2 048 caractères, résultat joint à une erreur) : la requête échoue (HTTP 502), journalisée en `Warning` ; **le flux reste ouvert**, un agent fautif ne fait échouer que sa requête.
@@ -465,6 +474,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Progression d'un run (`PROGRESS`) | 1 par seconde au plus |
 | Arrêt d'un run annulé (Linux, macOS) | `SIGINT`, puis kill de l'arbre après 10 s ; Windows : kill immédiat |
 | `JobEvent` gardés hors connexion | 64, en mémoire (hors `PROGRESS`) |
+| Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
 

@@ -119,4 +119,10 @@ public enum AuditAction
 
     /// <summary>An agent asked for a job's secrets (granted, or refused with <c>Details.reason</c>). <c>Details.jobId</c>, <c>Details.runId</c>.</summary>
     JobSecretsIssued,
+
+    /// <summary>A user started a job now; <c>Success</c> is the agent's acceptance. <c>Details.jobId</c>, <c>Details.runId</c> when accepted, <c>Details.result</c>.</summary>
+    RunStarted,
+
+    /// <summary>A user asked to cancel a run; <c>Success</c> is the agent's acknowledgement. <c>Details.runId</c>, <c>Details.jobId</c>, <c>Details.result</c>.</summary>
+    RunCancelRequested,
 }

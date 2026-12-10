@@ -9,6 +9,7 @@ using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
+using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Destinations;
 using Google.Protobuf;
@@ -35,6 +36,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IAgentSecretGrants secretGrants,
     IDestinationSecrets destinationSecrets,
     IJobSecrets jobSecrets,
+    IJobRuns jobRuns,
     IAuditLog audit,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
@@ -43,7 +45,7 @@ internal sealed partial class AgentGatewayGrpcService(
     internal const string ReplacedMessage = "Replaced by a newer connection of the same agent.";
     internal const string RevokedMessage = "Agent revoked.";
     internal const string SilentMessage = "No message within the offline delay.";
-    private const int RunIdMaxLength = 64;
+    private const int RunIdMaxLength = AgentCommandMapping.RunIdMaxLength;
 
     public override async Task Connect(IAsyncStreamReader<AgentMessage> requestStream, IServerStreamWriter<ServerMessage> responseStream, ServerCallContext context)
     {
@@ -120,12 +122,18 @@ internal sealed partial class AgentGatewayGrpcService(
                                 throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
                             }
 
+                            if (Guid.TryParse(message.Heartbeat.RunningRunId, out var runningRunId))
+                            {
+                                // News of the running run: it is not lost.
+                                await jobRuns.ReportRunningAsync(agentId, runningRunId, stream.Token);
+                            }
+
                             break;
                         case AgentMessage.PayloadOneofCase.Response:
                             HandleResponse(agentId, connection, message.Response);
                             break;
                         case AgentMessage.PayloadOneofCase.JobEvent:
-                            HandleJobEvent(agentId, message.JobEvent);
+                            await HandleJobEventAsync(agentId, message.JobEvent, stream.Token);
                             break;
                         default:
                             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
@@ -394,15 +402,17 @@ internal sealed partial class AgentGatewayGrpcService(
     }
 
     /// <summary>
-    /// Logged only in this sub-step (04c-2): runs are stored in 04d. An unreadable event is ignored, like an unreadable
-    /// answer: the stream stays open. Neither the error message nor the summary is logged.
+    /// Records the run from the event, idempotently (PROTOCOL.md: key <c>run_id</c> + type). The job must be one of the
+    /// agent named by the certificate, in its tenant (S3, S19). An unreadable or refused event is ignored, like an
+    /// unreadable answer: the stream stays open. Neither the error message nor the summary is logged; <c>PROGRESS</c>
+    /// is not stored.
     /// </summary>
-    private void HandleJobEvent(Guid agentId, JobEvent jobEvent)
+    private async Task HandleJobEventAsync(Guid agentId, JobEvent jobEvent, CancellationToken cancellationToken)
     {
         if (jobEvent.RunId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.RunId, out var runId)
             || jobEvent.JobId.Length > RunIdMaxLength || !Guid.TryParse(jobEvent.JobId, out var jobId)
             || jobEvent.Type == JobEventType.Unspecified || !Enum.IsDefined(jobEvent.Type)
-            || jobEvent.Trigger == RunTrigger.Unspecified || !Enum.IsDefined(jobEvent.Trigger))
+            || jobEvent.Trigger == Contracts.V1.RunTrigger.Unspecified || !Enum.IsDefined(jobEvent.Trigger))
         {
             LogInvalidJobEvent(logger, agentId);
             return;
@@ -414,7 +424,32 @@ internal sealed partial class AgentGatewayGrpcService(
             return;
         }
 
-        LogJobEvent(logger, agentId, jobId, runId, jobEvent.Type);
+        var recorded = await jobRuns.RecordEventAsync(agentId, ToRunEvent(runId, jobId, jobEvent), cancellationToken);
+        if (recorded == RunEventOutcome.Refused)
+        {
+            LogRefusedJobEvent(logger, agentId, jobId, runId);
+            return;
+        }
+
+        LogJobEvent(logger, agentId, jobId, runId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
+    }
+
+    private static JobRunEvent ToRunEvent(Guid runId, Guid jobId, JobEvent jobEvent)
+    {
+        var status = jobEvent.Type switch
+        {
+            JobEventType.Started => RunStatus.Running,
+            JobEventType.Succeeded => RunStatus.Succeeded,
+            JobEventType.Failed => RunStatus.Failed,
+            _ => RunStatus.Cancelled,
+        };
+        var trigger = jobEvent.Trigger == Contracts.V1.RunTrigger.Scheduled ? Domain.Jobs.RunTrigger.Scheduled : Domain.Jobs.RunTrigger.Manual;
+        var summary = status == RunStatus.Succeeded && jobEvent.Summary is { } s
+            ? Domain.Jobs.RunSummary.TryCreate(s.SnapshotId, s.FilesNew, s.FilesChanged, s.FilesUnmodified, s.DataAddedBytes, s.TotalBytesProcessed, s.DurationMs)
+            : null;
+        var message = status is RunStatus.Failed or RunStatus.Succeeded ? jobEvent.ErrorMessage : null;
+        var initialized = status == RunStatus.Succeeded && jobEvent.Summary is { RepositoryInitialized: true };
+        return new JobRunEvent(runId, jobId, trigger, status, jobEvent.TimestampUnixMs, summary, message, initialized);
     }
 
     /// <summary>Disks are validated and bounded; they are not stored in this phase.</summary>
@@ -460,8 +495,11 @@ internal sealed partial class AgentGatewayGrpcService(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of job {JobId}, which is not one of its jobs: refused")]
     private static partial void LogJobSecretsRefused(ILogger logger, Guid agentId, Guid jobId);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}, job {JobId}: run {RunId} {Type}")]
-    private static partial void LogJobEvent(ILogger logger, Guid agentId, Guid jobId, Guid runId, JobEventType type);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}, job {JobId}: run {RunId} {Type} (already known: {Replayed})")]
+    private static partial void LogJobEvent(ILogger logger, Guid agentId, Guid jobId, Guid runId, JobEventType type, bool replayed);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an event of run {RunId} for job {JobId}, which is not one of its jobs or runs: ignored, the stream stays open")]
+    private static partial void LogRefusedJobEvent(ILogger logger, Guid agentId, Guid jobId, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Agent {AgentId}, job {JobId}: run {RunId} in progress")]
     private static partial void LogJobProgress(ILogger logger, Guid agentId, Guid jobId, Guid runId);

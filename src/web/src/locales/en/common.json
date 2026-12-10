@@ -405,7 +405,9 @@
       "JobDeleted": "Backup job deleted",
       "RepositoryCreated": "Repository created",
       "RepositoryPasswordRevealed": "Repository password revealed",
-      "JobSecretsIssued": "Job secrets sent to an agent"
+      "JobSecretsIssued": "Job secrets sent to an agent",
+      "RunStarted": "Run started",
+      "RunCancelRequested": "Run cancellation requested"
     },
     "total_one": "{{count}} event"
   },

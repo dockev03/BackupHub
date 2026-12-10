@@ -54,5 +54,5 @@ internal sealed class EfRepositories(
     }
 
     private static RepositoryDto ToDto(Repository repository) =>
-        new(repository.Id, repository.AgentId, repository.DestinationId, repository.Path, repository.CreatedAt, repository.PasswordRevealedAt);
+        new(repository.Id, repository.AgentId, repository.DestinationId, repository.Path, repository.CreatedAt, repository.PasswordRevealedAt, repository.InitializedAt);
 }

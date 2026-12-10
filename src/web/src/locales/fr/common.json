@@ -405,7 +405,9 @@
       "JobDeleted": "Job supprimé",
       "RepositoryCreated": "Dépôt créé",
       "RepositoryPasswordRevealed": "Mot de passe de dépôt affiché",
-      "JobSecretsIssued": "Secrets de job transmis à un agent"
+      "JobSecretsIssued": "Secrets de job transmis à un agent",
+      "RunStarted": "Exécution lancée",
+      "RunCancelRequested": "Annulation d'exécution demandée"
     },
     "total_one": "{{count}} événement"
   },
