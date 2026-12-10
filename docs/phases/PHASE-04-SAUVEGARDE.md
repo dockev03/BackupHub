@@ -45,7 +45,8 @@ Configurer une destination Google Drive, créer un job, le lancer manuellement d
 | 04b | `BackupJob` et CRUD (sans planification), `Repository` et mot de passe Restic, `GetJobSecrets` |
 | 04c-1 | Exécuteur restic de l'agent : secrets, contrôle des sources, séquence restic, lecture de la sortie JSON |
 | 04c-2 | Contrat `RunJobNow`/`CancelRun`/`JobEvent`, file à un run, progression limitée à 1/s, annulation |
-| 04d | `RunJobNow`, annulation, stockage idempotent des `JobRun`, bande passante (F12) |
+| 04d-1 | `RunJobNow` et `CancelRun` côté serveur (API auditée), stockage idempotent des `JobRun`, état `Lost` |
+| 04d-2 | Bande passante (F12), API de lecture des runs |
 | 04e | Front : Jobs et Exécutions, `docs/RESTORE-MANUAL.md`, tag `v0.4.0` |
 
 Décisions du découpage :
@@ -53,6 +54,7 @@ Décisions du découpage :
 - Les secrets d'une destination ne transitent jamais par le flux serveur -> agent (SECURITY S5) : `TestDestination` ne porte que l'identifiant de la destination, l'agent appelle ensuite `GetDestinationSecrets` (04a-2).
 - Le callback OAuth est anonyme et authentifié par le seul `state` (ADR-0016).
 - `RunJobNow` embarque une `JobDefinition` complète ; `SyncSchedule` reste en phase 05.
+- 04d est redécoupée en 04d-1 et 04d-2 (règle des 3 fonctionnalités : F12 touche le domaine, l'API, le contrat et l'agent) ; l'API de lecture des runs (`GET /api/v1/runs`, `GET /api/v1/runs/{id}`) va en 04d-2.
 - 04c est redécoupée en 04c-1 et 04c-2 (règle des 3 fonctionnalités ; le serveur ferme aujourd'hui le flux sur un message inconnu, donc aucun `JobEvent` n'est envoyé avant 04c-2).
 - Les critères qui exigent un vrai Google Drive (test réussi, sauvegarde Linux et Windows, déduplication, débit à plus ou moins 10 %) sont couverts en CI par de faux `rclone` et `restic`, puis **validés à la main** par le propriétaire de l'instance.
 
@@ -125,6 +127,16 @@ Décisions du découpage :
 - **Tests** : `RunCoordinatorTests` (faux restic : séquence STARTED -> PROGRESS -> SUCCEEDED, `ERROR_BUSY`, `CancelRun` par `SIGINT` puis CANCELLED, restic qui ignore `SIGINT` tué après le délai, arrêt de l'agent, secrets refusés, source hors racine sans appel de secrets, refus `ERROR_INVALID`/`ERROR_DISABLED`), `JobEventsTests` (file hors connexion, remplacement de la progression, écriture échouée, limite, limiteur 1/s sur une horloge manuelle, résumé), `ChildProcessRunnerTests` (signal puis sortie propre, kill après le délai, timeout immédiat), `AgentGatewayTests.Connect_JobEvents_AreLogged_AndNeverCloseTheStream`.
 - **Reste à faire en 04d** : envoi de `RunJobNow` et `CancelRun` par le serveur (API et UI), stockage idempotent des `JobRun`, état `Lost` (à partir de `running_run_id`), bande passante (F12).
 
+### Notes de la sous-étape 4d-1
+
+- **Envoi** (`ConnectedAgents.RunJobNowAsync`/`CancelRunAsync`, `AgentCommandMapping`) : `RunJobNow` porte la `JobDefinition` construite depuis le job (champs 1 à 5 et 11, jamais un secret), `CancelRun` le `run_id`. Réponses attendues : `RunAccepted` (GUID non nul) ou `Ack` ; toute autre forme fait échouer la requête en 502, le flux reste ouvert. Timeout `CommandTimeout` (l'agent répond dès le démarrage).
+- **API** (`src/BackupHub.Server/Jobs/RunEndpoints`) : `POST /api/v1/jobs/{id}/run` (202 et `runId`, 409 `job_disabled`/`run_in_progress`/`agent_offline`) et `POST /api/v1/runs/{id}/cancel` (202, 409 `run_not_running`), administrateurs, auditées (`RunStarted`, `RunCancelRequested`) dès que la requête atteint le flux. Le run est créé dès `RunAccepted`, avant son `STARTED`.
+- **Stockage** (`Domain/Jobs/JobRun`, `Infrastructure/Jobs/EfJobRuns`, migration `AddJobRuns`) : transitions idempotentes du domaine (fin appliquée une fois, run créé terminé si son début manque, `Lost` repris par une nouvelle tardive) ; course `RunAccepted`/`STARTED` réglée par la clé primaire ; pas de clé étrangère vers le job (historique gardé) ; `PROGRESS` non stocké (relais temps réel en 04e). Le gateway vérifie que le job appartient à l'agent du certificat et qu'un run connu a le même job et le même agent.
+- **`Lost`** (`LostRunSweeper`, `RunsOptions`) : `LastSeenAt` mis à jour par les événements et par `Heartbeat.running_run_id` ; balayage toutes les minutes, tenant par tenant (aucun contournement du filtre), en une instruction `UPDATE` qui ne touche que les runs encore `Running` ; `BackupHub:Runs:LostAfter` 10 min par défaut (2 min à 24 h, validé au démarrage).
+- **Ajout** : `Repository.InitializedAt`, daté par le premier `SUCCEEDED` dont le résumé porte `repository_initialized` (annoncé pour 04d dans `DATA-MODEL.md`), exposé dans `RepositoryDto`.
+- **Tests** : `JobRunTests` et `RepositoryTests` (domaine), `RunTests` (envoi de la définition sans secret, refus avant envoi, codes de l'agent, annulation, événements rejoués, run connu par sa fin, événements d'un autre agent, d'un autre tenant ou d'un autre job ignorés sans fermer le flux, `Lost` puis reprise par heartbeat et fin tardive, `RunAccepted` et `STARTED` concurrents), `StartupValidationTests.LostAfter_OutOfRange_PreventsStartup`.
+- **Reste à faire en 04d-2** : F12 (limite par job, plages horaires, `--limit-upload` calculé au démarrage du run), `GET /api/v1/runs` et `GET /api/v1/runs/{id}`. **En 04e** : boutons « Exécuter maintenant » et « Annuler », progression en temps réel (relais des `PROGRESS`).
+
 ## Critères d'acceptation
 
 - [ ] Destination Google Drive créée via le flux OAuth intégré, test réussi.
@@ -132,7 +144,7 @@ Décisions du découpage :
 - [ ] Deuxième exécution sans changement : `DataAddedBytes` proche de zéro (déduplication).
 - [ ] Le dépôt est restaurable **sans BackupHub** avec `restic` + `rclone` + le mot de passe révélé (procédure écrite dans `docs/RESTORE-MANUAL.md`).
 - [ ] Aucun secret visible dans `ps`, dans les logs agent ou serveur, ni sur le disque de l'agent en dehors du cache prévu (phase 05).
-- [ ] Annulation d'un run en cours fonctionnelle (agent : 04c-2, `RunCoordinatorTests` ; reste l'envoi par le serveur en 04d).
+- [ ] Annulation d'un run en cours fonctionnelle (agent : 04c-2, `RunCoordinatorTests` ; serveur : 04d-1, `RunTests.Cancel_SendsCancelRun_ForARunningRunOnly` ; reste le bouton de l'UI en 04e et une vérification de bout en bout).
 - [x] Un job dont une source sort des racines autorisées est refusé côté serveur et côté agent (serveur : 04b, `JobTests` ; agent : 04c-1, `BackupExecutorTests`).
 - [ ] Une limite de bande passante est respectée à ±10 % sur un envoi de test.
 - [ ] Aucune logique spécifique Google Drive en dehors de l'adaptateur de destination (prépare F10).
