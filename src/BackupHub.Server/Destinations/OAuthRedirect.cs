@@ -29,13 +29,9 @@ internal static class OAuthRedirect
             return Unavailable("host_is_ip", scope);
         }
 
-        var builder = new UriBuilder(publicUrl)
-        {
-            Path = publicUrl.AbsolutePath.TrimEnd('/') + CallbackPath,
-            Query = string.Empty,
-            Fragment = string.Empty,
-        };
-        return new OAuthAvailability(true, null, builder.Uri, scope);
+        // GetLeftPart drops a default port: Google compares the redirect URI with the registered one as text.
+        var redirect = new Uri(publicUrl.GetLeftPart(UriPartial.Authority) + publicUrl.AbsolutePath.TrimEnd('/') + CallbackPath);
+        return new OAuthAvailability(true, null, redirect, scope);
     }
 
     private static OAuthAvailability Unavailable(string reason, string scope) => new(false, reason, null, scope);
