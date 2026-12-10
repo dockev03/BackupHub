@@ -6,6 +6,7 @@ using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
+using BackupHub.Infrastructure.Jobs;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -203,6 +204,9 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.HasKey(j => j.Id);
             job.Property(j => j.Id).ValueGeneratedNever();
             job.Property(j => j.Name).HasMaxLength(JobSettings.NameMaxLength);
+            job.Property(j => j.Bandwidth)
+                .HasConversion(new BandwidthLimitConverter(), BandwidthLimitConverter.Comparer)
+                .HasColumnType("jsonb");
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);
