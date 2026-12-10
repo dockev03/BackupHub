@@ -26,7 +26,7 @@ Configurer une destination Google Drive, créer un job, le lancer manuellement d
 - Annulation (`CancelRun`) : arrêt propre du processus (signal puis kill après délai).
 - File d'exécution : un run à la fois, `ERROR_BUSY` si un run manuel arrive pendant un autre.
 - Vérification locale que chaque source est dans les racines autorisées avant exécution.
-- **Limitation de bande passante** (F12) : limite par job (`--limit-upload`), avec plages horaires optionnelles (ex. 2 Mio/s de 8 h à 19 h, illimité la nuit) ; la limite applicable est calculée au démarrage du run.
+- **Limitation de bande passante** (F12) : limite par job (`--limit-upload`), avec plages horaires optionnelles (ex. 2 Mio/s de 8 h à 19 h, illimité la nuit) et masque de jours (jours ouvrés, week-end, jours choisis) ; la limite applicable est calculée au démarrage du run.
 
 ### Serveur et front
 - CRUD jobs (`/api/v1/jobs`), validation : sources dans `AllowedRoots`, destination existante.
@@ -137,6 +137,17 @@ Décisions du découpage :
 - **Tests** : `JobRunTests` et `RepositoryTests` (domaine), `RunTests` (envoi de la définition sans secret, refus avant envoi, codes de l'agent, annulation, événements rejoués, run connu par sa fin, événements d'un autre agent, d'un autre tenant ou d'un autre job ignorés sans fermer le flux, `Lost` puis reprise par heartbeat et fin tardive, `RunAccepted` et `STARTED` concurrents), `StartupValidationTests.LostAfter_OutOfRange_PreventsStartup`.
 - **Reste à faire en 04d-2** : F12 (limite par job, plages horaires, `--limit-upload` calculé au démarrage du run), `GET /api/v1/runs` et `GET /api/v1/runs/{id}`. **En 04e** : boutons « Exécuter maintenant » et « Annuler », progression en temps réel (relais des `PROGRESS`).
 
+### Notes de la sous-étape 4d-2
+
+- **Modèle** (`Domain/Jobs/BandwidthLimit`, `BackupJob.Bandwidth`, migration `AddJobBandwidthLimit`) : valeur sans table à part, colonne `jsonb` nullable du job (null = illimité), via `BandwidthLimitConverter`. Voir `DATA-MODEL.md` pour les règles (plages, minuit, jours, bornes). Un `PUT` sans `bandwidth` retire la limite (le `PUT` remplace tous les champs, comme `enabled`).
+- **Décisions validées** : fuseau des plages = celui de la limite (`timeZone`, défaut `Europe/Paris`), évalué par l'agent ; masque de jours en plus des heures, avec les alias `weekdays` (lundi à vendredi), `weekend` et `everyday` en entrée, jours `mon` à `sun` en sortie (les libellés « jours ouvrés », « week-end »... sont ceux du front en 04e) ; lecture des runs ouverte à tout utilisateur connecté, `run`/`cancel` restent réservés aux administrateurs.
+- **API** (`JobEndpoints`) : champ `bandwidth` à la création et à la modification, rendu dans `BackupJobDto` ; noms JSON `defaultKiBPerSecond`, `timeZone`, `windows[]` (`start`, `end`, `days`, `kiBPerSecond`). `RunJobNow` porte la limite (`JobDefinition.bandwidth`, champ 13 ; `AgentCommandMapping`). Les identifiants de champ 6 à 10 et 12 restent réservés à la phase 05.
+- **Agent** (`Jobs/BandwidthPlan`, `RunCoordinator.TryStart`, `BackupExecutor.BackupArguments`) : limite calculée au démarrage du run avec l'horloge de l'agent, passée à `restic backup --limit-upload=<Kio/s>` seulement ; un run en cours n'est pas ajusté (limite figée à son démarrage, y compris s'il franchit la fin d'une plage). Journal : la limite appliquée (Information), un fuseau inconnu (Warning). Aucun paquet ajouté.
+- **Lecture des runs** (`RunEndpoints`, `EfJobRuns.ListAsync`, `RunPageCursor`) : voir `PROTOCOL.md`. Curseur par clé (`StartedAt`, `Id`) encodé en base64url, un élément de plus lu que la page pour savoir s'il y en a une suivante ; tri et comparaison faits par PostgreSQL (ordre des `uuid` cohérent des deux côtés).
+- **Tests** : `BandwidthLimitTests` et `BackupJobTests` (domaine : bornes, heures, jours, minuit, chevauchements, erreurs groupées), `BandwidthPlanTests` (agent : plage, jours, minuit samedi/dimanche/lundi, fuseau, changement d'heure, fuseau inconnu, valeurs absurdes), `BackupExecutorTests` et `RunCoordinatorTests` (l'option arrive à `backup` seulement), `BrowsingContractTests` (le contrat ne porte que des nombres et le fuseau), `BandwidthTests` (serveur : création, remplacement, retrait, refus, `RunJobNow` porte la limite), `RunReadTests` (serveur : filtres, tri, pagination sur des runs de même `StartedAt`, taille de page, curseur invalide, isolation entre tenants, accès).
+- **Critère « ±10 % »** : la CI vérifie que l'option arrive à restic (faux restic) ; la **mesure de débit réelle sur Drive** reste à valider à la main par le propriétaire (par exemple 1 Mio/s sur un envoi de 200 Mio, durée entre 180 s et 220 s).
+- **Reste à faire en 04e** : éditeur de limite dans le front (plages, jours, libellés), pages Jobs et Exécutions (liste paginée de `GET /api/v1/runs`), boutons « Exécuter maintenant » et « Annuler », progression en temps réel.
+
 ## Critères d'acceptation
 
 - [ ] Destination Google Drive créée via le flux OAuth intégré, test réussi.
@@ -146,5 +157,5 @@ Décisions du découpage :
 - [ ] Aucun secret visible dans `ps`, dans les logs agent ou serveur, ni sur le disque de l'agent en dehors du cache prévu (phase 05).
 - [ ] Annulation d'un run en cours fonctionnelle (agent : 04c-2, `RunCoordinatorTests` ; serveur : 04d-1, `RunTests.Cancel_SendsCancelRun_ForARunningRunOnly` ; reste le bouton de l'UI en 04e et une vérification de bout en bout).
 - [x] Un job dont une source sort des racines autorisées est refusé côté serveur et côté agent (serveur : 04b, `JobTests` ; agent : 04c-1, `BackupExecutorTests`).
-- [ ] Une limite de bande passante est respectée à ±10 % sur un envoi de test.
+- [ ] Une limite de bande passante est respectée à ±10 % sur un envoi de test (option transmise à restic : 04d-2, `BackupExecutorTests`, `RunCoordinatorTests` ; reste la mesure de débit sur un vrai Drive, à la main).
 - [ ] Aucune logique spécifique Google Drive en dehors de l'adaptateur de destination (prépare F10).

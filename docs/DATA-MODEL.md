@@ -114,12 +114,15 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | Enabled | bool | |
 | Sources | text[] | 1 à 64 chemins absolus canoniques, dans `Agent.AllowedRoots` |
 | Excludes | text[] | 0 à 128 motifs restic |
+| Bandwidth | jsonb? | limite d'envoi (F12, 04d-2), null = illimité : limite par défaut en Kio/s (null = illimitée), fuseau IANA (défaut `Europe/Paris`), 0 à 16 plages `{ début, fin, jours, limite? }` (voir ci-dessous) |
 | Cron | text | 5 champs, validé côté serveur (Cronos) ; phase 05 |
 | TimeZone | text | IANA, défaut `Europe/Paris` ; phase 05 |
 | KeepLast/Daily/Weekly/Monthly/Yearly | int | rétention ; phase 05 |
 | PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` ; phase 05 |
 | Revision | int | 1 à la création, incrémenté à chaque modification |
 | CreatedAt / UpdatedAt | timestamptz | |
+
+**Limite d'envoi (`Bandwidth`, 04d-2).** Une plage va de `début` (inclus) à `fin` (exclu), en `HH:mm` dans le fuseau du job ; une fin qui n'est pas après le début franchit minuit (22:00 à 06:00) et la plage appartient aux jours de son **début** (sa partie après minuit tombe le lendemain). `jours` est un masque de jours (lundi à dimanche) ; absent, tous les jours. La limite d'une plage est en Kio/s ; absente, la plage est illimitée. Limites de 1 Kio/s à 1 Tio/s (1 073 741 824 Kio/s). Les plages ne se chevauchent pas (jours et heures confondus). La plage qui contient l'instant du démarrage d'un run l'emporte, sinon la limite par défaut s'applique. Stockage : colonne `jsonb` du job, sans table à part (l'entité `BandwidthRule` annoncée plus tôt n'existe pas).
 
 ### JobRun
 
@@ -164,7 +167,6 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
 | `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
 | `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
-| `BandwidthRule` | 04 | `JobId`, limite Kio/s, plage horaire optionnelle (F12) |
 | `RepositoryStats` | 05 | `RepositoryId`, taille, nombre de snapshots, quota destination, date (F13) |
 | `IntegrityCheck` | 07 | `RepositoryId`, statut, sous-ensemble lu, erreurs, date (F20) |
 | `RestoreOperation` | 07 | Snapshot, sélection, agent source, agent cible, dossier/base cible, statut (F21, F22, F25) |

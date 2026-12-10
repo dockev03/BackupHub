@@ -204,7 +204,7 @@ message CancelRun {
   string run_id = 1;                    // celui de RunAccepted
 }
 
-message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; les autres arrivent en phase 05
+message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; les autres arrivent en phase 05
   string job_id = 1;
   string name = 2;
   bool   enabled = 3;
@@ -216,6 +216,7 @@ message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; les aut
   string pre_hook = 9;                  // NOM d'un hook local, ou vide
   string post_hook = 10;                // NOM d'un hook local, ou vide
   string destination_id = 11;
+  BandwidthLimit bandwidth = 13;        // 04d-2 : limite d'envoi (F12), absente = illimité
   repeated string tags = 12;
 }
 
@@ -277,6 +278,32 @@ Depuis la sous-étape 04c-2 (côté agent) et 04d-1 (envoi par le serveur, stock
 - **`Heartbeat.running_run_id`** : le run en cours, vide sinon ; il disparaît après la mise en file de l'événement final.
 - **`CancelRun`** : `run_id` qui n'est pas un GUID -> `ERROR_INVALID` ; autre que le run en cours (ou run terminé) -> `ERROR_NOT_FOUND` ; sinon `Ack`, puis `CANCELLED`. Sous Linux et macOS, restic reçoit `SIGINT` (il libère son verrou et arrête rclone) puis l'arbre de processus est tué après 10 s ; sous Windows, l'arbre est tué aussitôt. Le dépassement d'un timeout tue toujours aussitôt. L'arrêt du service agent annule de même le run en cours.
 - **Côté serveur (04c-2)** : `job_event` est accepté à tout moment après `Hello` et journalisé (run, job, type ; jamais le message d'erreur) ; un événement illisible (`run_id` ou `job_id` qui n'est pas un GUID, type ou déclencheur inconnu ou non renseigné) est ignoré et journalisé en `Warning`, **le flux reste ouvert**.
+
+#### Limite d'envoi (F12, 04d-2)
+
+```proto
+message BandwidthLimit {
+  int32 default_kib_per_second = 1;     // hors de toute plage ; 0 = illimité
+  string time_zone = 2;                 // identifiant IANA
+  repeated BandwidthWindow windows = 3; // 16 au plus, sans chevauchement
+}
+
+message BandwidthWindow {
+  int32 start_minute = 1;               // minutes depuis minuit, 0 à 1439, inclus
+  int32 end_minute = 2;                 // exclu ; pas après le début : franchit minuit
+  int32 days = 3;                       // masque, bit 0 = lundi ... bit 6 = dimanche
+  int32 kib_per_second = 4;             // 0 = illimité dans la plage
+}
+```
+
+- **Calcul par l'agent, une fois, au démarrage du run** (`BandwidthPlan`) : l'heure de démarrage est lue dans `time_zone` (changement d'heure suivi) ; la première plage qui contient l'instant (jour et minute) donne la limite, sinon `default_kib_per_second`. Le résultat est passé à `restic backup --limit-upload=<Kio/s>` (jamais à `snapshots` ni `init`) et ne change pas pendant le run : un run commencé de jour reste limité après 19 h.
+- **Rien n'est cru sur parole** : une plage dont une borne sort de 0 à 1439 ou dont début et fin sont égaux est ignorée ; une limite de 0 ou moins veut dire illimitée, une limite au-delà de 1 Tio/s est ramenée à 1 Tio/s ; un fuseau inconnu de la machine fait ignorer les plages (seule la limite par défaut s'applique, avertissement au journal). Le contrat ne porte que des nombres et le fuseau : le serveur ne peut pas faire passer une option restic (`BrowsingContractTests`).
+- **Validation côté serveur** (`BandwidthLimit.TryCreate`, 400 avec le champ `bandwidth` ou `bandwidth.windows[i]`) : limite de 1 Kio/s à 1 Tio/s, 16 plages au plus, heures `HH:mm`, début différent de la fin, jours `mon` à `sun` ou `weekdays` (lundi à vendredi), `weekend` (samedi et dimanche), `everyday`, fuseau IANA connu du serveur, pas de chevauchement. Toutes les erreurs sont rendues ensemble.
+
+#### Lecture des runs (04d-2)
+
+- **`GET /api/v1/runs?jobId=&agentId=&pageSize=&pageToken=`** (tout utilisateur connecté) : les runs du tenant, du plus récent au plus ancien (`StartedAt` puis `Id` décroissants), filtrés au besoin par job et/ou par agent (un identifiant d'un autre tenant ne correspond à rien). Réponse `{ items, nextPageToken }` ; `pageSize` vaut 50 par défaut, de 1 à 200 (400 sinon) ; `nextPageToken` (nul sur la dernière page) est un curseur opaque à renvoyer tel quel dans `pageToken` (400 s'il n'a pas été émis par le serveur). Pagination par clé : pas de doublon ni de trou si un run arrive entre deux pages.
+- **`GET /api/v1/runs/{id}`** : le run, 404 s'il est inconnu ou d'un autre tenant. Champs : `id`, `jobId`, `agentId`, `trigger`, `status`, `startedAt`, `finishedAt`, `snapshotId`, `filesNew`, `filesChanged`, `filesUnmodified`, `dataAddedBytes`, `totalBytesProcessed`, `durationMs`, `errorMessage`. Pas de lien vers le job : le nom d'un job supprimé n'est plus connu.
 
 #### Envoi et stockage côté serveur (04d-1)
 
@@ -522,4 +549,4 @@ message DockerConsistency { bool stop_project = 1; string project = 2; uint32 ma
 | `VerifyRestore` | 07 | Test de restauration automatique (F23) |
 | `UpdateAgent` | 10 | URL + signature d'un paquet de mise à jour (F41) |
 
-`JobDefinition` gagne aussi `bandwidth_limit_kib` (F12, avec plages horaires optionnelles), `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows), `RESTORE_TEST` et `INTEGRITY_CHECK`.
+`JobDefinition` gagne aussi `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows), `RESTORE_TEST` et `INTEGRITY_CHECK`.
