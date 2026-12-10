@@ -19,6 +19,33 @@ internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider
         return run is null ? null : ToDto(run);
     }
 
+    public async Task<JobRunPage> ListAsync(Guid? jobId, Guid? agentId, int pageSize, RunPageCursor? after, CancellationToken cancellationToken)
+    {
+        var query = db.JobRuns.AsNoTracking();
+        if (jobId is { } job)
+        {
+            query = query.Where(r => r.JobId == job);
+        }
+
+        if (agentId is { } agent)
+        {
+            query = query.Where(r => r.AgentId == agent);
+        }
+
+        if (after is not null)
+        {
+            var startedAt = after.StartedAt;
+            var id = after.Id;
+            query = query.Where(r => r.StartedAt < startedAt || (r.StartedAt == startedAt && r.Id.CompareTo(id) < 0));
+        }
+
+        // One more than the page: tells whether another page follows.
+        var runs = await query.OrderByDescending(r => r.StartedAt).ThenByDescending(r => r.Id).Take(pageSize + 1).ToListAsync(cancellationToken);
+        var items = runs.Take(pageSize).Select(ToDto).ToList();
+        var next = runs.Count > pageSize ? new RunPageCursor(runs[pageSize - 1].StartedAt, runs[pageSize - 1].Id).Encode() : null;
+        return new JobRunPage(items, next);
+    }
+
     public async Task RecordAcceptedAsync(Guid agentId, Guid jobId, Guid runId, CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
