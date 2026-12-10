@@ -7,8 +7,8 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>RunJobNow</c>, <c>CancelRun</c> and <c>SyncSchedule</c> gets
-/// <c>ERROR_UNSUPPORTED</c>.
+/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>RunJobNow</c>, <c>CancelRun</c> and
+/// <c>SyncSchedule</c> gets <c>ERROR_UNSUPPORTED</c>.
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
 /// </summary>
@@ -17,6 +17,7 @@ public sealed partial class CommandDispatcher(
     DestinationTester tester,
     RunCoordinator runs,
     ScheduleState schedule,
+    RepositoryStatsProbe stats,
     ILogger<CommandDispatcher> logger) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
@@ -53,7 +54,8 @@ public sealed partial class CommandDispatcher(
                 return SyncSchedule(response, message.SyncSchedule);
         }
 
-        if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination))
+        if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination
+            or ServerMessage.PayloadOneofCase.GetRepositoryStats))
         {
             // An unknown oneof case reads as None: the server speaks a newer protocol, or something is wrong.
             LogUnsupported(logger, message.PayloadCase);
@@ -76,6 +78,17 @@ public sealed partial class CommandDispatcher(
                 }
 
                 await tester.TestAsync(response, destinationId, secrets, cancellationToken);
+                return response;
+            }
+
+            if (message.PayloadCase == ServerMessage.PayloadOneofCase.GetRepositoryStats)
+            {
+                if (!Guid.TryParseExact(message.GetRepositoryStats.JobId, "D", out var jobId))
+                {
+                    return Fail(response, ResponseStatus.ErrorInvalid, "Invalid job id.");
+                }
+
+                await stats.GetAsync(response, jobId, jobSecrets, cancellationToken);
                 return response;
             }
 

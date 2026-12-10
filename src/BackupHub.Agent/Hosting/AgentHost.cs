@@ -102,6 +102,7 @@ public static class AgentHost
         services.AddSingleton<DestinationTester>();
         services.AddSingleton<BackupExecutor>();
         services.AddSingleton<HookRunner>();
+        services.AddSingleton<RepositoryStatsProbe>();
         services.AddSingleton(sp => new JobEventOutbox(
             new JobEventStore(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory),
             sp.GetRequiredService<TimeProvider>(),
