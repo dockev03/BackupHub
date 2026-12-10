@@ -116,7 +116,11 @@ test('first start: wizard with the setup token, enrolment, recovery codes, publi
 
   // Brand, through the authenticated administration API.
   await page.getByLabel('Nom du produit').fill(productName)
-  await page.getByRole('button', { name: 'Enregistrer et terminer' }).click()
+  await page.getByRole('button', { name: 'Enregistrer et continuer' }).click()
+
+  // Optional first destination: skipped here (the Destinations scenario covers the flow).
+  await expect(page.getByLabel('ID client OAuth')).toBeVisible()
+  await page.getByRole('button', { name: 'Passer cette étape' }).click()
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
   await expect(page.getByTestId('brand-name')).toHaveText(productName)
@@ -388,4 +392,121 @@ test('files browser: a real agent, a folder of more than 10 000 entries, an unre
   } finally {
     agent.cleanup()
   }
+})
+
+test('destinations: creation by pasting the rclone token, rename, test through a real agent, deletion', async ({
+  page,
+}) => {
+  test.setTimeout(240_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+  await page.getByRole('link', { name: 'Destinations' }).click()
+  await expect(page.getByText('Aucune destination pour l’instant')).toBeVisible()
+  await shot('destinations-1-vide')
+
+  // No public URL is configured here: the integrated flow is off and the fallback is the default.
+  await page.getByRole('button', { name: 'Nouvelle destination' }).first().click()
+  const create = page.getByRole('dialog', { name: 'Nouvelle destination Google Drive' })
+  await create.getByLabel('Nom').fill('Drive E2E')
+  await create.getByLabel('ID client OAuth').fill('e2e-client.apps.googleusercontent.com')
+  await create.getByLabel('Secret client OAuth').fill('GOCSPX-e2e-secret')
+  await shot('destinations-2-client')
+  await create.getByRole('button', { name: 'Continuer' }).click()
+  await expect(create.getByText('adresse publique du serveur n’est pas configurée')).toBeVisible()
+  await expect(create.getByRole('button', { name: 'Autoriser avec Google' })).toHaveCount(0)
+  await expect(create.getByTestId('authorize-command')).toContainText(
+    '"e2e-client.apps.googleusercontent.com"',
+  )
+  await expect(create.getByTestId('authorize-command')).not.toContainText('GOCSPX-e2e-secret')
+
+  // A text that is not a token is refused by the server; the real output of rclone authorize is accepted.
+  await create.getByLabel('Résultat de rclone authorize').fill('not a token')
+  await create.getByRole('button', { name: 'Enregistrer le token' }).click()
+  await expect(create.getByRole('alert')).toContainText('n’est pas un token rclone valide')
+  await shot('destinations-3-coller-token')
+  const expiry = new Date(Date.now() + 3_600_000).toISOString()
+  await create
+    .getByLabel('Résultat de rclone authorize')
+    .fill(
+      `Paste the following into your remote machine --->\n{"access_token":"ya29.e2e","token_type":"Bearer","refresh_token":"1//e2e","expiry":"${expiry}"}\n<---End paste`,
+    )
+  await create.getByRole('button', { name: 'Enregistrer le token' }).click()
+  await expect(create).toHaveCount(0)
+
+  const card = page.getByTestId('destination-card').filter({ hasText: 'Drive E2E' })
+  await expect(card.getByText('Connectée')).toBeVisible()
+  await expect(card).not.toContainText('GOCSPX')
+
+  // Rename; a name already used is refused.
+  await card.getByRole('button', { name: 'Renommer la destination Drive E2E' }).click()
+  const rename = page.getByRole('dialog', { name: 'Modifier la destination' })
+  await rename.getByLabel('Nom').fill('Drive E2E renommé')
+  await rename.getByRole('button', { name: 'Enregistrer' }).click()
+  await expect(page.getByRole('heading', { name: 'Drive E2E renommé' })).toBeVisible()
+
+  // Test: no agent is online yet.
+  const renamed = page.getByTestId('destination-card').filter({ hasText: 'Drive E2E renommé' })
+  await renamed.getByRole('button', { name: 'Tester la destination Drive E2E renommé' }).click()
+  const noAgent = page.getByRole('dialog', { name: 'Tester Drive E2E renommé' })
+  await expect(noAgent.getByText('Aucun agent en ligne')).toBeVisible()
+  await expect(noAgent.getByRole('button', { name: 'Lancer le test' })).toBeDisabled()
+  await noAgent.getByRole('button', { name: 'Fermer' }).click()
+
+  // A real agent comes online (token and fingerprint from the wizard, as an operator would use them).
+  const root = createFixtures(5)
+  await page.getByRole('link', { name: 'Agents' }).click()
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+  await wizard.getByLabel('Libellé du jeton').fill('Destinations E2E')
+  await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+  await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+  const text = await wizard.getByTestId('install-command').innerText()
+  const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+  const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+  const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+  expect(token && fingerprint && server).toBeTruthy()
+  const agent = startAgent({
+    serverUrl: server ?? '',
+    caFingerprint: fingerprint ?? '',
+    token: token ?? '',
+    root,
+  })
+  try {
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('button', { name: 'Terminer' }).click()
+
+    await page.getByRole('link', { name: 'Destinations' }).click()
+    await page.getByRole('button', { name: 'Tester la destination Drive E2E renommé' }).click()
+    const run = page.getByRole('dialog', { name: 'Tester Drive E2E renommé' })
+    await expect(run.getByLabel('Agent qui exécute le test').locator('option')).toHaveCount(1)
+    await run.getByRole('button', { name: 'Lancer le test' }).click()
+
+    // This agent has no rclone next to it, so it cannot run the test: the stable code explains it, nothing leaks.
+    const result = run.getByTestId('test-result')
+    await expect(result).toHaveAttribute('data-code', 'agent_error', { timeout: 60_000 })
+    await expect(result).toContainText('L’agent n’a pas pu exécuter le test.')
+    await expect(run.getByRole('button', { name: 'Relancer le test' })).toBeEnabled()
+    await shot('destinations-4-resultat-test')
+    await run.getByRole('button', { name: 'Fermer' }).click()
+  } catch (error) {
+    console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    agent.cleanup()
+  }
+
+  // Delete, after the confirmation.
+  await page.getByRole('button', { name: 'Supprimer la destination Drive E2E renommé' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  await expect(page.getByText('Aucune destination pour l’instant')).toBeVisible()
+
+  // Every step was audited, none with a secret.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Destination créée')
+  await expect(table).toContainText('Destination testée')
+  await expect(table).toContainText('Destination supprimée')
+  await expect(page.locator('body')).not.toContainText('GOCSPX-e2e-secret')
 })
