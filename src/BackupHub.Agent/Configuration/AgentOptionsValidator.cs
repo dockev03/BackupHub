@@ -125,6 +125,9 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
         return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), trimmed, StringComparison.Ordinal);
     }
 
+    /// <summary>Letters, digits, '.', '_' or '-', 64 characters at most, as the server checks it too.</summary>
+    public static bool IsValidHookName(string? name) => name is not null && HookName().IsMatch(name);
+
     [GeneratedRegex("^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", RegexOptions.CultureInvariant)]
     private static partial Regex HookName();
 }

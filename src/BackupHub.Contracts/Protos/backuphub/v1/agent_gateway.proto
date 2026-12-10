@@ -93,12 +93,13 @@ message ServerMessage {
     RunJobNow run_job_now = 5;          // start a run now; answered with RunAccepted, then JobEvent messages
     CancelRun cancel_run = 6;           // stop the run in progress; answered with Ack, then a CANCELLED JobEvent
     TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
+    GetRepositoryStats get_repository_stats = 10; // restic stats + rclone about of a job's repository (F13)
   }
 }
 
 // What a job backs up, when and what it keeps. The paths and patterns are checked again by the agent (SECURITY.md S4).
-// Never a secret: the agent fetches them with GetJobSecrets. Fields 9 and 10 (pre_hook, post_hook) and 12 (tags) are
-// reserved for later steps of phase 05.
+// Never a secret: the agent fetches them with GetJobSecrets. Hooks are NAMES of hooks declared in the agent's local
+// agent.json, never a command (SECURITY.md S4). Field 12 (tags) is reserved.
 message JobDefinition {
   string job_id = 1;
   string name = 2;
@@ -108,9 +109,12 @@ message JobDefinition {
   string cron = 6;                      // 5-field cron expression; empty: the job runs only on demand
   string timezone = 7;                  // IANA identifier in which cron is read, on the agent's clock
   RetentionPolicy retention = 8;        // absent or all 0: every snapshot is kept
+  string pre_hook = 9;                  // name of a local hook run before the backup; empty: none
+  string post_hook = 10;                // name of a local hook run after the run, whatever its end; empty: none
   string destination_id = 11;
   BandwidthLimit bandwidth = 13;        // absent: the upload is not limited
   bool catch_up = 14;                   // run once at start when a planned run was missed
+  bool continue_on_pre_hook_failure = 15; // a failed pre-hook only warns: the backup still runs
 }
 
 // restic forget --tag bh-job:<job_id> --keep-*: only the counts above 0 are passed.
@@ -213,6 +217,7 @@ message RunSummary {
   bool incomplete = 9;                  // restic exit code 3: some files could not be read
   int64 unreadable_files = 10;
   bool repository_initialized = 11;     // this run created the repository
+  bool pruned = 12;                     // this run pruned the repository (forget --prune succeeded)
 }
 
 message RunAccepted {
@@ -239,6 +244,23 @@ message TestDestination {
   string destination_id = 1;
 }
 
+// Size of the repository of a job and quota of its destination (F13). Only the job's id: the agent fetches the
+// secrets with GetJobSecrets, like a run.
+message GetRepositoryStats {
+  string job_id = 1;
+}
+
+// restic stats --mode raw-data and rclone about. The quota fields are absent when rclone does not report them.
+message RepositoryStatsResult {
+  uint64 stored_bytes = 1;              // total_size: what the repository takes on the destination
+  uint64 uncompressed_bytes = 2;        // total_uncompressed_size
+  uint64 snapshot_count = 3;
+  optional uint64 quota_total_bytes = 4;  // the whole account (Google Drive: Gmail and Photos included)
+  optional uint64 quota_used_bytes = 5;
+  optional uint64 quota_free_bytes = 6;
+  optional uint64 quota_trashed_bytes = 7;
+}
+
 // Success without data.
 message Ack {
 }
@@ -251,6 +273,7 @@ message CommandResponse {
     DirectoryListing directory = 4;
     Ack ack = 5;
     RunAccepted run_accepted = 6;
+    RepositoryStatsResult repository_stats = 7;
   }
 }
 

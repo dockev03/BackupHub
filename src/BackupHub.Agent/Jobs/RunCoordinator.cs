@@ -12,9 +12,19 @@ namespace BackupHub.Agent.Jobs;
 /// second, then SUCCEEDED, FAILED or CANCELLED. Stopping the agent cancels the run in progress. A success is written to
 /// the local history (<see cref="JobLocalState"/>: catch-up and weekly prune), and the end of every run is signalled
 /// (<see cref="RunEnded"/>) so that the scheduler starts what waited.
+/// Hooks (05b): the pre-hook runs before the backup and, when it fails, the run fails without a backup unless the job
+/// continues on that failure (a warning then). The post-hook always runs once the run has started, with its end in
+/// <c>BACKUPHUB_RUN_STATUS</c>, even when the agent stops (until the host gives up waiting), and its failure adds a warning without changing the
+/// run's end. The run's final event is sent after the post-hook.
 /// </summary>
-public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutbox events, JobLocalState history, TimeProvider timeProvider, ILogger<RunCoordinator> logger)
-    : IHostedService, IRunStarter
+public sealed partial class RunCoordinator(
+    BackupExecutor executor,
+    HookRunner hooks,
+    JobEventOutbox events,
+    JobLocalState history,
+    TimeProvider timeProvider,
+    ILogger<RunCoordinator> logger)
+    : IHostedService, IRunStarter, IDisposable
 {
     /// <summary>At most one prune a week per job in <see cref="PruneMode.Weekly"/> (the default).</summary>
     public static readonly TimeSpan WeeklyPruneInterval = TimeSpan.FromDays(7);
@@ -22,6 +32,7 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
     private const string AgentFailure = "The run failed on the agent.";
 
     private readonly Lock _gate = new();
+    private readonly CancellationTokenSource _shutdown = new();
     private ActiveRun? _current;
     private bool _stopping;
 
@@ -67,7 +78,8 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
 
             var retention = RetentionPlan.From(job.Retention, PruneDue(jobId, job.Retention, now));
             var request = new BackupRequest(jobId, run.RunId, [.. job.Sources], [.. job.Excludes], uploadLimit, retention);
-            run.Completion = Task.Run(() => RunAsync(run, request, trigger, secrets), CancellationToken.None);
+            var plan = new HookPlan(job.PreHook, job.PostHook, job.ContinueOnPreHookFailure);
+            run.Completion = Task.Run(() => RunAsync(run, request, plan, trigger, secrets), CancellationToken.None);
             LogStarted(logger, jobId, run.RunId, trigger);
             if (uploadLimit is { } limit)
             {
@@ -121,6 +133,10 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
             running = _current?.Completion ?? Task.CompletedTask;
         }
 
+        // The run's post-hook still runs (it may restart what the pre-hook stopped): it is stopped only when the host
+        // gives up waiting.
+        await using var giveUp = cancellationToken.Register(_shutdown.Cancel);
+
         try
         {
             await running.WaitAsync(cancellationToken);
@@ -131,7 +147,9 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
         }
     }
 
-    private async Task RunAsync(ActiveRun run, BackupRequest request, RunTrigger trigger, IJobSecretsClient secrets)
+    public void Dispose() => _shutdown.Dispose();
+
+    private async Task RunAsync(ActiveRun run, BackupRequest request, HookPlan plan, RunTrigger trigger, IJobSecretsClient secrets)
     {
         var cancellation = run.Cancellation.Token;
         try
@@ -149,7 +167,7 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
             JobEvent final;
             try
             {
-                var outcome = await executor.RunAsync(request, secrets, progress, cancellation);
+                var outcome = await BackUpAsync(request, plan, secrets, progress, cancellation);
                 var end = timeProvider.GetUtcNow();
                 if (outcome.Succeeded)
                 {
@@ -157,13 +175,11 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
                 }
 
                 final = JobEvents.Finished(run.RunId, request.JobId, trigger, end, outcome);
-                LogFinished(logger, request.JobId, run.RunId, final.Type);
             }
             catch (Exception e) when (cancellation.IsCancellationRequested
                 && e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
             {
                 final = JobEvents.Cancelled(run.RunId, request.JobId, trigger, timeProvider.GetUtcNow());
-                LogCancelled(logger, request.JobId, run.RunId);
             }
 #pragma warning disable CA1031 // A run always ends with an event; the details stay in the agent's log.
             catch (Exception e)
@@ -172,6 +188,13 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
                 final = JobEvents.Failed(run.RunId, request.JobId, trigger, timeProvider.GetUtcNow(), AgentFailure);
                 LogCrashed(logger, request.JobId, run.RunId, e);
             }
+
+            if (plan.PostHook.Length > 0)
+            {
+                final = await RunPostHookAsync(request, plan.PostHook, final);
+            }
+
+            LogFinished(logger, request.JobId, run.RunId, final.Type);
 
             // Queued before the run stops showing in the heartbeat.
             events.Publish(final);
@@ -186,6 +209,80 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
 
             RunEnded?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    /// <summary>The pre-hook, then the backup unless the pre-hook failed and the job stops on that failure.</summary>
+    private async Task<BackupOutcome> BackUpAsync(
+        BackupRequest request,
+        HookPlan plan,
+        IJobSecretsClient secrets,
+        IProgress<ResticStatus> progress,
+        CancellationToken cancellation)
+    {
+        string? preHookWarning = null;
+        if (plan.PreHook.Length > 0)
+        {
+            var pre = await hooks.RunAsync(HookStage.Pre, plan.PreHook, request.JobId, request.RunId, runStatus: null, cancellation);
+            if (!pre.Succeeded)
+            {
+                if (!plan.ContinueOnPreHookFailure)
+                {
+                    LogPreHookStopped(logger, request.JobId, request.RunId);
+                    return new BackupOutcome(false, BackupFailure.PreHook, null, pre.Message);
+                }
+
+                preHookWarning = pre.Message;
+            }
+        }
+
+        var outcome = await executor.RunAsync(request, secrets, progress, cancellation);
+        return preHookWarning is null ? outcome : outcome with { ErrorMessage = Join(preHookWarning, outcome.ErrorMessage) };
+    }
+
+    /// <summary>
+    /// Runs the post-hook with the run's end and adds its failure to the final event's message. Only the host giving up
+    /// on the agent's stop interrupts it: the final event is then sent as it was.
+    /// </summary>
+    private async Task<JobEvent> RunPostHookAsync(BackupRequest request, string postHook, JobEvent final)
+    {
+        var status = final.Type switch
+        {
+            JobEventType.Succeeded => HookRunner.RunStatus.Succeeded,
+            JobEventType.Cancelled => HookRunner.RunStatus.Cancelled,
+            _ => HookRunner.RunStatus.Failed,
+        };
+        HookResult post;
+        try
+        {
+            post = await hooks.RunAsync(HookStage.Post, postHook, request.JobId, request.RunId, status, _shutdown.Token);
+        }
+        catch (OperationCanceledException) when (_shutdown.IsCancellationRequested)
+        {
+            return final;
+        }
+#pragma warning disable CA1031 // The run's end is already known: a broken post-hook only adds a warning.
+        catch (Exception e)
+#pragma warning restore CA1031
+        {
+            LogCrashed(logger, request.JobId, request.RunId, e);
+            post = new HookResult(false, "Post-hook failed on the agent.");
+        }
+
+        if (!post.Succeeded)
+        {
+            final.ErrorMessage = Join(final.ErrorMessage, post.Message);
+        }
+
+        return final;
+    }
+
+    /// <summary>Both messages, the first one first, within what the server stores.</summary>
+    private static string Join(string? first, string? second)
+    {
+        var joined = string.IsNullOrEmpty(first) ? second ?? string.Empty
+            : string.IsNullOrEmpty(second) ? first
+            : $"{first} {second}";
+        return joined.Length <= HookRunner.MaxMessageLength ? joined : joined[..(HookRunner.MaxMessageLength - 1)] + "…";
     }
 
     private sealed record ActiveRun(Guid RunId, CancellationTokenSource Cancellation)
@@ -214,8 +311,8 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} finished: {Type}")]
     private static partial void LogFinished(ILogger logger, Guid jobId, Guid runId, JobEventType type);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} cancelled")]
-    private static partial void LogCancelled(ILogger logger, Guid jobId, Guid runId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: the pre-hook failed, no backup")]
+    private static partial void LogPreHookStopped(ILogger logger, Guid jobId, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId}, run {RunId} failed on the agent")]
     private static partial void LogCrashed(ILogger logger, Guid jobId, Guid runId, Exception exception);

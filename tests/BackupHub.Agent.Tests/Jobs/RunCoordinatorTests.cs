@@ -31,6 +31,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
     private readonly Task _pump;
     private readonly RunCoordinator _runs;
     private readonly CommandDispatcher _dispatcher;
+    private readonly AgentOptions _options;
 
     public RunCoordinatorTests() : this(TimeSpan.FromSeconds(10))
     {
@@ -48,8 +49,10 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         });
         var tools = new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance);
         var guard = new PathGuard([Root], BrowsingExclusions.Default(options.Value.DataDirectory));
+        _options = options.Value;
         var executor = new BackupExecutor(options, tools, guard, NullLogger<BackupExecutor>.Instance) { StopGracePeriod = grace };
-        _runs = new RunCoordinator(executor, _events, _history, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
+        var hooks = new HookRunner(options, NullLogger<HookRunner>.Instance) { StopGracePeriod = grace };
+        _runs = new RunCoordinator(executor, hooks, _events, _history, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
         _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), NullLogger<CommandDispatcher>.Instance);
         _pump = _events.PumpAsync(
@@ -75,6 +78,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         await _connection.CancelAsync();
         await _pump;
         _dispatcher.Dispose();
+        _runs.Dispose();
         _tester.Dispose();
         _events.Dispose();
         _connection.Dispose();
@@ -372,6 +376,173 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
         events[1].ErrorMessage.Should().StartWith("Source refused by the agent");
         secrets.Calls.Should().BeEmpty();
+    }
+
+    private string BackupCalls => Path.Combine(_directory, "backup-calls");
+
+    private string PostHookEnvironment => Path.Combine(_directory, "post-hook-environment");
+
+    /// <summary>A fake restic whose backup succeeds and leaves a trace.</summary>
+    private void TracedRestic() => FakeRestic($"""
+        echo backup >> "{BackupCalls}"
+        echo '{ResticOutputTests.SummaryLine}'
+        exit 0
+        """);
+
+    /// <summary>Declares a hook in the local options: a script in the test folder, as <c>agent.json</c> would.</summary>
+    private void Hook(string name, string body, int timeoutSeconds = 30) =>
+        _options.Hooks[name] = new AgentHookOptions { Command = FakeTool.Script(_directory, name, body), TimeoutSeconds = timeoutSeconds };
+
+    /// <summary>A post-hook that writes its whole environment, then exits with <paramref name="exitCode"/>.</summary>
+    private void RecordingPostHook(int exitCode = 0) => Hook("restart-stack", $"""
+        export -p > "{PostHookEnvironment}"
+        exit {exitCode}
+        """);
+
+    private JobDefinition JobWithHooks(string preHook = "", string postHook = "", bool continueOnFailure = false)
+    {
+        var job = Job();
+        job.PreHook = preHook;
+        job.PostHook = postHook;
+        job.ContinueOnPreHookFailure = continueOnFailure;
+        return job;
+    }
+
+    private async Task<Dictionary<string, string>> PostHookVariablesAsync()
+    {
+        var exported = await File.ReadAllTextAsync(PostHookEnvironment, Ct);
+        return System.Text.RegularExpressions.Regex.Matches(exported, "^export (?<name>[A-Za-z_][A-Za-z0-9_]*)='?(?<value>[^'\\n]*)'?$", System.Text.RegularExpressions.RegexOptions.Multiline)
+            .ToDictionary(m => m.Groups["name"].Value, m => m.Groups["value"].Value, StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task AFailedPreHook_FailsTheRunWithoutBackup_AndThePostHookStillRunsWithFailed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        TracedRestic();
+        Hook("stop-stack", """
+            echo "stopping the stack"
+            echo "the stack is busy" >&2
+            exit 3
+            """);
+        RecordingPostHook();
+        var secrets = new FakeJobSecrets();
+
+        var runId = await StartAsync(secrets, JobWithHooks("stop-stack", "restart-stack"));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().Be("Pre-hook 'stop-stack' failed with exit code 3. Output: the stack is busy");
+        File.Exists(BackupCalls).Should().BeFalse("no backup after a failed pre-hook");
+        secrets.Calls.Should().BeEmpty("the secrets are not even asked for");
+        var variables = await PostHookVariablesAsync();
+        variables[HookRunner.RunStatusVariable].Should().Be("failed");
+        variables[HookRunner.JobIdVariable].Should().Be(JobId.ToString("D"));
+        variables[HookRunner.RunIdVariable].Should().Be(runId.ToString("D"));
+        _history.Get(JobId).Should().BeNull("a failed run is no success");
+    }
+
+    [Fact]
+    public async Task AFailedPreHook_OnlyWarns_WhenTheJobContinuesOnThatFailure()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        TracedRestic();
+        Hook("stop-stack", "exit 1");
+
+        await StartAsync(job: JobWithHooks("stop-stack", continueOnFailure: true));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Succeeded);
+        events[1].ErrorMessage.Should().Be("Pre-hook 'stop-stack' failed with exit code 1.");
+        File.Exists(BackupCalls).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task APreHook_ThatRunsTooLong_IsKilled_AndFailsTheRun()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        TracedRestic();
+        Hook("slow", "/bin/sleep 30", timeoutSeconds: 1);
+
+        var watch = Stopwatch.StartNew();
+        await StartAsync(job: JobWithHooks("slow"));
+        var events = await FinishedRunAsync();
+
+        watch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10));
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().Be("Pre-hook 'slow' did not finish within 1 s.");
+        File.Exists(BackupCalls).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("missing", "Pre-hook 'missing' is not declared in agent.json on this machine.")]
+    [InlineData("../../bin/sh", "Pre-hook (invalid name) is not declared in agent.json on this machine.")]
+    public async Task APreHook_NotDeclaredLocally_FailsTheRun_AndTheServerCannotNameACommand(string name, string expected)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        TracedRestic();
+
+        await StartAsync(job: JobWithHooks(name));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().Be(expected);
+        File.Exists(BackupCalls).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task APostHook_RunsAfterASuccess_WithAClosedEnvironment_AndItsFailureOnlyWarns()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        TracedRestic();
+        RecordingPostHook(exitCode: 2);
+
+        await StartAsync(job: JobWithHooks(postHook: "restart-stack"));
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Succeeded);
+        events[1].ErrorMessage.Should().Be("Post-hook 'restart-stack' failed with exit code 2.");
+        _history.Get(JobId)!.LastSuccess.Should().NotBeNull("the backup succeeded");
+        var variables = await PostHookVariablesAsync();
+        variables[HookRunner.RunStatusVariable].Should().Be("succeeded");
+        variables["PATH"].Should().Be(HookRunner.UnixPath);
+        // What the shell adds by itself aside, only the closed list: no secret, no variable of the service.
+        variables.Keys.Except(["PWD", "OLDPWD", "SHLVL", "_"]).Should().BeSubsetOf(
+            [.. DestinationTester.InheritedVariables(), "PATH", HookRunner.JobIdVariable, HookRunner.RunIdVariable, HookRunner.RunStatusVariable]);
+    }
+
+    [Fact]
+    public async Task ACancelledRun_StillRunsItsPostHook_WithCancelled()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(LongBackup);
+        RecordingPostHook();
+        var runId = await StartAsync(job: JobWithHooks(postHook: "restart-stack"));
+        await EventuallyAsync(() => File.Exists(Started));
+
+        (await Handle(CancelRun(runId.ToString("D")))).Status.Should().Be(ResponseStatus.Ok);
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Cancelled);
+        (await PostHookVariablesAsync())[HookRunner.RunStatusVariable].Should().Be("cancelled");
+    }
+
+    [Fact]
+    public async Task APrunedRun_SaysSoInItsSummary()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(SucceedingBackup);
+        var job = Job();
+        job.Retention = new RetentionPolicy { KeepLast = 2, PruneMode = PruneMode.Weekly };
+
+        await StartAsync(job: job);
+        var first = (await FinishedRunAsync()).Last();
+        _sent.Clear();
+        await StartAsync(job: job);
+        var second = (await FinishedRunAsync()).Last();
+
+        first.Summary.Pruned.Should().BeTrue();
+        second.Summary.Pruned.Should().BeFalse("pruned less than a week ago");
     }
 
     public static TheoryData<string, JobDefinition?, ResponseStatus> RefusedRequests => new()

@@ -64,6 +64,9 @@ public enum BackupFailure
 
     /// <summary>restic failed (destination unreachable, fatal error...).</summary>
     Restic,
+
+    /// <summary>The pre-hook failed and the job does not continue on that failure: restic never ran.</summary>
+    PreHook,
 }
 
 /// <param name="Summary">The restic summary of a successful backup.</param>

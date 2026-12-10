@@ -49,6 +49,7 @@ public static class JobEvents
             Incomplete = outcome.Incomplete,
             UnreadableFiles = outcome.UnreadableFiles,
             RepositoryInitialized = outcome.RepositoryInitialized,
+            Pruned = outcome.Pruned,
         };
         succeeded.ErrorMessage = outcome.ErrorMessage ?? string.Empty;
         return succeeded;
