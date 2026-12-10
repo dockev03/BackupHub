@@ -687,6 +687,7 @@
         "dependencies": {
           "BackupHub.Agent.Ipc": "[1.0.0, )",
           "BackupHub.Contracts": "[1.0.0, )",
+          "Cronos": "[0.13.0, )",
           "Microsoft.Extensions.Hosting": "[10.0.15, )",
           "Microsoft.Extensions.Hosting.Systemd": "[10.0.15, )",
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.15, )",

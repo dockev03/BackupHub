@@ -176,9 +176,15 @@ public sealed class DestinationTesterTests : IDisposable
     public async Task ASecondTestAtTheSameTime_IsBusy()
     {
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
-        using var tester = Tester(FakeRclone("/bin/sleep 2"));
+        using var tester = Tester(FakeRclone("/bin/sleep 5"));
         var first = Run(tester);
-        await Task.Delay(300, Ct);
+        // rclone started (it writes its arguments first): the first test holds the place, whatever the machine's load.
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!File.Exists(ArgsFile))
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline, "the first test should start rclone within 10 s");
+            await Task.Delay(20, Ct);
+        }
 
         var second = await Run(tester);
 

@@ -9,11 +9,16 @@ namespace BackupHub.Agent.Jobs;
 /// One run at a time on the agent (PROTOCOL.md, "Timeouts et limites"): a second request is refused while a run is in
 /// progress, nothing waits (decision 04c). A run lives apart from the stream that started it: it goes on through a
 /// reconnection, and its events go through <see cref="JobEventOutbox"/>. STARTED, then PROGRESS at most once per
-/// second, then SUCCEEDED, FAILED or CANCELLED. Stopping the agent cancels the run in progress.
+/// second, then SUCCEEDED, FAILED or CANCELLED. Stopping the agent cancels the run in progress. A success is written to
+/// the local history (<see cref="JobLocalState"/>: catch-up and weekly prune), and the end of every run is signalled
+/// (<see cref="RunEnded"/>) so that the scheduler starts what waited.
 /// </summary>
-public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutbox events, TimeProvider timeProvider, ILogger<RunCoordinator> logger)
-    : IHostedService
+public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutbox events, JobLocalState history, TimeProvider timeProvider, ILogger<RunCoordinator> logger)
+    : IHostedService, IRunStarter
 {
+    /// <summary>At most one prune a week per job in <see cref="PruneMode.Weekly"/> (the default).</summary>
+    public static readonly TimeSpan WeeklyPruneInterval = TimeSpan.FromDays(7);
+
     private const string AgentFailure = "The run failed on the agent.";
 
     private readonly Lock _gate = new();
@@ -32,20 +37,17 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
         }
     }
 
-    /// <summary>Starts a run unless one is in progress.</summary>
-    /// <param name="secrets">Fetches the job secrets on the channel of the stream the request came from.</param>
+    /// <summary>Raised when a run has ended and the agent is free again (on the run's task, outside the lock).</summary>
+    public event EventHandler? RunEnded;
+
+    /// <summary>Starts a run of <paramref name="job"/> unless one is in progress.</summary>
+    /// <param name="jobId">The job's id, already checked by the caller.</param>
+    /// <param name="secrets">Fetches the job secrets: on the stream the request came from, or the current one for a scheduled run.</param>
     /// <returns>The id of the new run (UUID v7), or null when the agent is busy or stopping.</returns>
-    /// <param name="bandwidth">The job's upload limit; the limit that applies is worked out here, at the start, and kept for the whole run.</param>
-    public Guid? TryStart(
-        Guid jobId,
-        IReadOnlyList<string> sources,
-        IReadOnlyList<string> excludes,
-        RunTrigger trigger,
-        IJobSecretsClient secrets,
-        BandwidthLimit? bandwidth = null)
+    /// <remarks>The upload limit and whether this run prunes are worked out here, at the start, and kept for the whole run.</remarks>
+    public Guid? TryStart(Guid jobId, JobDefinition job, RunTrigger trigger, IJobSecretsClient secrets)
     {
-        ArgumentNullException.ThrowIfNull(sources);
-        ArgumentNullException.ThrowIfNull(excludes);
+        ArgumentNullException.ThrowIfNull(job);
         ArgumentNullException.ThrowIfNull(secrets);
         lock (_gate)
         {
@@ -56,13 +58,15 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
 
             var run = new ActiveRun(Guid.CreateVersion7(timeProvider.GetUtcNow()), new CancellationTokenSource());
             _current = run;
-            var uploadLimit = BandwidthPlan.Resolve(bandwidth, timeProvider.GetUtcNow(), out var timeZoneUnknown);
+            var now = timeProvider.GetUtcNow();
+            var uploadLimit = BandwidthPlan.Resolve(job.Bandwidth, now, out var timeZoneUnknown);
             if (timeZoneUnknown)
             {
                 LogTimeZoneUnknown(logger, jobId);
             }
 
-            var request = new BackupRequest(jobId, run.RunId, [.. sources], [.. excludes], uploadLimit);
+            var retention = RetentionPlan.From(job.Retention, PruneDue(jobId, job.Retention, now));
+            var request = new BackupRequest(jobId, run.RunId, [.. job.Sources], [.. job.Excludes], uploadLimit, retention);
             run.Completion = Task.Run(() => RunAsync(run, request, trigger, secrets), CancellationToken.None);
             LogStarted(logger, jobId, run.RunId, trigger);
             if (uploadLimit is { } limit)
@@ -73,6 +77,12 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
             return run.RunId;
         }
     }
+
+    /// <summary>Each run, or once a week per job (the default): a prune rewrites packs and costs a lot on Google Drive.</summary>
+    private bool PruneDue(Guid jobId, RetentionPolicy? policy, DateTimeOffset now) =>
+        policy?.PruneMode == PruneMode.EachRun
+        || history.Get(jobId)?.LastPrune is not { } last
+        || now - last >= WeeklyPruneInterval;
 
     /// <returns>False when <paramref name="runId"/> is not the run in progress.</returns>
     public bool TryCancel(Guid runId)
@@ -140,7 +150,13 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
             try
             {
                 var outcome = await executor.RunAsync(request, secrets, progress, cancellation);
-                final = JobEvents.Finished(run.RunId, request.JobId, trigger, timeProvider.GetUtcNow(), outcome);
+                var end = timeProvider.GetUtcNow();
+                if (outcome.Succeeded)
+                {
+                    history.RecordSuccess(request.JobId, end, outcome.Pruned);
+                }
+
+                final = JobEvents.Finished(run.RunId, request.JobId, trigger, end, outcome);
                 LogFinished(logger, request.JobId, run.RunId, final.Type);
             }
             catch (Exception e) when (cancellation.IsCancellationRequested
@@ -167,6 +183,8 @@ public sealed partial class RunCoordinator(BackupExecutor executor, JobEventOutb
                 _current = null;
                 run.Cancellation.Dispose();
             }
+
+            RunEnded?.Invoke(this, EventArgs.Empty);
         }
     }
 

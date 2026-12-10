@@ -25,6 +25,56 @@ public sealed class GrpcJobSecretsClient(GrpcChannel channel) : IJobSecretsClien
 }
 
 /// <summary>
+/// For the runs the agent starts itself (scheduled, 05a-2): the channel of the stream open now, if any. Without one the
+/// call fails with <c>UNAVAILABLE</c> and the run ends FAILED; the encrypted local cache that lets a run go on without
+/// the server comes in 05a-3.
+/// </summary>
+public sealed class CurrentJobSecretsClient : IJobSecretsClient
+{
+    private readonly Lock _gate = new();
+    private IJobSecretsClient? _current;
+
+    /// <summary>Uses <paramref name="client"/> until the returned handle is disposed (the stream ends).</summary>
+    public IDisposable Attach(IJobSecretsClient client)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        lock (_gate)
+        {
+            _current = client;
+        }
+
+        return new Detach(this, client);
+    }
+
+    public Task<GetJobSecretsResponse> GetAsync(Guid jobId, Guid runId, CancellationToken cancellationToken)
+    {
+        IJobSecretsClient? current;
+        lock (_gate)
+        {
+            current = _current;
+        }
+
+        return current?.GetAsync(jobId, runId, cancellationToken)
+            ?? throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.Unavailable, "The agent is not connected to the server."));
+    }
+
+    private sealed class Detach(CurrentJobSecretsClient owner, IJobSecretsClient client) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (owner._gate)
+            {
+                // A newer stream may have attached already.
+                if (ReferenceEquals(owner._current, client))
+                {
+                    owner._current = null;
+                }
+            }
+        }
+    }
+}
+
+/// <summary>
 /// The secrets of a run, validated: a restic password, the rclone variables of the remote and a repository
 /// <c>rclone:&lt;remote&gt;</c> on that same remote (SECURITY.md S5). Never logged.
 /// </summary>

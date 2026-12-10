@@ -27,7 +27,7 @@ public sealed class CommandDispatcherTests : IDisposable
         var options = Options.Create(new AgentOptions { RclonePath = Path.Combine(Path.GetTempPath(), $"no-rclone-{Guid.NewGuid():N}") });
         _tester = new DestinationTester(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), NullLogger<DestinationTester>.Instance);
         var executor = new BackupExecutor(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), _tree.Guard(), NullLogger<BackupExecutor>.Instance);
-        var runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
+        var runs = new RunCoordinator(executor, _events, new JobLocalState(), TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, _schedule, NullLogger<CommandDispatcher>.Instance);
     }
 

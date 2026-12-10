@@ -30,6 +30,7 @@ public sealed partial class AgentConnectionService(
     CommandDispatcher commands,
     RunCoordinator runs,
     JobEventOutbox jobEvents,
+    CurrentJobSecretsClient currentJobSecrets,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -117,6 +118,7 @@ public sealed partial class AgentConnectionService(
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var writer = new SerializedStreamWriter(call.RequestStream);
         var channelClients = new ChannelClients(new GrpcDestinationSecretsClient(channel), new GrpcJobSecretsClient(channel));
+        using var scheduledSecrets = currentJobSecrets.Attach(channelClients.Jobs);
         var reading = ReadAsync(call.ResponseStream, writer, channelClients, streamEnded.Token);
         var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
         var publishing = jobEvents.PumpAsync(writer.WriteAsync, streamEnded.Token);

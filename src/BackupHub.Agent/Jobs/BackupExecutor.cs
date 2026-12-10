@@ -11,12 +11,38 @@ namespace BackupHub.Agent.Jobs;
 
 /// <summary>What to back up: the job as the agent received it. Nothing here is trusted before <see cref="BackupExecutor"/> checks it.</summary>
 /// <param name="UploadLimitKiBPerSecond">restic <c>--limit-upload</c>, worked out at the start of the run (<see cref="BandwidthPlan"/>); null means unlimited.</param>
+/// <param name="Retention">What to forget after a successful backup; null keeps everything.</param>
 public sealed record BackupRequest(
     Guid JobId,
     Guid RunId,
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Excludes,
-    int? UploadLimitKiBPerSecond = null);
+    int? UploadLimitKiBPerSecond = null,
+    RetentionPlan? Retention = null);
+
+/// <summary>
+/// The retention applied after a successful backup (PHASE-05): <c>restic forget</c> on the job's snapshots with the
+/// <c>--keep-*</c> above 0, and <c>--prune</c> when <paramref name="Prune"/> (each run, or weekly: decided by the caller).
+/// </summary>
+public sealed record RetentionPlan(uint KeepLast, uint KeepDaily, uint KeepWeekly, uint KeepMonthly, uint KeepYearly, bool Prune)
+{
+    /// <summary>
+    /// Snapshots younger than this are always kept (SECURITY.md S15, default threshold): a policy cannot delete a recent
+    /// snapshot. Fixed until the explicit unlock of F26 (phase 07).
+    /// </summary>
+    public const string MinimumAge = "7d";
+
+    /// <summary>The plan of a job's policy, or null when it keeps everything (absent or all 0).</summary>
+    public static RetentionPlan? From(Contracts.V1.RetentionPolicy? policy, bool prune)
+    {
+        if (policy is null || (policy.KeepLast | policy.KeepDaily | policy.KeepWeekly | policy.KeepMonthly | policy.KeepYearly) == 0)
+        {
+            return null;
+        }
+
+        return new RetentionPlan(policy.KeepLast, policy.KeepDaily, policy.KeepWeekly, policy.KeepMonthly, policy.KeepYearly, prune);
+    }
+}
 
 /// <summary>Why a run failed, for the logs and the tests; the server gets <see cref="BackupOutcome.ErrorMessage"/>.</summary>
 public enum BackupFailure
@@ -50,13 +76,14 @@ public sealed record BackupOutcome(
     string? ErrorMessage,
     bool Incomplete = false,
     long UnreadableFiles = 0,
-    bool RepositoryInitialized = false);
+    bool RepositoryInitialized = false,
+    bool Pruned = false);
 
 /// <summary>
 /// Runs one backup with restic (PHASE-04, sub-step 04c-1): checks every source against the local roots with links
 /// resolved (SECURITY.md S4), fetches the secrets of the job (<c>GetJobSecrets</c>, S5), then
-/// <c>restic snapshots</c> -> <c>restic init</c> when the repository does not exist -> <c>restic backup --json</c>.
-/// Secrets go to restic's environment only, never to its arguments; rclone is the transport and keeps its
+/// <c>restic snapshots</c> -> <c>restic init</c> when the repository does not exist -> <c>restic backup --json</c>
+/// -> <c>restic forget</c> (and <c>--prune</c>) when the job has a retention policy (05a-2). Secrets go to restic's environment only, never to its arguments; rclone is the transport and keeps its
 /// configuration in memory.
 /// </summary>
 public sealed partial class BackupExecutor(
@@ -96,6 +123,9 @@ public sealed partial class BackupExecutor(
     /// <summary><see cref="DefaultStopGracePeriod"/>; shorter in tests.</summary>
     public TimeSpan StopGracePeriod { get; init; } = DefaultStopGracePeriod;
 
+    /// <summary>Start of the warning of a successful backup whose retention failed.</summary>
+    private const string RetentionFailedPrefix = "Snapshot created, but the retention failed: ";
+
     /// <summary>The job tag restic puts on every snapshot of a job.</summary>
     public static string JobTag(Guid jobId) => $"bh-job:{jobId:D}";
 
@@ -134,7 +164,9 @@ public sealed partial class BackupExecutor(
         catch (RpcException e) when (!cancellationToken.IsCancellationRequested)
         {
             LogSecretsRefused(logger, request.JobId, request.RunId, e.StatusCode);
-            return Failed(BackupFailure.SecretsRefused, $"The server did not hand over the job secrets ({e.StatusCode}).");
+            return Failed(BackupFailure.SecretsRefused, e.StatusCode == StatusCode.Unavailable
+                ? "The server is unreachable: the job secrets are not available."
+                : $"The server did not hand over the job secrets ({e.StatusCode}).");
         }
 
         if (secrets is null)
@@ -204,6 +236,42 @@ public sealed partial class BackupExecutor(
 
         arguments.Add("--");
         arguments.AddRange(request.Sources);
+        return arguments;
+    }
+
+    /// <summary>
+    /// <c>forget</c>: the job's snapshots only (its tag), in a single group whatever their host or paths (a job whose
+    /// sources changed keeps its count), the <c>--keep-*</c> above 0, snapshots younger than
+    /// <see cref="RetentionPlan.MinimumAge"/> always kept (S15), and <c>--prune</c> with the job's upload limit when due.
+    /// Only numbers we produced: nothing here is text from the server.
+    /// </summary>
+    public static List<string> ForgetArguments(Guid jobId, RetentionPlan retention, int? uploadLimitKiBPerSecond)
+    {
+        ArgumentNullException.ThrowIfNull(retention);
+        List<string> arguments = ["forget", "--tag", JobTag(jobId), "--group-by="];
+        void Keep(string option, uint count)
+        {
+            if (count > 0)
+            {
+                arguments.Add($"--keep-{option}={count.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        Keep("last", retention.KeepLast);
+        Keep("daily", retention.KeepDaily);
+        Keep("weekly", retention.KeepWeekly);
+        Keep("monthly", retention.KeepMonthly);
+        Keep("yearly", retention.KeepYearly);
+        arguments.Add($"--keep-within={RetentionPlan.MinimumAge}");
+        if (retention.Prune)
+        {
+            arguments.Add("--prune");
+            if (uploadLimitKiBPerSecond is > 0 and var limit)
+            {
+                arguments.Add($"--limit-upload={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+            }
+        }
+
         return arguments;
     }
 
@@ -323,7 +391,10 @@ public sealed partial class BackupExecutor(
             var warning = !incomplete ? null
                 : errorCount > 0 ? $"Snapshot created, but {errorCount} file(s) could not be read."
                 : "Snapshot created, but some files could not be read.";
-            return new BackupOutcome(true, null, summary, warning, incomplete, errorCount, initialized);
+            var outcome = new BackupOutcome(true, null, summary, warning, incomplete, errorCount, initialized);
+            return request.Retention is { } retention
+                ? await ForgetAsync(request, retention, secrets, restic, global, environment, outcome, cancellationToken)
+                : outcome;
         }
 
         LogResticFailed(logger, request.JobId, request.RunId, "backup", backup.ExitCode);
@@ -332,6 +403,48 @@ public sealed partial class BackupExecutor(
         {
             RepositoryInitialized = initialized,
         };
+    }
+
+    /// <summary>
+    /// The retention after a successful backup. The snapshot exists whatever happens here: a failure, a timeout or a
+    /// cancellation leaves the run SUCCEEDED with a warning (decision 05a-2), the next success tries again.
+    /// </summary>
+    private async Task<BackupOutcome> ForgetAsync(
+        BackupRequest request,
+        RetentionPlan retention,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        BackupOutcome outcome,
+        CancellationToken cancellationToken)
+    {
+        // forget alone is quick; a prune rewrites packs and, like the backup, has no time limit.
+        var timeout = retention.Prune ? Timeout.InfiniteTimeSpan : RepositoryTimeout;
+        string problem;
+        try
+        {
+            var forget = await ChildProcessRunner.RunAsync(
+                new ChildProcessStart(restic, [.. global, .. ForgetArguments(request.JobId, retention, request.UploadLimitKiBPerSecond)], environment, timeout, GracefulStop: StopGracePeriod),
+                cancellationToken);
+            if (!forget.TimedOut && forget.ExitCode == 0)
+            {
+                LogForgot(logger, request.JobId, request.RunId, retention.Prune);
+                return outcome with { Pruned = retention.Prune };
+            }
+
+            LogResticFailed(logger, request.JobId, request.RunId, "forget", forget.TimedOut ? -1 : forget.ExitCode);
+            problem = forget.TimedOut ? $"restic forget did not finish within {RepositoryTimeout.TotalMinutes:0} min."
+                : Summarize(forget.StandardError, secrets) ?? $"restic forget failed with exit code {forget.ExitCode}.";
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            LogForgetCancelled(logger, request.JobId, request.RunId);
+            problem = "cancelled.";
+        }
+
+        var message = outcome.ErrorMessage is { } earlier ? $"{earlier} The retention failed: {problem}" : RetentionFailedPrefix + problem;
+        return outcome with { ErrorMessage = message.Length <= MaxMessageLength ? message : message[..(MaxMessageLength - 1)] + "…" };
     }
 
     private BackupOutcome RepositoryFailed(BackupRequest request, JobSecrets secrets, ChildProcessResult result, string command)
@@ -374,6 +487,12 @@ public sealed partial class BackupExecutor(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: restic {Command} failed with exit code {ExitCode}")]
     private static partial void LogResticFailed(ILogger logger, Guid jobId, Guid runId, string command, int exitCode);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: retention applied (pruned: {Pruned})")]
+    private static partial void LogForgot(ILogger logger, Guid jobId, Guid runId, bool pruned);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: retention cancelled, the snapshot is kept")]
+    private static partial void LogForgetCancelled(ILogger logger, Guid jobId, Guid runId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} backed up (incomplete: {Incomplete}): {FilesNew} new, {FilesChanged} changed, {DataAdded} bytes added")]
     private static partial void LogBackedUp(ILogger logger, Guid jobId, Guid runId, bool incomplete, long filesNew, long filesChanged, long dataAdded);

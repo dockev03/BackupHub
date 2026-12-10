@@ -50,6 +50,9 @@ internal sealed partial class AgentGatewayGrpcService(
     private const int RunIdMaxLength = AgentCommandMapping.RunIdMaxLength;
     private const int ScheduleRevisionMaxLength = 64;
 
+    /// <summary>When the agent ends the stream, how long a request being written has to finish (05a-2).</summary>
+    private static readonly TimeSpan PumpDrainTimeout = TimeSpan.FromSeconds(5);
+
     public override async Task Connect(IAsyncStreamReader<AgentMessage> requestStream, IServerStreamWriter<ServerMessage> responseStream, ServerCallContext context)
     {
         ArgumentNullException.ThrowIfNull(requestStream);
@@ -108,8 +111,11 @@ internal sealed partial class AgentGatewayGrpcService(
             scheduleSync.Request(owner.TenantId, agentId, hello.ScheduleRevision.Length <= ScheduleRevisionMaxLength ? hello.ScheduleRevision : null);
 
             // Welcome is written: from now on the pump is the only writer (gRPC allows one write at a time).
+            // Two stops: no new request once the stream ends, but a write in progress is not cancelled (that aborts
+            // the call: the agent would see an error for a stream it closed itself), unless the stream is gone.
             using var pumpStop = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
-            var pump = PumpAsync(agentId, connection.Outbox, responseStream, pumpStop.Token);
+            using var writeAbort = CancellationTokenSource.CreateLinkedTokenSource(stream.Token);
+            var pump = PumpAsync(agentId, connection.Outbox, responseStream, pumpStop.Token, writeAbort.Token);
             try
             {
                 while (await requestStream.MoveNext(stream.Token))
@@ -150,7 +156,16 @@ internal sealed partial class AgentGatewayGrpcService(
             finally
             {
                 await pumpStop.CancelAsync();
-                await pump;
+                try
+                {
+                    await pump.WaitAsync(PumpDrainTimeout, timeProvider, CancellationToken.None);
+                }
+                catch (TimeoutException)
+                {
+                    // The agent no longer reads: the write is abandoned.
+                    await writeAbort.CancelAsync();
+                    await pump;
+                }
             }
         }
         catch (OperationCanceledException) when (connection.Closed.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -297,16 +312,23 @@ internal sealed partial class AgentGatewayGrpcService(
     /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
     /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
     /// </summary>
-    private async Task PumpAsync(Guid agentId, System.Threading.Channels.ChannelReader<OutgoingAgentRequest> outbox, IServerStreamWriter<ServerMessage> responseStream, CancellationToken cancellationToken)
+    /// <param name="stopReading">The stream ends: no new request is taken.</param>
+    /// <param name="abortWrite">The stream is gone, or the agent stopped reading: the write in progress is abandoned.</param>
+    private async Task PumpAsync(
+        Guid agentId,
+        System.Threading.Channels.ChannelReader<OutgoingAgentRequest> outbox,
+        IServerStreamWriter<ServerMessage> responseStream,
+        CancellationToken stopReading,
+        CancellationToken abortWrite)
     {
         try
         {
-            await foreach (var outgoing in outbox.ReadAllAsync(cancellationToken))
+            await foreach (var outgoing in outbox.ReadAllAsync(stopReading))
             {
-                await responseStream.WriteAsync(AgentCommandMapping.ToServerMessage(outgoing), cancellationToken);
+                await responseStream.WriteAsync(AgentCommandMapping.ToServerMessage(outgoing), abortWrite);
             }
         }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (stopReading.IsCancellationRequested)
         {
             // The stream ended.
         }

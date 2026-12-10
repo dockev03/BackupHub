@@ -127,7 +127,7 @@ public sealed partial class CommandDispatcher(
             return Fail(response, ResponseStatus.ErrorDisabled, "The job is disabled.");
         }
 
-        if (runs.TryStart(jobId, job.Sources, job.Excludes, RunTrigger.Manual, jobSecrets, job.Bandwidth) is not { } runId)
+        if (runs.TryStart(jobId, job, RunTrigger.Manual, jobSecrets) is not { } runId)
         {
             LogRunRefused(logger, jobId);
             return Fail(response, ResponseStatus.ErrorBusy, "A run is already in progress on this agent.");

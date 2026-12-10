@@ -52,10 +52,10 @@ public sealed class BackupExecutorTests : IDisposable
     /// A fake restic: records each call (a line <c>=== command</c>, then one argument per line), keeps the repository
     /// state in a file, and runs <paramref name="backup"/> for <c>backup</c> (after recording its environment).
     /// </summary>
-    private void FakeRestic(string? backup = null, string snapshots = "") =>
+    private void FakeRestic(string? backup = null, string snapshots = "", string forget = "exit 0") =>
         FakeTool.Script(_directory, "restic", $$"""
             cmd=""
-            for a in "$@"; do case "$a" in snapshots|init|backup) cmd="$a"; break;; esac; done
+            for a in "$@"; do case "$a" in snapshots|init|backup|forget) cmd="$a"; break;; esac; done
             printf '%s\n' "=== $cmd" "$@" >> '{{CallsFile}}'
             case "$cmd" in
               snapshots)
@@ -69,6 +69,8 @@ public sealed class BackupExecutorTests : IDisposable
               backup)
                 export -p > '{{EnvFile}}'
                 {{backup ?? DefaultBackup}};;
+              forget)
+                {{forget}};;
             esac
             exit 1
             """);
@@ -93,8 +95,8 @@ public sealed class BackupExecutorTests : IDisposable
         return new BackupExecutor(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), guard, _logs);
     }
 
-    private BackupRequest Request(IReadOnlyList<string>? sources = null, IReadOnlyList<string>? excludes = null) =>
-        new(JobId, RunId, sources ?? [Path.Combine(Root, "docs"), Path.Combine(Root, "notes.txt")], excludes ?? ["*.tmp"]);
+    private BackupRequest Request(IReadOnlyList<string>? sources = null, IReadOnlyList<string>? excludes = null, RetentionPlan? retention = null, int? uploadLimit = null) =>
+        new(JobId, RunId, sources ?? [Path.Combine(Root, "docs"), Path.Combine(Root, "notes.txt")], excludes ?? ["*.tmp"], uploadLimit, retention);
 
     private async Task<List<string[]>> Calls()
     {
@@ -141,6 +143,80 @@ public sealed class BackupExecutorTests : IDisposable
         calls[2][6..].Should().Equal(
             "backup", "--tag", $"bh-job:{JobId:D}", $"--exclude={DataDirectory}", "--exclude=*.tmp",
             "--", Path.Combine(Root, "docs"), Path.Combine(Root, "notes.txt"));
+    }
+
+    [Fact]
+    public async Task ARetentionPolicy_ForgetsTheJobsSnapshots_AfterASuccessfulBackup_KeepingTheRecentOnes()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic();
+        await File.WriteAllTextAsync(RepositoryState, string.Empty, Ct);
+
+        var outcome = await Executor().RunAsync(Request(retention: new RetentionPlan(3, 7, 0, 12, 0, Prune: false), uploadLimit: 512), new FakeJobSecrets(), null, Ct);
+
+        outcome.Succeeded.Should().BeTrue();
+        outcome.Pruned.Should().BeFalse();
+        outcome.ErrorMessage.Should().BeNull();
+        var calls = await Calls();
+        calls.Select(c => c[0]).Should().Equal("snapshots", "backup", "forget");
+        calls[2][6..].Should().Equal(
+            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=", "--keep-last=3", "--keep-daily=7", "--keep-monthly=12", "--keep-within=7d");
+    }
+
+    [Fact]
+    public async Task ADuePrune_IsDoneByForget_WithTheUploadLimit()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic();
+        await File.WriteAllTextAsync(RepositoryState, string.Empty, Ct);
+
+        var outcome = await Executor().RunAsync(Request(retention: new RetentionPlan(1, 0, 0, 0, 0, Prune: true), uploadLimit: 512), new FakeJobSecrets(), null, Ct);
+
+        outcome.Pruned.Should().BeTrue();
+        (await Calls())[2][6..].Should().Equal(
+            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=", "--keep-last=1", "--keep-within=7d", "--prune", "--limit-upload=512");
+    }
+
+    [Fact]
+    public async Task NoRetention_OrAFailedBackup_ForgetsNothing()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        RetentionPlan.From(new RetentionPolicy(), prune: true).Should().BeNull("all 0: everything is kept");
+        RetentionPlan.From(null, prune: true).Should().BeNull();
+        FakeRestic(backup: "echo 'Fatal: unable to save snapshot' >&2\nexit 1");
+        await File.WriteAllTextAsync(RepositoryState, string.Empty, Ct);
+
+        var outcome = await Executor().RunAsync(Request(retention: new RetentionPlan(1, 0, 0, 0, 0, Prune: true)), new FakeJobSecrets(), null, Ct);
+
+        outcome.Succeeded.Should().BeFalse();
+        (await Calls()).Select(c => c[0]).Should().Equal("snapshots", "backup");
+    }
+
+    [Fact]
+    public async Task AFailedRetention_LeavesTheRunSucceeded_WithAMaskedWarning()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(forget: $"echo 'Fatal: unable to create lock with {JobSecretsTests.Password}' >&2\nexit 11");
+        await File.WriteAllTextAsync(RepositoryState, string.Empty, Ct);
+
+        var outcome = await Executor().RunAsync(Request(retention: new RetentionPlan(1, 0, 0, 0, 0, Prune: true)), new FakeJobSecrets(), null, Ct);
+
+        outcome.Succeeded.Should().BeTrue("the snapshot exists");
+        outcome.Pruned.Should().BeFalse();
+        outcome.ErrorMessage.Should().StartWith("Snapshot created, but the retention failed: ").And.Contain("unable to create lock").And.NotContain(JobSecretsTests.Password);
+    }
+
+    [Fact]
+    public async Task AFailedRetention_AfterAnIncompleteBackup_KeepsBothWarnings()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic(backup: $"echo '{ResticOutputTests.SummaryLine}'\nexit 3", forget: "exit 1");
+        await File.WriteAllTextAsync(RepositoryState, string.Empty, Ct);
+
+        var outcome = await Executor().RunAsync(Request(retention: new RetentionPlan(1, 0, 0, 0, 0, Prune: false)), new FakeJobSecrets(), null, Ct);
+
+        outcome.Succeeded.Should().BeTrue();
+        outcome.ErrorMessage.Should().Be("Snapshot created, but some files could not be read. The retention failed: restic forget failed with exit code 1.");
     }
 
     [Fact]

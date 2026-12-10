@@ -111,9 +111,10 @@ internal sealed partial class ScheduleSync(
         }
 
         var result = await commands.SyncScheduleAsync(tenantId, agentId, request, cancellationToken);
-        if (result.Failure == AgentCommandFailure.Offline)
+        if (result.Failure is AgentCommandFailure.Offline or AgentCommandFailure.Disconnected)
         {
-            // Sent at its next connection, which announces its revision.
+            // Sent at its next connection, which announces its revision: an agent leaving while its schedule was on
+            // the way is no error (05a-2).
             LogOffline(logger, agentId);
         }
         else if (result.Reply is { Status: AgentReplyStatus.Ok, Acknowledged: true })
