@@ -840,7 +840,8 @@
         "agent_revoked": "Cet agent est révoqué.",
         "destination_not_found": "Cette destination n’existe pas.",
         "destination_not_connected": "Cette destination n’a pas encore de token : autorisez-la d’abord.",
-        "source_outside_roots": "Une source est en dehors des dossiers autorisés de l’agent."
+        "source_outside_roots": "Une source est en dehors des dossiers autorisés de l’agent.",
+        "hook_unknown": "Un hook n’est pas déclaré dans le agent.json de cet agent."
       }
     },
     "days": {
@@ -989,6 +990,17 @@
         "keepYearly_one": "{{count}} annuel",
         "keepYearly_other": "{{count}} annuels"
       }
+    },
+    "hooks": {
+      "title": "Hooks",
+      "preHook": "Avant la sauvegarde",
+      "postHook": "Après la sauvegarde",
+      "none": "Aucun",
+      "notDeclared": "{{name}} (non déclaré sur l’agent)",
+      "continueOnFailure": "Sauvegarder même si le hook « avant » échoue",
+      "help": "Hooks déclarés dans agent.json sur la machine. Celui d’après est toujours exécuté, avec l’issue de l’exécution.",
+      "noneDeclared": "Cet agent ne déclare aucun hook : ils se définissent dans son agent.json, sur la machine.",
+      "undeclared": "Non déclaré par l’agent : {{names}}. Choisissez un autre hook ou déclarez-le dans agent.json."
     }
   },
   "runs": {

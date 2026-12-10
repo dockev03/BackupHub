@@ -8,9 +8,17 @@ import { useDestinations } from '@/destinations/destinationsApi'
 import { cn } from '@/lib/utils'
 import { Field, FormMessage, inputClass } from '@/pages/auth/fields'
 import { BandwidthEditor } from './BandwidthEditor'
+import { HooksEditor } from './HooksEditor'
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
-import { useCreateJob, useUpdateJob, type BackupJob, type CreatedJob } from './jobsApi'
+import {
+  useCreateJob,
+  useUpdateJob,
+  type BackupJob,
+  type CreatedJob,
+  type JobHooks,
+  noHooks,
+} from './jobsApi'
 import {
   toRetentionDraft,
   toRetentionRequest,
@@ -36,6 +44,7 @@ const knownCodes = [
   'destination_not_found',
   'destination_not_connected',
   'source_outside_roots',
+  'hook_unknown',
 ] as const
 
 const sourceIssues = ['sources', 'sourceRelative', 'tooManySources'] as const
@@ -93,6 +102,7 @@ export function JobEditor({
   const [retention, setRetention] = useState<RetentionDraft>(() =>
     toRetentionDraft(job === undefined ? null : job.retention),
   )
+  const [hooks, setHooks] = useState<JobHooks>(job?.hooks ?? noHooks)
   const [submitted, setSubmitted] = useState(false)
   const agent = useAgent(agentId === '' ? undefined : agentId)
 
@@ -128,6 +138,7 @@ export function JobEditor({
       bandwidth: toRequest(bandwidth),
       schedule: toScheduleRequest(schedule),
       retention: toRetentionRequest(retention),
+      hooks,
     }
     if (job === undefined) {
       create.mutate({ ...fields, agentId, destinationId }, { onSuccess: onCreated })
@@ -290,6 +301,7 @@ export function JobEditor({
           issues={submitted ? retentionIssues : []}
           onChange={setRetention}
         />
+        <HooksEditor hooks={hooks} available={agent.data?.availableHooks} onChange={setHooks} />
         <BandwidthEditor
           draft={bandwidth}
           issues={submitted ? bandwidthIssues : []}

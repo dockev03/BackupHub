@@ -110,6 +110,9 @@ export function summary(id: string, name: string, overrides: Partial<AgentSummar
   }
 }
 
+/** The hooks every fake agent declares in its agent.json. */
+export const declaredHooks = ['stop-stack']
+
 export function detail(agent: AgentSummary, overrides: Partial<AgentDetail> = {}): AgentDetail {
   return {
     summary: agent,
@@ -117,7 +120,7 @@ export function detail(agent: AgentSummary, overrides: Partial<AgentDetail> = {}
     resticVersion: 'restic 0.20.0',
     rcloneVersion: 'rclone 1.76.0',
     allowedRoots: ['/srv'],
-    availableHooks: ['stop-stack'],
+    availableHooks: declaredHooks,
     certificate: {
       thumbprint: 'AB'.repeat(32),
       serialNumber: '0123456789ABCDEF',
@@ -408,6 +411,7 @@ export function job(id: string, name: string, overrides: Partial<BackupJob> = {}
       keepYearly: 0,
       pruneMode: 'weekly',
     },
+    hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
     nextRunAt: null,
     revision: 1,
     createdAt: '2026-12-09T10:00:00Z',
@@ -483,6 +487,10 @@ function handleJobs(
       const request = body as Partial<BackupJob> & { name: string }
       if (server.jobs.some((j) => j.name.toLowerCase() === request.name.toLowerCase())) {
         return respond({ title: 'Another job of this agent has this name.', code: 'name_taken' }, 409)
+      }
+      const hooks = [request.hooks?.preHook, request.hooks?.postHook].filter((h) => typeof h === 'string')
+      if (hooks.some((h) => !declaredHooks.includes(h))) {
+        return respond({ title: 'A hook is not declared.', code: 'hook_unknown', hooks }, 400)
       }
       const created = job(`job-${String(server.jobs.length + 1)}`, request.name, { ...request })
       server.jobs.push(created)
