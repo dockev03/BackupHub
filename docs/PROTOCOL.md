@@ -96,7 +96,7 @@ message Hello {
   AgentInfo info = 2;
   repeated string allowed_roots = 3;       // racines locales, pour affichage UI
   repeated string available_hooks = 4;     // noms des hooks déclarés localement
-  string schedule_revision = 5;            // révision du planning local connu
+  string schedule_revision = 5;            // révision du planning appliqué (05a-1 : 32 hex, vide sinon)
 }
 
 message Heartbeat {
@@ -191,9 +191,9 @@ message Welcome {
   uint64 certificate_renewal_window_seconds = 5;  // renouveler quand il reste moins que cette durée
 }
 
-message SyncSchedule {
-  string revision = 1;
-  repeated JobDefinition jobs = 2;
+message SyncSchedule {                  // 05a-1 : réponse Ack
+  string revision = 1;                  // 32 caractères hexadécimaux minuscules
+  repeated JobDefinition jobs = 2;      // TOUS les jobs de l'agent (remplace ce qu'il connaissait)
 }
 
 message RunJobNow {
@@ -204,28 +204,30 @@ message CancelRun {
   string run_id = 1;                    // celui de RunAccepted
 }
 
-message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; les autres arrivent en phase 05
+message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; 05a-1 : 6 à 8 et 14 ; hooks et tags plus tard
   string job_id = 1;
   string name = 2;
   bool   enabled = 3;
   repeated string sources = 4;          // chemins absolus, vérifiés contre les racines
   repeated string excludes = 5;         // motifs restic --exclude
-  string cron = 6;                      // expression cron 5 champs
-  string timezone = 7;                  // IANA, ex. "Europe/Paris"
-  RetentionPolicy retention = 8;
-  string pre_hook = 9;                  // NOM d'un hook local, ou vide
-  string post_hook = 10;                // NOM d'un hook local, ou vide
+  string cron = 6;                      // expression cron 5 champs ; vide : job à la demande seulement
+  string timezone = 7;                  // IANA, ex. "Europe/Paris", lu sur l'horloge de l'agent
+  RetentionPolicy retention = 8;        // absente ou tout à 0 : tout est conservé
+  string pre_hook = 9;                  // 05b : NOM d'un hook local, ou vide
+  string post_hook = 10;                // 05b : NOM d'un hook local, ou vide
   string destination_id = 11;
+  repeated string tags = 12;            // réservé
   BandwidthLimit bandwidth = 13;        // 04d-2 : limite d'envoi (F12), absente = illimité
-  repeated string tags = 12;
+  bool catch_up = 14;                   // 05a-1 : rattraper une exécution manquée au démarrage
 }
 
-message RetentionPolicy {
+message RetentionPolicy {               // restic forget --tag bh-job:<job_id> --keep-* (seuls les nombres > 0)
   uint32 keep_last = 1;
   uint32 keep_daily = 2;
   uint32 keep_weekly = 3;
   uint32 keep_monthly = 4;
   uint32 keep_yearly = 5;
+  PruneMode prune_mode = 6;             // WEEKLY (défaut) | EACH_RUN
 }
 ```
 
@@ -307,7 +309,7 @@ message BandwidthWindow {
 
 #### Envoi et stockage côté serveur (04d-1)
 
-- **`POST /api/v1/jobs/{id}/run`** (administrateurs) : le serveur envoie `RunJobNow` avec la `JobDefinition` du job (champs 1 à 5 et 11, **aucun secret**) à l'agent du job, dans le tenant de la session, et attend la réponse pendant `CommandTimeout`. `RunAccepted` -> **202** (`{ runId }`, en-tête `Location: /api/v1/runs/{runId}`) et le `JobRun` est créé aussitôt (`Running`, `Manual`). Refus : job inconnu ou d'un autre tenant -> 404 ; job désactivé (vérifié avant l'envoi, ou `ERROR_DISABLED`) -> 409 `job_disabled` ; `ERROR_BUSY` (un run est en cours) -> 409 `run_in_progress` ; agent hors ligne ou flux fermé -> 409 `agent_offline` ; timeout -> 504 ; file pleine -> 503 ; autre refus ou réponse illisible (`run_id` qui n'est pas un GUID, `Ack` au lieu de `RunAccepted`, `RunAccepted` joint à une erreur) -> 502 `agent_error`.
+- **`POST /api/v1/jobs/{id}/run`** (administrateurs) : le serveur envoie `RunJobNow` avec la `JobDefinition` du job (champs 1 à 8, 11, 13 et 14, **aucun secret**) à l'agent du job, dans le tenant de la session, et attend la réponse pendant `CommandTimeout`. `RunAccepted` -> **202** (`{ runId }`, en-tête `Location: /api/v1/runs/{runId}`) et le `JobRun` est créé aussitôt (`Running`, `Manual`). Refus : job inconnu ou d'un autre tenant -> 404 ; job désactivé (vérifié avant l'envoi, ou `ERROR_DISABLED`) -> 409 `job_disabled` ; `ERROR_BUSY` (un run est en cours) -> 409 `run_in_progress` ; agent hors ligne ou flux fermé -> 409 `agent_offline` ; timeout -> 504 ; file pleine -> 503 ; autre refus ou réponse illisible (`run_id` qui n'est pas un GUID, `Ack` au lieu de `RunAccepted`, `RunAccepted` joint à une erreur) -> 502 `agent_error`.
 - **`POST /api/v1/runs/{id}/cancel`** (administrateurs) : run inconnu ou d'un autre tenant -> 404 ; run qui n'est pas `Running` -> 409 `run_not_running` sans rien envoyer ; sinon `CancelRun` : `Ack` -> **202** (le run se termine par `CANCELLED`), `ERROR_NOT_FOUND` (l'agent ne fait plus tourner ce run) -> 409 `run_not_running` ; les autres échecs comme ci-dessus.
 - **Audit** : `RunStarted` et `RunCancelRequested` dès que la requête a atteint le flux de l'agent (`Success` = accepté ; `Details.jobId`, `Details.runId`, `Details.result`).
 - **Stockage idempotent** (clé `run_id` + type) : `STARTED` crée le run ou ne change rien ; `SUCCEEDED`, `FAILED` et `CANCELLED` le terminent une seule fois (un deuxième événement final est ignoré) ou le créent terminé si son début a été perdu ; `RunAccepted` et `STARTED` peuvent arriver dans les deux ordres (une création concurrente perd sur la clé primaire et s'applique au gagnant). `PROGRESS` n'est pas stocké. L'heure d'un événement est celle de l'agent, sauf si elle est absente ou à plus de 5 min dans le futur (heure du serveur). Le message (erreur, ou avertissement d'un run réussi) est borné à 1 024 caractères et n'est jamais journalisé. Un `SUCCEEDED` avec `repository_initialized` date `Repository.InitializedAt` (la première fois).
@@ -319,6 +321,20 @@ message BandwidthWindow {
 Le serveur relaie les événements d'un run au navigateur sur le flux SSE `GET /api/v1/events` (ADR-0015), événement `run`, uniquement aux sessions du tenant du run : `{ runId, jobId, agentId, kind, status, at, progress }`. `kind` vaut `started` (à `RunAccepted` et au `STARTED` de l'agent), `progress` (chaque `PROGRESS`, avec `progress` : `percentDone` de 0 à 1, `filesDone`, `totalFiles`, `bytesDone`, `totalBytes`, `errorCount`, `secondsElapsed`, `secondsRemaining`) ou `finished` (`status` : `Succeeded`, `Failed` ou `Cancelled`). Ni nom de fichier, ni message d'erreur, ni tenant n'y figurent : l'API de lecture reste la seule source du détail. Une progression n'est relayée que pour un run connu, `Running` et de l'agent du certificat ; les nombres sont ramenés à des valeurs saines.
 
 L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant dépasse 64 caractères (journalisé). Il traite 4 requêtes à la fois au plus ; au-delà, `ERROR_BUSY`. Un message serveur dont le `oneof` est inconnu (protocole plus récent) reçoit `ERROR_UNSUPPORTED`.
+
+### Planning (`SyncSchedule`, 05a-1)
+
+- **Contenu** : la définition complète de **tous** les jobs de l'agent (activés ou non), jamais un secret ni une commande. Un job absent de la liste est supprimé pour l'agent. `RunJobNow` porte la même `JobDefinition`.
+- **Révision** : SHA-256 des couples (`job_id`, `Revision` du job) triés par identifiant, 32 premiers caractères hexadécimaux. Toute modification d'un job incrémente sa révision, un ajout ou une suppression change l'ensemble : rien n'est stocké pour elle. Un agent sans job a la révision `e3b0c44298fc1c149afbf4c8996fb924`.
+- **Envoi** : à la connexion, après `Welcome`, si `Hello.schedule_revision` n'est pas la révision courante ; après chaque création, modification ou suppression d'un job de l'agent (moins de 5 s s'il est connecté). En arrière-plan, une tâche par agent : les demandes arrivées pendant un envoi sont fusionnées en un passage de plus, qui relit les jobs (l'agent finit toujours avec le dernier ensemble, dans l'ordre). Agent hors ligne : rien n'est gardé, le planning part à sa connexion suivante. Échec (timeout, refus) : journalisé, repris à la connexion suivante.
+- **Agent** : vérifie la forme (révision de 32 caractères hexadécimaux minuscules, 1 000 jobs au plus, identifiants GUID uniques) puis remplace son planning et répond `Ack` ; sinon `ERROR_INVALID` et l'ancien planning reste. En 05a-1 le planning est gardé **en mémoire** et sa révision annoncée dans `Hello` (une reconnexion sans changement ne renvoie rien) ; en 05a-2, il est écrit sur disque et exécuté sur l'horloge de l'agent. Les sources restent contrôlées contre les racines locales au moment du run (S2).
+- **Validation côté serveur** (Cronos, le même analyseur que l'agent) : exactement 5 champs (pas de macro `@daily` ni de secondes), 128 caractères au plus, fuseau IANA connu (64 caractères au plus), au moins une exécution possible, et **au moins 5 minutes entre deux exécutions** (vérifié sur 4 000 occurrences ou 400 jours à partir d'une date fixe). Rétention : nombres de 0 à 10 000, mode `weekly` ou `eachRun`.
+- **Changement d'heure** (Cronos) : une heure sautée au printemps s'exécute une fois au moment du changement (02:30 le 29 mars 2026 à Paris -> 03:00) ; une heure répétée à l'automne s'exécute une fois ; une expression à intervalle (`*/5`) garde son intervalle en temps réel.
+
+#### API (05a-1)
+
+- **`GET/POST/PUT /api/v1/jobs`** : champs `schedule` (`{ cron, timeZone, catchUp }`, null = à la demande ; `catchUp` vrai par défaut) et `retention` (`{ keepLast, keepDaily, keepWeekly, keepMonthly, keepYearly, pruneMode }`, absente = tout conservé, `pruneMode` `weekly` par défaut). Comme les autres champs, un `PUT` sans `schedule` ou sans `retention` les retire. Erreurs de validation par champ : `schedule.cron`, `schedule.timeZone`, `retention.keepLast`... Lecture : `nextRunAt`, la prochaine exécution d'un job activé et planifié calculée par le serveur (l'agent suit sa propre horloge).
+- **`POST /api/v1/schedules/preview`** (`{ cron, timeZone }`, tout utilisateur connecté, ne modifie rien) : `{ cron, timeZone, occurrences }`, l'expression normalisée et ses 5 prochaines exécutions en UTC ; 400 avec les mêmes erreurs par champ. Le front n'embarque aucune bibliothèque cron.
 
 ### Envoi et corrélation côté serveur
 
@@ -504,7 +520,9 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Runs simultanés par agent | 1, sans file d'attente (`ERROR_BUSY` pour un `RunJobNow` pendant un run) |
 | Progression d'un run (`PROGRESS`) | 1 par seconde au plus |
 | Arrêt d'un run annulé (Linux, macOS) | `SIGINT`, puis kill de l'arbre après 10 s ; Windows : kill immédiat |
-| `JobEvent` gardés hors connexion | 64, en mémoire (hors `PROGRESS`) |
+| `JobEvent` gardés hors connexion | 64, en mémoire (hors `PROGRESS`) ; sur disque en 05a-3 |
+| Jobs d'un `SyncSchedule` | 1 000 au plus (agent) ; le message entier reste sous la taille max gRPC |
+| Intervalle minimal d'un planning | 5 min entre deux exécutions |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
