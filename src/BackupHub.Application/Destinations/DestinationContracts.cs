@@ -26,6 +26,12 @@ public enum DestinationOutcome
 
     /// <summary>Another destination of the tenant already has this name (compared without case).</summary>
     DuplicateName,
+
+    /// <summary>A backup job uses the destination: it cannot be deleted.</summary>
+    InUse,
+
+    /// <summary>A repository lives in the destination: it cannot be deleted, nor its folder changed (decision 04b).</summary>
+    HasRepositories,
 }
 
 public sealed record DestinationResult(DestinationOutcome Outcome, DestinationDto? Destination = null)

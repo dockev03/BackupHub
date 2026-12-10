@@ -55,7 +55,15 @@ internal sealed class EfDestinations(
             return DestinationResult.Of(DestinationOutcome.NotFound);
         }
 
+        var previousFolder = destination.RootFolder;
         destination.Update(name, rootFolder, timeProvider.GetUtcNow());
+        // A repository's path was fixed with the folder of its time: changing the folder would hide the backups.
+        if (destination.RootFolder != previousFolder && await db.Repositories.AnyAsync(r => r.DestinationId == id, cancellationToken))
+        {
+            db.Entry(destination).State = EntityState.Detached;
+            return DestinationResult.Of(DestinationOutcome.HasRepositories);
+        }
+
         if (await NameTakenAsync(destination.Name, destination.Id, cancellationToken))
         {
             db.Entry(destination).State = EntityState.Detached;
@@ -77,6 +85,17 @@ internal sealed class EfDestinations(
         if (destination is null)
         {
             return DestinationOutcome.NotFound;
+        }
+
+        if (await db.BackupJobs.AnyAsync(j => j.DestinationId == id, cancellationToken))
+        {
+            return DestinationOutcome.InUse;
+        }
+
+        // Deleting the destination would lose the repositories' passwords: they hold backups (decision 04b).
+        if (await db.Repositories.AnyAsync(r => r.DestinationId == id, cancellationToken))
+        {
+            return DestinationOutcome.HasRepositories;
         }
 
         db.Destinations.Remove(destination);

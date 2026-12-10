@@ -312,6 +312,14 @@ internal static class DestinationEndpoints
             "A destination already has this name.",
             statusCode: StatusCodes.Status409Conflict,
             extensions: new Dictionary<string, object?> { ["code"] = "name_taken" }),
+        DestinationOutcome.InUse => Results.Problem(
+            "A backup job uses this destination: delete the job first.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["code"] = "destination_in_use" }),
+        DestinationOutcome.HasRepositories => Results.Problem(
+            "A repository with backups lives in this destination.",
+            statusCode: StatusCodes.Status409Conflict,
+            extensions: new Dictionary<string, object?> { ["code"] = "destination_has_repositories" }),
         _ => Results.BadRequest(),
     };
 

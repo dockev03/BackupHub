@@ -3,6 +3,7 @@ using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
 using BackupHub.Domain.Destinations;
+using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -50,6 +51,10 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<AgentLabelAssignment> AgentLabelAssignments => Set<AgentLabelAssignment>();
 
     public DbSet<Destination> Destinations => Set<Destination>();
+
+    public DbSet<BackupJob> BackupJobs => Set<BackupJob>();
+
+    public DbSet<Repository> Repositories => Set<Repository>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -188,6 +193,39 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // Exact-name backstop: the case-insensitive rule is checked by the use case.
             destination.HasIndex(d => new { d.TenantId, d.Name }).IsUnique();
             destination.HasQueryFilter(d => d.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<BackupJob>(job =>
+        {
+            job.ToTable("BackupJobs");
+            job.HasKey(j => j.Id);
+            job.Property(j => j.Id).ValueGeneratedNever();
+            job.Property(j => j.Name).HasMaxLength(JobSettings.NameMaxLength);
+            // Restrict: a destination used by a job cannot be deleted (the use case says why first).
+            job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
+            job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);
+            job.HasOne<Tenant>().WithMany().HasForeignKey(j => j.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // Exact-name backstop: the case-insensitive rule is checked by the use case.
+            job.HasIndex(j => new { j.TenantId, j.AgentId, j.Name }).IsUnique();
+            job.HasIndex(j => j.DestinationId);
+            job.HasQueryFilter(j => j.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<Repository>(repository =>
+        {
+            repository.ToTable("Repositories");
+            repository.HasKey(r => r.Id);
+            repository.Property(r => r.Id).ValueGeneratedNever();
+            repository.Property(r => r.Path).HasMaxLength(Destination.RootFolderMaxLength + 37);
+            repository.Property(r => r.EncryptedPassword).HasColumnType("text");
+            repository.HasOne<Agent>().WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.Restrict);
+            repository.HasOne<Destination>().WithMany().HasForeignKey(r => r.DestinationId).OnDelete(DeleteBehavior.Restrict);
+            repository.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // One repository per agent and destination: a concurrent creation loses on this index and reuses the winner.
+            repository.HasIndex(r => new { r.AgentId, r.DestinationId }).IsUnique();
+            repository.HasIndex(r => r.DestinationId);
+            repository.HasIndex(r => r.TenantId);
+            repository.HasQueryFilter(r => r.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>
