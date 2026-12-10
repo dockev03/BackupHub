@@ -37,14 +37,13 @@ public sealed record TestDestinationRequest(Guid DestinationId) : AgentRequest;
 /// Start a backup of a job now (<c>RunJobNow</c>). Carries the job's definition, never a secret (S5): the agent fetches
 /// them with <c>GetJobSecrets</c> and checks the sources against its own roots (S2). Answered by <c>RunAccepted</c>.
 /// </summary>
-public sealed record RunJobNowRequest(
-    Guid JobId,
-    string Name,
-    bool Enabled,
-    IReadOnlyList<string> Sources,
-    IReadOnlyList<string> Excludes,
-    Guid DestinationId,
-    BandwidthLimitDto? Bandwidth = null) : AgentRequest;
+public sealed record RunJobNowRequest(BackupJobDto Job) : AgentRequest;
+
+/// <summary>
+/// The complete definition of the agent's jobs (<c>SyncSchedule</c>, PHASE-05): the agent keeps it and runs the
+/// scheduled jobs on its own clock. Never a secret (S5). <c>Revision</c> names this set of jobs; answered by <c>Ack</c>.
+/// </summary>
+public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJobDto> Jobs) : AgentRequest;
 
 /// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
 public sealed record CancelRunRequest(Guid RunId) : AgentRequest;
@@ -122,7 +121,7 @@ public sealed record AgentReply(AgentReplyStatus Status, DirectoryListing? Direc
 
         return request switch
         {
-            TestDestinationRequest or CancelRunRequest => Acknowledged && Directory is null,
+            TestDestinationRequest or CancelRunRequest or SyncScheduleRequest => Acknowledged && Directory is null,
             ListDirectoryRequest list => !Acknowledged && Directory is { } listing
                 && string.Equals(listing.Path, list.Path, StringComparison.Ordinal)
                 && listing.Entries.Count <= MaxEntries
@@ -183,6 +182,8 @@ public interface IAgentCommands
     Task<AgentCommandResult> RunJobNowAsync(Guid tenantId, Guid agentId, RunJobNowRequest request, CancellationToken cancellationToken);
 
     Task<AgentCommandResult> CancelRunAsync(Guid tenantId, Guid agentId, CancelRunRequest request, CancellationToken cancellationToken);
+
+    Task<AgentCommandResult> SyncScheduleAsync(Guid tenantId, Guid agentId, SyncScheduleRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -5,7 +5,11 @@ using Grpc.Core;
 
 namespace BackupHub.Server.IntegrationTests.Infrastructure;
 
-/// <summary>A stand-in agent: opens <c>Connect</c>, then reads the server's requests and answers them by hand.</summary>
+/// <summary>
+/// A stand-in agent: opens <c>Connect</c>, then reads the server's requests and answers them by hand. The
+/// <c>SyncSchedule</c> the server sends at connection and after each job change (05a-1) is acknowledged and skipped,
+/// unless a test asks for it.
+/// </summary>
 public sealed class FakeAgent : IAsyncDisposable
 {
     private readonly AgentChannelClient _client;
@@ -17,13 +21,28 @@ public sealed class FakeAgent : IAsyncDisposable
         _call = call;
     }
 
-    public static async Task<FakeAgent> ConnectAsync(ServerFactory factory, EnrolledTestAgent agent)
+    /// <summary>
+    /// The schedule revision of an agent without any job (SHA-256 of nothing, 32 characters): announced in Hello, the
+    /// server sends no <c>SyncSchedule</c>, so a test reading the raw stream sees only what it waits for.
+    /// </summary>
+    public const string NoJobsScheduleRevision = "e3b0c44298fc1c149afbf4c8996fb924";
+
+    /// <summary>The last schedule acknowledged on the way to another request.</summary>
+    public SyncSchedule? LastSchedule { get; private set; }
+
+    public static async Task<FakeAgent> ConnectAsync(ServerFactory factory, EnrolledTestAgent agent, string scheduleRevision = "")
     {
         var client = agent.Connect(factory);
         var call = client.Gateway.Connect(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new AgentMessage
         {
-            Hello = new Hello { ProtocolVersion = AgentProtocol.Version, Info = AgentInfoFactory.Create(), AllowedRoots = { "/srv" } },
+            Hello = new Hello
+            {
+                ProtocolVersion = AgentProtocol.Version,
+                Info = AgentInfoFactory.Create(),
+                AllowedRoots = { "/srv" },
+                ScheduleRevision = scheduleRevision,
+            },
         }, TestContext.Current.CancellationToken);
         (await call.ResponseStream.MoveNext(TestContext.Current.CancellationToken)).Should().BeTrue();
         call.ResponseStream.Current.PayloadCase.Should().Be(ServerMessage.PayloadOneofCase.Welcome);
@@ -34,22 +53,50 @@ public sealed class FakeAgent : IAsyncDisposable
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        (await _call.ResponseStream.MoveNext(timeout.Token)).Should().BeTrue();
-        var message = _call.ResponseStream.Current;
+        ServerMessage message;
+        while (true)
+        {
+            (await _call.ResponseStream.MoveNext(timeout.Token)).Should().BeTrue();
+            message = _call.ResponseStream.Current;
+            if (message.PayloadCase != ServerMessage.PayloadOneofCase.SyncSchedule || expected == ServerMessage.PayloadOneofCase.SyncSchedule)
+            {
+                break;
+            }
+
+            await AcknowledgeAsync(message);
+        }
+
         message.PayloadCase.Should().Be(expected);
         message.CorrelationId.Should().NotBeEmpty();
         return message;
     }
 
+    /// <summary>Acknowledges a <c>SyncSchedule</c> as the agent does.</summary>
+    public Task AcknowledgeAsync(ServerMessage schedule)
+    {
+        LastSchedule = schedule.SyncSchedule;
+        return AnswerAsync(new CommandResponse { CorrelationId = schedule.CorrelationId, Status = ResponseStatus.Ok, Ack = new Ack() });
+    }
+
     /// <summary>Waits briefly for a request that must not come. Ends the call: use it last.</summary>
-    public async Task ShouldHaveReceivedNothingAsync(string because)
+    /// <param name="ignoreSchedules">Acknowledge and skip <c>SyncSchedule</c> messages meanwhile.</param>
+    public async Task ShouldHaveReceivedNothingAsync(string because, bool ignoreSchedules = true)
     {
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         wait.CancelAfter(TimeSpan.FromMilliseconds(500));
         var received = false;
         try
         {
-            received = await _call.ResponseStream.MoveNext(wait.Token);
+            while (await _call.ResponseStream.MoveNext(wait.Token))
+            {
+                if (!ignoreSchedules || _call.ResponseStream.Current.PayloadCase != ServerMessage.PayloadOneofCase.SyncSchedule)
+                {
+                    received = true;
+                    break;
+                }
+
+                await AcknowledgeAsync(_call.ResponseStream.Current);
+            }
         }
         catch (RpcException e) when (e.StatusCode == StatusCode.Cancelled)
         {

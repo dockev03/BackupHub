@@ -18,6 +18,7 @@ public sealed class CommandDispatcherTests : IDisposable
     private readonly DestinationTester _tester;
     private readonly CommandDispatcher _dispatcher;
     private readonly RefusingSecrets _secrets = new();
+    private readonly ScheduleState _schedule = new();
     private readonly JobEventOutbox _events = new(NullLogger<JobEventOutbox>.Instance);
 
     public CommandDispatcherTests()
@@ -27,7 +28,7 @@ public sealed class CommandDispatcherTests : IDisposable
         _tester = new DestinationTester(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), NullLogger<DestinationTester>.Instance);
         var executor = new BackupExecutor(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), _tree.Guard(), NullLogger<BackupExecutor>.Instance);
         var runs = new RunCoordinator(executor, _events, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
-        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, NullLogger<CommandDispatcher>.Instance);
+        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, _schedule, NullLogger<CommandDispatcher>.Instance);
     }
 
     public void Dispose()
@@ -74,6 +75,32 @@ public sealed class CommandDispatcherTests : IDisposable
         var response = await Handle(ListDirectory("relative"));
 
         response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+    }
+
+    [Fact]
+    public async Task SyncSchedule_IsKept_AndAcknowledged()
+    {
+        var schedule = new SyncSchedule { Revision = new string('a', 32) };
+        schedule.Jobs.Add(new JobDefinition { JobId = Guid.NewGuid().ToString(), Name = "Docs", Cron = "0 2 * * *", Timezone = "UTC" });
+
+        var response = await Handle(new ServerMessage { CorrelationId = "sync-1", SyncSchedule = schedule });
+
+        response!.CorrelationId.Should().Be("sync-1");
+        response.Status.Should().Be(ResponseStatus.Ok);
+        response.ResultCase.Should().Be(CommandResponse.ResultOneofCase.Ack);
+        _schedule.Revision.Should().Be(schedule.Revision);
+        _schedule.Jobs.Should().ContainSingle().Which.Name.Should().Be("Docs");
+    }
+
+    [Fact]
+    public async Task AnInvalidSchedule_IsRefused_AndTheCurrentOneKept()
+    {
+        var bad = new SyncSchedule { Revision = "not-hex" };
+
+        var response = await Handle(new ServerMessage { CorrelationId = "sync-2", SyncSchedule = bad });
+
+        response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+        _schedule.Revision.Should().BeEmpty();
     }
 
     [Fact]

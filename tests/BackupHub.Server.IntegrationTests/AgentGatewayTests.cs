@@ -38,6 +38,8 @@ public sealed class AgentGatewayTests(PostgresFixture postgres)
         },
         AllowedRoots = { root, "/home" },
         AvailableHooks = { "stop-db" },
+        // No job: already in sync, the server sends no SyncSchedule on these raw streams.
+        ScheduleRevision = FakeAgent.NoJobsScheduleRevision,
     };
 
     private static AgentMessage Message(Hello hello) => new() { Hello = hello };

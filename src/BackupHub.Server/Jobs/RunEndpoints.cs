@@ -94,7 +94,7 @@ internal static class RunEndpoints
             return Problem(StatusCodes.Status409Conflict, RunErrorCodes.JobDisabled, "The job is disabled.");
         }
 
-        var request = new RunJobNowRequest(job.Id, job.Name, job.Enabled, job.Sources, job.Excludes, job.DestinationId, job.Bandwidth);
+        var request = new RunJobNowRequest(job);
         var result = await commands.RunJobNowAsync(tenant.TenantId, job.AgentId, request, cancellationToken);
         var runId = result.Reply?.Status == AgentReplyStatus.Ok ? result.Reply.RunId : null;
         if (runId is { } accepted)

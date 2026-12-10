@@ -7,11 +7,17 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>RunJobNow</c> and <c>CancelRun</c> gets <c>ERROR_UNSUPPORTED</c>.
+/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>RunJobNow</c>, <c>CancelRun</c> and <c>SyncSchedule</c> gets
+/// <c>ERROR_UNSUPPORTED</c>.
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
 /// </summary>
-public sealed partial class CommandDispatcher(DirectoryLister lister, DestinationTester tester, RunCoordinator runs, ILogger<CommandDispatcher> logger) : IDisposable
+public sealed partial class CommandDispatcher(
+    DirectoryLister lister,
+    DestinationTester tester,
+    RunCoordinator runs,
+    ScheduleState schedule,
+    ILogger<CommandDispatcher> logger) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -43,6 +49,8 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
                 return StartRun(response, message.RunJobNow, jobSecrets);
             case ServerMessage.PayloadOneofCase.CancelRun:
                 return CancelRun(response, message.CancelRun);
+            case ServerMessage.PayloadOneofCase.SyncSchedule:
+                return SyncSchedule(response, message.SyncSchedule);
         }
 
         if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination))
@@ -147,6 +155,20 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
         return response;
     }
 
+    private CommandResponse SyncSchedule(CommandResponse response, SyncSchedule request)
+    {
+        if (!schedule.TryApply(request, out var error))
+        {
+            LogScheduleRefused(logger, error);
+            return Fail(response, ResponseStatus.ErrorInvalid, error);
+        }
+
+        LogScheduleReceived(logger, request.Revision, request.Jobs.Count);
+        response.Status = ResponseStatus.Ok;
+        response.Ack = new Ack();
+        return response;
+    }
+
     private static CommandResponse Fail(CommandResponse response, ResponseStatus status, string message)
     {
         response.ClearResult();
@@ -163,6 +185,12 @@ public sealed partial class CommandDispatcher(DirectoryLister lister, Destinatio
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run of job {JobId} refused: a run is already in progress")]
     private static partial void LogRunRefused(ILogger logger, Guid jobId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Schedule revision {Revision} received ({Jobs} jobs)")]
+    private static partial void LogScheduleReceived(ILogger logger, string revision, int jobs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Schedule refused: {Reason}")]
+    private static partial void LogScheduleRefused(ILogger logger, string reason);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Directory listed ({Entries} entries)")]
     private static partial void LogListed(ILogger logger, int entries);

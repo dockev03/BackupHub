@@ -31,7 +31,12 @@ internal static class AgentCommandMapping
         RunJobNowRequest run => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
-            RunJobNow = new RunJobNow { Job = ToDefinition(run) },
+            RunJobNow = new RunJobNow { Job = ToDefinition(run.Job) },
+        },
+        SyncScheduleRequest sync => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            SyncSchedule = ToSchedule(sync),
         },
         CancelRunRequest cancel => new ServerMessage
         {
@@ -41,19 +46,38 @@ internal static class AgentCommandMapping
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
 
-    /// <summary>What the agent needs to run the job (04c-2: fields 1 to 5 and 11); scheduling comes in phase 05.</summary>
-    private static JobDefinition ToDefinition(RunJobNowRequest run)
+    private static SyncSchedule ToSchedule(SyncScheduleRequest sync)
+    {
+        var schedule = new SyncSchedule { Revision = sync.Revision };
+        schedule.Jobs.Add(sync.Jobs.Select(ToDefinition));
+        return schedule;
+    }
+
+    /// <summary>What the agent needs to run the job, on demand or on its schedule. Never a secret (S5).</summary>
+    private static JobDefinition ToDefinition(BackupJobDto job)
     {
         var definition = new JobDefinition
         {
-            JobId = run.JobId.ToString(),
-            Name = run.Name,
-            Enabled = run.Enabled,
-            DestinationId = run.DestinationId.ToString(),
+            JobId = job.Id.ToString(),
+            Name = job.Name,
+            Enabled = job.Enabled,
+            DestinationId = job.DestinationId.ToString(),
+            Cron = job.Schedule?.Cron ?? string.Empty,
+            Timezone = job.Schedule?.TimeZone ?? string.Empty,
+            CatchUp = job.Schedule?.CatchUp ?? false,
+            Retention = new RetentionPolicy
+            {
+                KeepLast = (uint)job.Retention.KeepLast,
+                KeepDaily = (uint)job.Retention.KeepDaily,
+                KeepWeekly = (uint)job.Retention.KeepWeekly,
+                KeepMonthly = (uint)job.Retention.KeepMonthly,
+                KeepYearly = (uint)job.Retention.KeepYearly,
+                PruneMode = string.Equals(job.Retention.PruneMode, "eachRun", StringComparison.Ordinal) ? PruneMode.EachRun : PruneMode.Weekly,
+            },
         };
-        definition.Sources.Add(run.Sources);
-        definition.Excludes.Add(run.Excludes);
-        if (run.Bandwidth is { } bandwidth)
+        definition.Sources.Add(job.Sources);
+        definition.Excludes.Add(job.Excludes);
+        if (job.Bandwidth is { } bandwidth)
         {
             definition.Bandwidth = ToBandwidth(bandwidth);
         }

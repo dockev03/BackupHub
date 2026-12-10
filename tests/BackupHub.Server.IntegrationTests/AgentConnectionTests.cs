@@ -206,7 +206,7 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
         using var call = intruder.Gateway.Connect(cancellationToken: Ct);
         await call.RequestStream.WriteAsync(new AgentMessage
         {
-            Hello = new Hello { ProtocolVersion = AgentProtocol.Version, Info = AgentInfoFactory.Create() },
+            Hello = new Hello { ProtocolVersion = AgentProtocol.Version, Info = AgentInfoFactory.Create(), ScheduleRevision = FakeAgent.NoJobsScheduleRevision },
         }, Ct);
         (await call.ResponseStream.MoveNext(Ct)).Should().BeTrue();
 
