@@ -386,7 +386,12 @@
       "AgentLabelUpdated": "Groupe ou étiquette modifié",
       "AgentLabelDeleted": "Groupe ou étiquette supprimé",
       "AgentLabelsAssigned": "Groupes ou étiquettes d'un agent modifiés",
-      "AgentDirectoryBrowsed": "Dossier d'un agent consulté"
+      "AgentDirectoryBrowsed": "Dossier d'un agent consulté",
+      "DestinationCreated": "Destination créée",
+      "DestinationUpdated": "Destination modifiée",
+      "DestinationDeleted": "Destination supprimée",
+      "DestinationAuthorized": "Destination autorisée",
+      "DestinationAuthorizationFailed": "Autorisation de destination échouée"
     },
     "total_one": "{{count}} événement"
   },

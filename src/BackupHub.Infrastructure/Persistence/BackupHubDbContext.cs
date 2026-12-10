@@ -2,6 +2,7 @@ using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
+using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -47,6 +48,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<AgentLabel> AgentLabels => Set<AgentLabel>();
 
     public DbSet<AgentLabelAssignment> AgentLabelAssignments => Set<AgentLabelAssignment>();
+
+    public DbSet<Destination> Destinations => Set<Destination>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -168,6 +171,23 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             assignment.HasIndex(a => a.LabelId);
             assignment.HasIndex(a => a.TenantId);
             assignment.HasQueryFilter(a => a.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<Destination>(destination =>
+        {
+            destination.ToTable("Destinations");
+            destination.HasKey(d => d.Id);
+            destination.Property(d => d.Id).ValueGeneratedNever();
+            destination.Property(d => d.Name).HasMaxLength(Destination.NameMaxLength);
+            destination.Property(d => d.Type).HasConversion<string>().HasMaxLength(16);
+            destination.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
+            destination.Property(d => d.RootFolder).HasMaxLength(Destination.RootFolderMaxLength);
+            destination.Property(d => d.EncryptedRcloneConfig).HasColumnType("text");
+            destination.Property(d => d.OAuthNonceHash).HasMaxLength(64);
+            destination.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // Exact-name backstop: the case-insensitive rule is checked by the use case.
+            destination.HasIndex(d => new { d.TenantId, d.Name }).IsUnique();
+            destination.HasQueryFilter(d => d.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

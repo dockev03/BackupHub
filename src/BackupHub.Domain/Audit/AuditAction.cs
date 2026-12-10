@@ -80,4 +80,19 @@ public enum AuditAction
     /// outcome.
     /// </summary>
     AgentDirectoryBrowsed,
+
+    /// <summary>A destination was created. <c>Target</c>: its name. <c>Details.destinationId</c>, <c>Details.type</c>. Never the OAuth client secret.</summary>
+    DestinationCreated,
+
+    /// <summary>A destination was renamed or its folder changed. <c>Details.destinationId</c>, <c>Details.type</c>.</summary>
+    DestinationUpdated,
+
+    /// <summary>A destination was deleted. <c>Details.destinationId</c>, <c>Details.type</c>.</summary>
+    DestinationDeleted,
+
+    /// <summary>A token was stored on a destination. <c>Details.method</c>: <c>oauth</c> or <c>paste</c>. Never the token.</summary>
+    DestinationAuthorized,
+
+    /// <summary>The OAuth flow of a destination failed. <c>Details.reason</c>: a stable code (<c>state_invalid</c>, <c>denied</c>, <c>exchange_failed</c>, <c>no_refresh_token</c>).</summary>
+    DestinationAuthorizationFailed,
 }
