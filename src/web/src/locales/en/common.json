@@ -283,7 +283,8 @@
       "admin": "Administrator",
       "totp": "Two-factor authentication",
       "url": "Public address",
-      "brand": "Brand"
+      "brand": "Brand",
+      "destination": "First destination"
     },
     "language": {
       "help": "Choose the interface language. You can change it at any time."
@@ -324,8 +325,13 @@
     },
     "brand": {
       "help": "Customize the name, color and logo. Everything can be changed later in Settings > Brand.",
-      "save": "Save and finish",
+      "save": "Save and continue",
       "skip": "Skip"
+    },
+    "destination": {
+      "help": "Choose where your backups go: a Google Drive account. This step is optional, you can add it later from Destinations.",
+      "skip": "Skip this step",
+      "testLater": "The destination test is run from the Destinations page, once a first agent is added."
     }
   },
   "audit": {
@@ -626,6 +632,126 @@
         "remove": "Remove {{path}} from the selection",
         "clear": "Clear the selection",
         "listLabel": "Selected items"
+      }
+    }
+  },
+  "destinations": {
+    "title": "Destinations",
+    "loading": "Loading…",
+    "failed": "Could not load the destinations.",
+    "empty": "No destination yet. Add a Google Drive to send your backups to.",
+    "add": "New destination",
+    "cancel": "Cancel",
+    "close": "Close",
+    "pendingHint": "This destination has no token yet: authorize it before it can be used.",
+    "type": {
+      "GoogleDrive": "Google Drive"
+    },
+    "status": {
+      "Connected": "Connected",
+      "Pending": "Needs authorization"
+    },
+    "fields": {
+      "name": "Name",
+      "rootFolder": "Root folder",
+      "rootFolderHelp": "Folder created in the Drive for the backups. Keep the default if unsure.",
+      "clientId": "OAuth client ID",
+      "clientSecret": "OAuth client secret",
+      "created": "Created"
+    },
+    "actions": {
+      "test": "Test",
+      "testFor": "Test destination {{name}}",
+      "authorize": "Authorize",
+      "reauthorize": "Re-authorize",
+      "reauthorizeFor": "Authorize or re-authorize destination {{name}}",
+      "rename": "Rename",
+      "renameFor": "Rename destination {{name}}",
+      "delete": "Delete",
+      "deleteFor": "Delete destination {{name}}"
+    },
+    "errors": {
+      "generic": "The operation failed. Try again in a moment.",
+      "name": "The name must be 1 to 64 characters long.",
+      "rootFolder": "The root folder must be at most 128 characters long.",
+      "credential": "Required, at most 256 characters, no spaces.",
+      "nameTaken": "A destination already has this name."
+    },
+    "create": {
+      "title": "New Google Drive destination",
+      "help": "Your backups are encrypted before they are sent and go straight from the agent to Google Drive, never through this server.",
+      "clientTitle": "Google OAuth client",
+      "clientHelp": "Create an OAuth client in the Google Cloud console (Google Drive API enabled) and copy its ID and secret. The secret is encrypted at rest and never shown again.",
+      "redirectUri": "Redirect URI to register in this client:",
+      "submit": "Continue",
+      "created": "Destination “{{name}}” is created. It still needs to be authorized.",
+      "later": "Authorize later"
+    },
+    "authorize": {
+      "start": "Authorize with Google",
+      "integratedHelp": "You will be sent to Google to grant access, then brought back here.",
+      "usePaste": "Use the rclone authorize method instead",
+      "useIntegrated": "Use the redirect to Google instead",
+      "unavailable": {
+        "public_url_missing": "The redirect to Google is not available: the server’s public address is not configured. Use the rclone authorize method below.",
+        "not_https": "The redirect to Google is not available: the server’s public address must use HTTPS. Use the rclone authorize method below.",
+        "host_is_ip": "The redirect to Google is not available: Google refuses an IP address as a redirect address. Use the rclone authorize method below.",
+        "unknown": "The redirect to Google is not available on this instance. Use the rclone authorize method below."
+      },
+      "paste": {
+        "step1": "On your computer, install rclone (it provides the rclone authorize command). The OAuth client must be of type “Desktop app”.",
+        "step2": "Run this command, replacing the secret with your client’s. It opens Google in your browser:",
+        "step3": "Once access is granted, rclone prints a block of text between “Paste the following into your remote machine” and “End paste”. Paste it below.",
+        "label": "Output of rclone authorize",
+        "placeholder": "{\"access_token\":\"…\",\"token_type\":\"Bearer\",\"refresh_token\":\"…\"}",
+        "submit": "Save the token",
+        "invalid": "This text is not a valid rclone token: paste the whole output of rclone authorize (it must contain a refresh_token)."
+      }
+    },
+    "oauth": {
+      "thisDestination": "the destination",
+      "ok": "Access granted: {{name}} is connected.",
+      "state_invalid": "The authorization expired or was already used. Start again from the destination.",
+      "denied": "You refused access on Google. Nothing was saved.",
+      "exchange_failed": "Google refused to exchange the authorization code. Check the OAuth client ID and secret, then start again.",
+      "no_refresh_token": "Google did not return a refresh token. Remove the access granted to this client in your Google account, then start again.",
+      "unknown": "The authorization failed. Start again from the destination."
+    },
+    "reauthorize": {
+      "title": "Authorize {{name}}"
+    },
+    "rename": {
+      "title": "Edit the destination",
+      "submit": "Save",
+      "folderHelp": "A new folder only applies to later backups: data already sent stays where it is."
+    },
+    "delete": {
+      "title": "Delete {{name}}?",
+      "body": "The destination and its authorization are removed from this server. Data already backed up in the Drive is not erased. Jobs that use it will no longer be able to run.",
+      "confirm": "Delete"
+    },
+    "test": {
+      "title": "Test {{name}}",
+      "help": "An online agent lists the root of the Drive with rclone. Nothing is written to the destination.",
+      "agent": "Agent that runs the test",
+      "noAgent": "No agent is online: start an agent to test this destination.",
+      "agentsFailed": "Could not load the agents.",
+      "run": "Run the test",
+      "again": "Run the test again",
+      "running": "Test running, it can take up to a minute…",
+      "seconds": "{{value}} s",
+      "duration": "Duration: {{duration}}",
+      "result": {
+        "ok": "The destination answers: the test succeeded.",
+        "destination_error": "The destination refused the test.",
+        "agent_offline": "The agent is offline. Choose another agent.",
+        "agent_busy": "The agent is busy with another operation. Try again in a moment.",
+        "agent_timeout": "The agent did not answer in time.",
+        "agent_error": "The agent could not run the test.",
+        "agent_not_found": "This agent no longer exists.",
+        "destination_not_connected": "The destination has no token yet: authorize it first.",
+        "destination_not_found": "This destination no longer exists.",
+        "unknown": "The test failed for an unexpected reason."
       }
     }
   }

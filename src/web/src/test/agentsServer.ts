@@ -7,6 +7,7 @@ import type {
   EnrollmentTokenItem,
   LabelKind,
 } from '@/agents/agentsApi'
+import type { Destination, OAuthAvailability } from '@/destinations/destinationsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
 import { respond, stubApi, type RecordedCall } from './renderApp'
 
@@ -28,6 +29,34 @@ export interface FakeAgentsServer {
   fsErrors: Record<string, { status: number; code: string }>
   /** Entries per page, 200 like the agent. */
   fsPageSize: number
+  /** The destinations list answers 500. */
+  failDestinations?: boolean
+  /** Google Drive destinations of the tenant. */
+  destinations: Destination[]
+  /** Answer of GET /destinations/oauth/availability. */
+  oauth: OAuthAvailability
+  /** Answer of POST /destinations/{id}/test: HTTP status and JSON body (a problem carries its stable `code`). */
+  testAnswer: { status: number; body: unknown }
+  /** URL answered by POST /destinations/{id}/oauth/start. */
+  authorizationUrl: string
+}
+
+/** A destination for the fake server. */
+export function destination(id: string, name: string, overrides: Partial<Destination> = {}): Destination {
+  return {
+    id,
+    name,
+    type: 'GoogleDrive',
+    rootFolder: 'BackupHub',
+    status: 'Connected',
+    clientId: `${name}-client.apps.googleusercontent.com`,
+    scope: 'drive.file',
+    hasToken: true,
+    tokenExpiresAt: '2026-12-10T12:00:00Z',
+    createdAt: '2026-12-09T10:00:00Z',
+    updatedAt: '2026-12-09T10:00:00Z',
+    ...overrides,
+  }
 }
 
 /** A folder entry for the fake file trees. */
@@ -102,6 +131,15 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     fsTree: {},
     fsErrors: {},
     fsPageSize: 200,
+    destinations: [],
+    oauth: {
+      available: true,
+      reason: null,
+      redirectUri: 'https://backup.example.org/api/v1/destinations/oauth/callback',
+      scope: 'drive.file',
+    },
+    testAnswer: { status: 200, body: { succeeded: true, code: 'ok', message: null, durationMs: 1234 } },
+    authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
     ...overrides,
   }
 }
@@ -183,6 +221,9 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
       })
     }
 
+    const destinationHandled = handleDestinations(server, method, path, params, body)
+    if (destinationHandled !== undefined) return destinationHandled
+
     const agentMatch = /^\/api\/v1\/agents\/([^/]+)(?:\/(revoke|groups|tags))?$/.exec(path)
     if (agentMatch !== null) {
       const agent = server.agents.find((a) => a.summary.id === agentMatch[1])
@@ -243,4 +284,78 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
     }
     return undefined
   })
+}
+
+function handleDestinations(
+  server: FakeAgentsServer,
+  method: string,
+  path: string,
+  params: URLSearchParams,
+  body: unknown,
+): Response | undefined {
+  if (path === '/api/v1/destinations/oauth/availability') return respond(server.oauth)
+  const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start))?)?$/.exec(path)
+  if (match === null) return undefined
+  const list = server.destinations
+  const id = match[1]
+  const action = match[2]
+  if (id === undefined) {
+    if (method === 'GET' && server.failDestinations === true) return respond({ title: 'boom' }, 500)
+    if (method === 'GET') return respond([...list].sort((a, b) => a.name.localeCompare(b.name)))
+    if (method === 'POST') {
+      const request = body as { name: string; rootFolder: string; clientId: string }
+      if (list.some((d) => d.name.toLowerCase() === request.name.toLowerCase())) {
+        return respond({ title: 'A destination already has this name.', code: 'name_taken' }, 409)
+      }
+      const created = destination(`dest-${String(list.length + 1)}`, request.name, {
+        rootFolder: request.rootFolder === '' ? 'BackupHub' : request.rootFolder,
+        clientId: request.clientId,
+        status: 'Pending',
+        hasToken: false,
+        tokenExpiresAt: null,
+      })
+      list.push(created)
+      return respond(created, 201)
+    }
+    return undefined
+  }
+  const found = list.find((d) => d.id === id)
+  if (found === undefined) return respond({ title: 'Not Found' }, 404)
+  if (action === 'token' && method === 'PUT') {
+    const { token } = body as { token: string }
+    if (!token.includes('refresh_token')) {
+      return respond(
+        {
+          title: 'One or more validation errors occurred.',
+          errors: { token: ['The token has no refresh_token.'] },
+        },
+        400,
+      )
+    }
+    found.status = 'Connected'
+    found.hasToken = true
+    return respond(found)
+  }
+  if (action === 'oauth/start' && method === 'POST')
+    return respond({ authorizationUrl: server.authorizationUrl })
+  if (action === 'test' && method === 'POST') {
+    return params.get('agentId') === null
+      ? respond({ title: 'agentId' }, 400)
+      : respond(server.testAnswer.body, server.testAnswer.status)
+  }
+  if (action === undefined && method === 'GET') return respond(found)
+  if (action === undefined && method === 'PATCH') {
+    const { name, rootFolder } = body as { name: string; rootFolder: string }
+    if (list.some((d) => d.id !== id && d.name.toLowerCase() === name.toLowerCase())) {
+      return respond({ title: 'A destination already has this name.', code: 'name_taken' }, 409)
+    }
+    found.name = name
+    found.rootFolder = rootFolder === '' ? 'BackupHub' : rootFolder
+    return respond(found)
+  }
+  if (action === undefined && method === 'DELETE') {
+    list.splice(list.indexOf(found), 1)
+    return respond(undefined, 204)
+  }
+  return undefined
 }

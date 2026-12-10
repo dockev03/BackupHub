@@ -8,10 +8,10 @@ import { AuthShell } from '@/pages/auth/AuthShell'
 import { EnrollmentFlow } from '@/pages/auth/EnrollmentFlow'
 import { setupProgress, setupSteps, type SetupStep } from './setupStep'
 import { useSetupStatus } from './setupApi'
-import { AdminStep, BrandStep, LanguageStep, UrlStep } from './steps'
+import { AdminStep, BrandStep, DestinationStep, LanguageStep, UrlStep } from './steps'
 
 /**
- * First-run wizard (W06): language, administrator, second factor, public URL, brand. Public route: open while the
+ * First-run wizard (W06): language, administrator, second factor, public URL, brand, first destination. Public route: open while the
  * server has no account (`/setup/status`), then 404 and the wizard only continues for the session it opened.
  * The steps after the administrator use the regular authenticated endpoints.
  */
@@ -102,7 +102,16 @@ export function SetupPage() {
       )
       break
     case 'brand':
-      content = <BrandStep onDone={finish} />
+      content = (
+        <BrandStep
+          onDone={() => {
+            go('destination')
+          }}
+        />
+      )
+      break
+    case 'destination':
+      content = <DestinationStep onDone={finish} />
       break
   }
 

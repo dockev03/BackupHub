@@ -283,7 +283,8 @@
       "admin": "Administrateur",
       "totp": "Double authentification",
       "url": "Adresse publique",
-      "brand": "Marque"
+      "brand": "Marque",
+      "destination": "Première destination"
     },
     "language": {
       "help": "Choisissez la langue de l’interface. Elle peut être changée à tout moment."
@@ -324,8 +325,13 @@
     },
     "brand": {
       "help": "Personnalisez le nom, la couleur et le logo. Tout se modifie plus tard dans Paramètres > Marque.",
-      "save": "Enregistrer et terminer",
+      "save": "Enregistrer et continuer",
       "skip": "Passer"
+    },
+    "destination": {
+      "help": "Choisissez où envoyer vos sauvegardes : un compte Google Drive. Cette étape est facultative, vous pourrez l’ajouter plus tard depuis Destinations.",
+      "skip": "Passer cette étape",
+      "testLater": "Le test de la destination se fait depuis la page Destinations, une fois un premier agent ajouté."
     }
   },
   "audit": {
@@ -626,6 +632,126 @@
         "remove": "Retirer {{path}} de la sélection",
         "clear": "Tout désélectionner",
         "listLabel": "Éléments sélectionnés"
+      }
+    }
+  },
+  "destinations": {
+    "title": "Destinations",
+    "loading": "Chargement…",
+    "failed": "Impossible de charger les destinations.",
+    "empty": "Aucune destination pour l’instant. Ajoutez un Google Drive pour y envoyer vos sauvegardes.",
+    "add": "Nouvelle destination",
+    "cancel": "Annuler",
+    "close": "Fermer",
+    "pendingHint": "Cette destination n’a pas encore de token : autorisez-la pour pouvoir l’utiliser.",
+    "type": {
+      "GoogleDrive": "Google Drive"
+    },
+    "status": {
+      "Connected": "Connectée",
+      "Pending": "À autoriser"
+    },
+    "fields": {
+      "name": "Nom",
+      "rootFolder": "Dossier racine",
+      "rootFolderHelp": "Dossier créé dans le Drive pour les sauvegardes. Laissez la valeur par défaut en cas de doute.",
+      "clientId": "ID client OAuth",
+      "clientSecret": "Secret client OAuth",
+      "created": "Créée"
+    },
+    "actions": {
+      "test": "Tester",
+      "testFor": "Tester la destination {{name}}",
+      "authorize": "Autoriser",
+      "reauthorize": "Ré-autoriser",
+      "reauthorizeFor": "Autoriser ou ré-autoriser la destination {{name}}",
+      "rename": "Renommer",
+      "renameFor": "Renommer la destination {{name}}",
+      "delete": "Supprimer",
+      "deleteFor": "Supprimer la destination {{name}}"
+    },
+    "errors": {
+      "generic": "L’opération a échoué. Réessayez dans un instant.",
+      "name": "Le nom doit comporter de 1 à 64 caractères.",
+      "rootFolder": "Le dossier racine doit comporter 128 caractères au plus.",
+      "credential": "Valeur requise, 256 caractères au plus, sans espace.",
+      "nameTaken": "Une destination porte déjà ce nom."
+    },
+    "create": {
+      "title": "Nouvelle destination Google Drive",
+      "help": "Vos sauvegardes sont chiffrées avant l’envoi et vont directement de l’agent vers Google Drive, sans passer par ce serveur.",
+      "clientTitle": "Client OAuth Google",
+      "clientHelp": "Créez un client OAuth dans la console Google Cloud (API Google Drive activée) et recopiez son ID et son secret. Le secret est chiffré au repos et n’est jamais affiché à nouveau.",
+      "redirectUri": "URI de redirection à déclarer dans ce client :",
+      "submit": "Continuer",
+      "created": "La destination « {{name}} » est créée. Il reste à l’autoriser.",
+      "later": "Autoriser plus tard"
+    },
+    "authorize": {
+      "start": "Autoriser avec Google",
+      "integratedHelp": "Vous allez être redirigé vers Google pour accorder l’accès, puis ramené ici.",
+      "usePaste": "Utiliser plutôt la méthode rclone authorize",
+      "useIntegrated": "Utiliser plutôt la redirection vers Google",
+      "unavailable": {
+        "public_url_missing": "La redirection vers Google n’est pas disponible : l’adresse publique du serveur n’est pas configurée. Utilisez la méthode rclone authorize ci-dessous.",
+        "not_https": "La redirection vers Google n’est pas disponible : l’adresse publique du serveur doit être en HTTPS. Utilisez la méthode rclone authorize ci-dessous.",
+        "host_is_ip": "La redirection vers Google n’est pas disponible : Google refuse une adresse IP comme adresse de redirection. Utilisez la méthode rclone authorize ci-dessous.",
+        "unknown": "La redirection vers Google n’est pas disponible sur cette instance. Utilisez la méthode rclone authorize ci-dessous."
+      },
+      "paste": {
+        "step1": "Sur votre poste, installez rclone (il fournit la commande rclone authorize). Le client OAuth doit être de type « Application de bureau ».",
+        "step2": "Lancez cette commande en remplaçant le secret par celui de votre client. Elle ouvre Google dans votre navigateur :",
+        "step3": "Une fois l’accès accordé, rclone affiche un bloc de texte entre « Paste the following into your remote machine » et « End paste ». Collez-le ci-dessous.",
+        "label": "Résultat de rclone authorize",
+        "placeholder": "{\"access_token\":\"…\",\"token_type\":\"Bearer\",\"refresh_token\":\"…\"}",
+        "submit": "Enregistrer le token",
+        "invalid": "Ce texte n’est pas un token rclone valide : collez tout le résultat de rclone authorize (il doit contenir un refresh_token)."
+      }
+    },
+    "oauth": {
+      "thisDestination": "la destination",
+      "ok": "Autorisation accordée : {{name}} est connectée.",
+      "state_invalid": "L’autorisation a expiré ou a déjà été utilisée. Recommencez depuis la destination.",
+      "denied": "Vous avez refusé l’accès sur Google. Rien n’a été enregistré.",
+      "exchange_failed": "Google a refusé d’échanger le code d’autorisation. Vérifiez l’ID et le secret du client OAuth, puis recommencez.",
+      "no_refresh_token": "Google n’a pas renvoyé de refresh token. Retirez l’accès accordé à ce client dans votre compte Google, puis recommencez.",
+      "unknown": "L’autorisation a échoué. Recommencez depuis la destination."
+    },
+    "reauthorize": {
+      "title": "Autoriser {{name}}"
+    },
+    "rename": {
+      "title": "Modifier la destination",
+      "submit": "Enregistrer",
+      "folderHelp": "Un nouveau dossier ne s’applique qu’aux prochaines sauvegardes : les données déjà envoyées restent où elles sont."
+    },
+    "delete": {
+      "title": "Supprimer {{name}} ?",
+      "body": "La destination et son autorisation sont supprimées de ce serveur. Les données déjà sauvegardées dans le Drive ne sont pas effacées. Les jobs qui l’utilisent ne pourront plus s’exécuter.",
+      "confirm": "Supprimer"
+    },
+    "test": {
+      "title": "Tester {{name}}",
+      "help": "Un agent en ligne liste la racine du Drive avec rclone. Rien n’est écrit sur la destination.",
+      "agent": "Agent qui exécute le test",
+      "noAgent": "Aucun agent en ligne : démarrez un agent pour tester cette destination.",
+      "agentsFailed": "Impossible de charger les agents.",
+      "run": "Lancer le test",
+      "again": "Relancer le test",
+      "running": "Test en cours, cela peut prendre jusqu’à une minute…",
+      "seconds": "{{value}} s",
+      "duration": "Durée : {{duration}}",
+      "result": {
+        "ok": "La destination répond : le test a réussi.",
+        "destination_error": "La destination a refusé le test.",
+        "agent_offline": "L’agent est hors ligne. Choisissez un autre agent.",
+        "agent_busy": "L’agent est occupé par une autre opération. Réessayez dans un instant.",
+        "agent_timeout": "L’agent n’a pas répondu à temps.",
+        "agent_error": "L’agent n’a pas pu exécuter le test.",
+        "agent_not_found": "Cet agent n’existe plus.",
+        "destination_not_connected": "La destination n’a pas encore de token : autorisez-la d’abord.",
+        "destination_not_found": "Cette destination n’existe plus.",
+        "unknown": "Le test a échoué pour une raison inattendue."
       }
     }
   }

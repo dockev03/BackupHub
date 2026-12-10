@@ -10,6 +10,8 @@ export class ApiError extends Error {
   readonly problemType: string | undefined
   /** The stable `code` extension of the problem document (for example `agent_offline`), when the server gave one. */
   readonly code: string | undefined
+  /** The `message` extension of the problem document (the text of an agent, as for `agent_error`), when there is one. */
+  readonly detail: string | undefined
 
   constructor(
     status: number,
@@ -17,6 +19,7 @@ export class ApiError extends Error {
     errors: Record<string, readonly string[]> = {},
     problemType?: string,
     code?: string,
+    detail?: string,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -24,6 +27,7 @@ export class ApiError extends Error {
     this.errors = errors
     this.problemType = problemType
     this.code = code
+    this.detail = detail
   }
 }
 
@@ -98,12 +102,14 @@ async function toError(response: Response): Promise<ApiError> {
   let errors: Record<string, readonly string[]> = {}
   let problemType: string | undefined
   let code: string | undefined
+  let detail: string | undefined
   try {
     const problem = (await response.json()) as {
       title?: unknown
       errors?: unknown
       type?: unknown
       code?: unknown
+      message?: unknown
     }
     if (typeof problem.title === 'string') {
       message = problem.title
@@ -114,13 +120,16 @@ async function toError(response: Response): Promise<ApiError> {
     if (typeof problem.code === 'string') {
       code = problem.code
     }
+    if (typeof problem.message === 'string') {
+      detail = problem.message
+    }
     if (typeof problem.errors === 'object' && problem.errors !== null) {
       errors = problem.errors as Record<string, readonly string[]>
     }
   } catch {
     // Not a JSON problem document: the status is enough.
   }
-  return new ApiError(response.status, message, errors, problemType, code)
+  return new ApiError(response.status, message, errors, problemType, code, detail)
 }
 
 /** Calls the API (same origin, session cookie). Throws an ApiError for a non-success status. */

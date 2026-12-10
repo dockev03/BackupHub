@@ -7,6 +7,8 @@ import { changeLocale } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { BrandImageField } from '@/pages/admin/BrandImageField'
 import { Field, FormMessage, PrimaryButton } from '@/pages/auth/fields'
+import { CreateDestinationFlow } from '@/destinations/CreateDestinationFlow'
+import { setupProgress } from './setupStep'
 import { useCreateAdmin, useServerInfo } from './setupApi'
 
 /** Step 1: interface language (this browser; the brand's default language is set in the brand step). */
@@ -267,5 +269,28 @@ function BrandStepForm({ state, onDone }: { state: BrandAdminState; onDone: () =
         </button>
       </div>
     </form>
+  )
+}
+
+/**
+ * Step 6 (optional): the first Google Drive destination, with the same guided flow as Destinations. The integrated OAuth
+ * flow leaves the wizard for Google and comes back on the Destinations page, so the wizard's progress is dropped first.
+ * No test here: it needs an agent, and none is enrolled yet.
+ */
+export function DestinationStep({ onDone }: { onDone: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm">{t('setup.destination.help')}</p>
+      <CreateDestinationFlow
+        cancelLabel={t('setup.destination.skip')}
+        onCancel={onDone}
+        onFinish={onDone}
+        onLeave={() => {
+          setupProgress.clear()
+        }}
+      />
+      <p className="text-muted-foreground text-xs">{t('setup.destination.testLater')}</p>
+    </div>
   )
 }
