@@ -44,7 +44,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 04a-1 | Destination (entité, CRUD, secrets chiffrés), OAuth Google intégré, repli `rclone authorize` | L | Fait |
 | 04a-2 | `TestDestination` : contrat, RPC `GetDestinationSecrets`, premier lanceur de sous-processus de l'agent, endpoint de test | L | Fait |
 | 04a-3 | Front : page Destinations (création guidée, test), étape « première destination » de l'assistant | M | Fait |
-| 04b | Jobs (entité, CRUD sans planification), dépôts et mot de passe Restic (révélation avec TOTP), `GetJobSecrets` | L | À faire |
+| 04b | Jobs (entité, CRUD sans planification), dépôts et mot de passe Restic (révélation avec TOTP), `GetJobSecrets` | L | Fait |
 | 04c | Exécuteur restic de l'agent : séquence, progression, annulation, file à un run | L | À faire |
 | 04d | `RunJobNow` et annulation côté serveur, stockage idempotent des `JobRun`, bande passante (F12) | L | À faire |
 | 04e | Front : Jobs et Exécutions (progression en temps réel), `docs/RESTORE-MANUAL.md`, `v0.4.0` | M | À faire |

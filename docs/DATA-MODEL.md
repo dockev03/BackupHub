@@ -93,27 +93,32 @@ Un dépôt Restic par couple (Agent, Destination).
 | Champ | Type | Note |
 |---|---|---|
 | Id | uuid | |
+| TenantId | uuid | filtre global (S19) |
 | AgentId / DestinationId | uuid | unique ensemble |
-| Path | text | ex. `BackupHub/<agentId>` |
-| EncryptedPassword | bytea | généré aléatoirement à la création |
-| PasswordRevealedAt | timestamptz? | traçabilité de l'affichage |
-| InitializedAt | timestamptz? | `restic init` réussi |
+| Path | text | `<RootFolder>/<agentId>`, figé à la création (le dossier racine de la destination ne peut plus changer) |
+| EncryptedPassword | text | 32 octets aléatoires en base64url, chiffrés par Data Protection avec la sous-clé du tenant (purpose `repository-password`) ; Data Protection produit du texte |
+| PasswordRevealedAt | timestamptz? | dernière révélation (TOTP, auditée) |
+| CreatedAt | timestamptz | |
+| InitializedAt | timestamptz? | `restic init` réussi (ajouté avec les runs, 04d) |
+
+Créé avec le premier job d'un couple (agent, destination), jamais supprimé par l'application en v1.
 
 ### BackupJob
 
 | Champ | Type | Note |
 |---|---|---|
 | Id | uuid | |
-| AgentId / DestinationId | uuid | |
-| Name | text | |
+| TenantId | uuid | filtre global (S19) |
+| AgentId / DestinationId | uuid | fixés à la création |
+| Name | text | 1 à 64 caractères, unique par agent (sans tenir compte de la casse) |
 | Enabled | bool | |
-| Sources | text[] | chemins absolus |
-| Excludes | text[] | motifs restic |
-| Cron | text | 5 champs, validé côté serveur (Cronos) |
-| TimeZone | text | IANA, défaut `Europe/Paris` |
-| KeepLast/Daily/Weekly/Monthly/Yearly | int | rétention |
-| PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` |
-| Revision | int | incrémenté à chaque modification |
+| Sources | text[] | 1 à 64 chemins absolus canoniques, dans `Agent.AllowedRoots` |
+| Excludes | text[] | 0 à 128 motifs restic |
+| Cron | text | 5 champs, validé côté serveur (Cronos) ; phase 05 |
+| TimeZone | text | IANA, défaut `Europe/Paris` ; phase 05 |
+| KeepLast/Daily/Weekly/Monthly/Yearly | int | rétention ; phase 05 |
+| PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` ; phase 05 |
+| Revision | int | 1 à la création, incrémenté à chaque modification |
 | CreatedAt / UpdatedAt | timestamptz | |
 
 ### JobRun
@@ -145,7 +150,7 @@ Statut `Lost` : run `Running` dont l'agent n'a plus donné de nouvelles depuis u
 - Un job ne peut référencer que des sources situées dans `Agent.AllowedRoots` (vérifié côté serveur **et** côté agent).
 - `PreHook`/`PostHook` doivent exister dans `Agent.AvailableHooks`.
 - Un agent `Revoked` ne peut plus se connecter ; ses jobs sont désactivés, ses runs historiques conservés.
-- Supprimer une destination est interdit tant qu'un job l'utilise.
+- Supprimer une destination est interdit tant qu'un job l'utilise ou qu'un dépôt y vit ; son dossier racine ne change plus dès qu'un dépôt y vit.
 
 ## Entités ajoutées par les phases suivantes
 

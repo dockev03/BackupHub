@@ -336,11 +336,16 @@ message GetJobSecretsRequest { string job_id = 1; string run_id = 2; }
 message GetJobSecretsResponse {
   string restic_password = 1;
   map<string, string> rclone_env = 2;   // RCLONE_CONFIG_<NAME>_TYPE, _TOKEN, _CLIENT_ID, ...
-  string repository = 3;                // ex. "rclone:bh-gdrive:BackupHub/<agentId>"
+  string repository = 3;                // ex. "rclone:bhgdrive:BackupHub/<agentId>"
 }
 ```
 
-Le serveur vérifie que le job appartient bien à l'agent identifié par le certificat. Chaque appel est audité.
+Implémentation de référence : `AgentGatewayGrpcService.GetJobSecrets` et `EfJobSecrets` (serveur), depuis la sous-étape 04b.
+
+- Le serveur vérifie que le job appartient bien à l'agent identifié par le certificat, dans le tenant du certificat. Job inconnu, d'un autre agent ou d'un autre tenant : `PERMISSION_DENIED`, sans distinction (un agent n'apprend pas quels jobs existent). `job_id` ou `run_id` qui n'est pas un UUID : `INVALID_ARGUMENT`. Destination sans token, dépôt absent ou clés illisibles : `FAILED_PRECONDITION`. Agent révoqué : `UNAUTHENTICATED` (certificat refusé).
+- **Pas de demande en attente exigée**, contrairement à `GetDestinationSecrets` : les runs planifiés (phase 05) partent de l'agent seul. Le lien job -> agent du certificat suffit.
+- Réponse : `restic_password` (à passer en `RESTIC_PASSWORD`), `rclone_env` (mêmes variables et mêmes règles côté agent que pour `GetDestinationSecrets`) et `repository` = `rclone:<remote>:<chemin du dépôt>`, par exemple `rclone:bhgdrive:BackupHub/<agentId>`.
+- Chaque appel est audité (`JobSecretsIssued`, accordé ou refusé avec `reason`, `jobId` et `runId`), jamais avec un secret.
 
 ```proto
 message GetDestinationSecretsRequest { string destination_id = 1; string correlation_id = 2; }

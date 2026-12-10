@@ -1,0 +1,17 @@
+using BackupHub.Application.Jobs;
+using BackupHub.Infrastructure.Jobs;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace BackupHub.Infrastructure;
+
+public static class JobsServiceCollectionExtensions
+{
+    /// <summary>Backup jobs, their repositories and the secrets handed to the agent at run time.</summary>
+    public static IServiceCollection AddBackupHubJobs(this IServiceCollection services)
+    {
+        services.AddScoped<IBackupJobs, EfBackupJobs>();
+        services.AddScoped<IRepositories, EfRepositories>();
+        services.AddScoped<IJobSecrets, EfJobSecrets>();
+        return services;
+    }
+}

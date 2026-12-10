@@ -399,7 +399,13 @@
       "DestinationAuthorized": "Destination authorised",
       "DestinationAuthorizationFailed": "Destination authorisation failed",
       "DestinationTested": "Destination tested",
-      "DestinationSecretsIssued": "Destination secrets sent to an agent"
+      "DestinationSecretsIssued": "Destination secrets sent to an agent",
+      "JobCreated": "Backup job created",
+      "JobUpdated": "Backup job changed",
+      "JobDeleted": "Backup job deleted",
+      "RepositoryCreated": "Repository created",
+      "RepositoryPasswordRevealed": "Repository password revealed",
+      "JobSecretsIssued": "Job secrets sent to an agent"
     },
     "total_one": "{{count}} event"
   },

@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Destinations;
+using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
@@ -24,6 +25,7 @@ namespace BackupHub.Server.Agents;
 /// ends it with <c>UNAUTHENTICATED</c>, and a stream silent for <c>OfflineAfter</c> is closed.
 /// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
 /// <c>AgentGateway.GetDestinationSecrets</c>: a destination's rclone configuration, once, for the test waiting for it (S5).
+/// <c>AgentGateway.GetJobSecrets</c>: what restic needs to run a job of this agent (S5).
 /// </summary>
 internal sealed partial class AgentGatewayGrpcService(
     IAgentPresence presence,
@@ -32,6 +34,7 @@ internal sealed partial class AgentGatewayGrpcService(
     ITenantScope tenantScope,
     IAgentSecretGrants secretGrants,
     IDestinationSecrets destinationSecrets,
+    IJobSecrets jobSecrets,
     IAuditLog audit,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
@@ -232,6 +235,47 @@ internal sealed partial class AgentGatewayGrpcService(
     }
 
     /// <summary>
+    /// The secrets of a job of the calling agent: unknown, another tenant's or another agent's job is denied alike, so
+    /// an agent cannot learn which jobs exist. Not tied to a pending request: scheduled runs start on the agent alone
+    /// (phase 05). Every call is audited with the run id, never with a secret.
+    /// </summary>
+    public override async Task<GetJobSecretsResponse> GetJobSecrets(GetJobSecretsRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var (owner, _) = Authenticated(context);
+        tenantScope.Enter(owner.TenantId);
+
+        if (!Guid.TryParse(request.JobId, out var jobId) || !Guid.TryParse(request.RunId, out var runId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid job or run id."));
+        }
+
+        var result = await jobSecrets.GetAsync(owner.AgentId, jobId, context.CancellationToken);
+        await AuditJobSecretsAsync(owner.AgentId, jobId, runId, result);
+        switch (result.Outcome)
+        {
+            case JobSecretsOutcome.Granted:
+                break;
+            case JobSecretsOutcome.Denied:
+                LogJobSecretsRefused(logger, owner.AgentId, jobId);
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "No such job for this agent."));
+            default:
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "The job cannot run: its destination or repository is not usable."));
+        }
+
+        var secrets = result.Secrets!;
+        LogJobSecretsIssued(logger, owner.AgentId, jobId, runId);
+        var response = new GetJobSecretsResponse { ResticPassword = secrets.ResticPassword, Repository = secrets.Repository };
+        foreach (var (name, value) in secrets.RcloneEnvironment)
+        {
+            response.RcloneEnv[name] = value;
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
     /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
     /// </summary>
@@ -289,6 +333,19 @@ internal sealed partial class AgentGatewayGrpcService(
 
         return audit.WriteAsync(
             new AuditEvent(AuditAction.DestinationSecretsIssued, refusal is null) { AgentId = agentId, Target = destinationId.ToString(), Details = details },
+            CancellationToken.None);
+    }
+
+    private Task AuditJobSecretsAsync(Guid agentId, Guid jobId, Guid runId, JobSecretsResult result)
+    {
+        var details = new Dictionary<string, string> { ["jobId"] = jobId.ToString(), ["runId"] = runId.ToString() };
+        if (result.Reason is { } reason)
+        {
+            details["reason"] = reason;
+        }
+
+        return audit.WriteAsync(
+            new AuditEvent(AuditAction.JobSecretsIssued, result.Outcome == JobSecretsOutcome.Granted) { AgentId = agentId, Target = jobId.ToString(), Details = details },
             CancellationToken.None);
     }
 
@@ -369,6 +426,12 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of destination {DestinationId} without a pending test: refused")]
     private static partial void LogSecretsRefused(ILogger logger, Guid agentId, Guid destinationId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} received the secrets of job {JobId} for run {RunId}")]
+    private static partial void LogJobSecretsIssued(ILogger logger, Guid agentId, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of job {JobId}, which is not one of its jobs: refused")]
+    private static partial void LogJobSecretsRefused(ILogger logger, Guid agentId, Guid jobId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);
