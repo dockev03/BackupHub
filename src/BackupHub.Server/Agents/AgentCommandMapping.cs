@@ -43,6 +43,11 @@ internal static class AgentCommandMapping
             CorrelationId = outgoing.CorrelationId,
             GetRepositoryStats = new GetRepositoryStats { JobId = stats.JobId.ToString() },
         },
+        DiscoverDockerRequest => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            DiscoverDocker = new DiscoverDocker(),
+        },
         CancelRunRequest cancel => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
@@ -192,6 +197,11 @@ internal static class AgentCommandMapping
                 stats.HasQuotaTrashedBytes ? stats.QuotaTrashedBytes : null));
         }
 
+        if (response.ResultCase == CommandResponse.ResultOneofCase.DockerDiscovery)
+        {
+            return ToDockerReply(response.DockerDiscovery) is { } docker ? new AgentReply(status.Value, Message: message, Docker: docker) : null;
+        }
+
         if (response.ResultCase != CommandResponse.ResultOneofCase.Directory
             || response.Directory.Entries.Count > AgentReply.MaxEntries)
         {
@@ -220,5 +230,56 @@ internal static class AgentCommandMapping
 
         var next = response.Directory.NextPageToken;
         return new AgentReply(status.Value, new DirectoryListing(response.Directory.Path, entries, next.Length == 0 ? null : next), Message: message);
+    }
+
+    /// <summary>The agent's discovery; null when an engine is unknown or a figure out of range (the forms are checked by <c>AgentReply.Answers</c>).</summary>
+    private static DockerDiscoveryReply? ToDockerReply(DockerDiscoveryResult result)
+    {
+        if (result.Containers.Count > Domain.Databases.DockerDiscovery.MaxContainers || result.Projects.Count > Domain.Databases.DockerDiscovery.MaxProjects)
+        {
+            return null;
+        }
+
+        var containers = new List<Domain.Databases.DockerDatabaseContainer>(result.Containers.Count);
+        foreach (var container in result.Containers)
+        {
+            Domain.Databases.DatabaseEngine? engine = container.Engine switch
+            {
+                DbEngine.Mariadb => Domain.Databases.DatabaseEngine.MariaDb,
+                DbEngine.Mysql => Domain.Databases.DatabaseEngine.MySql,
+                DbEngine.Postgresql => Domain.Databases.DatabaseEngine.PostgreSql,
+                DbEngine.Mongodb => Domain.Databases.DatabaseEngine.MongoDb,
+                DbEngine.Redis => Domain.Databases.DatabaseEngine.Redis,
+                _ => null,
+            };
+            if (engine is null || container.Port > 65535)
+            {
+                return null;
+            }
+
+            containers.Add(new Domain.Databases.DockerDatabaseContainer(
+                container.ContainerId,
+                container.Name,
+                container.Image,
+                engine.Value,
+                container.EngineVersion.Length == 0 ? null : container.EngineVersion,
+                container.ComposeProject.Length == 0 ? null : container.ComposeProject,
+                (int)container.Port,
+                container.HasCredentials));
+        }
+
+        var projects = new List<Domain.Databases.DockerComposeProject>(result.Projects.Count);
+        foreach (var project in result.Projects)
+        {
+            if (project.RunningContainers > int.MaxValue)
+            {
+                return null;
+            }
+
+            projects.Add(new Domain.Databases.DockerComposeProject(
+                project.Name, project.WorkingDir.Length == 0 ? null : project.WorkingDir, (int)project.RunningContainers));
+        }
+
+        return new DockerDiscoveryReply(result.DockerVersion, result.Truncated, containers, projects);
     }
 }

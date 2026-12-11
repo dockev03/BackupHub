@@ -4,9 +4,11 @@ using BackupHub.Domain.Agents;
 using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
+using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Tenants;
+using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Infrastructure.Jobs;
 using Microsoft.AspNetCore.Identity;
@@ -63,6 +65,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<JobRun> JobRuns => Set<JobRun>();
 
     public DbSet<RepositoryStats> RepositoryStats => Set<RepositoryStats>();
+
+    public DbSet<DockerDiscovery> DockerDiscoveries => Set<DockerDiscovery>();
 
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
@@ -291,6 +295,25 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             stats.HasIndex(s => new { s.RepositoryId, s.CollectedAt });
             stats.HasIndex(s => new { s.TenantId, s.CollectedAt });
             stats.HasQueryFilter(s => s.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<DockerDiscovery>(discovery =>
+        {
+            discovery.ToTable("DockerDiscoveries");
+            // One row per agent, replaced by each discovery, gone with the agent.
+            discovery.HasKey(d => d.AgentId);
+            discovery.Property(d => d.AgentId).ValueGeneratedNever();
+            discovery.HasOne<Agent>().WithOne().HasForeignKey<DockerDiscovery>(d => d.AgentId).OnDelete(DeleteBehavior.Cascade);
+            discovery.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).OnDelete(DeleteBehavior.Restrict);
+            discovery.Property(d => d.DockerVersion).HasMaxLength(DockerDiscovery.MaxVersionLength);
+            discovery.Property(d => d.Containers)
+                .HasConversion(new DockerDiscoveryListConverter<DockerDatabaseContainer>(), DockerDiscoveryListConverter<DockerDatabaseContainer>.Comparer)
+                .HasColumnType("jsonb");
+            discovery.Property(d => d.Projects)
+                .HasConversion(new DockerDiscoveryListConverter<DockerComposeProject>(), DockerDiscoveryListConverter<DockerComposeProject>.Comparer)
+                .HasColumnType("jsonb");
+            discovery.HasIndex(d => d.TenantId);
+            discovery.HasQueryFilter(d => d.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EmailSettings>(email =>

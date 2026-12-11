@@ -40,7 +40,7 @@ Sauvegarder et restaurer proprement les bases de données (sur l'hôte, en conte
 - [ ] Pour chaque moteur : Testcontainers, jeu de données, sauvegarde, restauration vers une nouvelle base, contenu identique.
 - [ ] Mode « identifiants du conteneur » : aucun mot de passe stocké côté serveur ni présent dans les logs (test).
 - [ ] Un nom de base ou de conteneur malveillant (`; rm -rf /`, `$(...)`, guillemets) est rejeté et ne peut provoquer aucune injection (tests).
-- [ ] Intégration Docker désactivée : toute commande Docker reçue est refusée avec `ERROR_DISABLED`.
+- [x] Intégration Docker désactivée : toute commande Docker reçue est refusée avec `ERROR_DISABLED` (06a-2 : `CommandDispatcherTests`, `DockerDiscovererTests.Disabled_IsRefused_WithoutRunningDocker`, aucun processus lancé ; `DiscoverDocker` est la seule commande Docker à ce stade, 06a-3 et 06c ajouteront leurs tests).
 - [ ] Arrêt de projet : les conteneurs redémarrent après succès, échec et annulation (tests).
 - [ ] Un dump qui échoue (mot de passe faux) marque le run en échec avec un message exploitable.
 - [ ] Aucun fichier de dump temporaire écrit sur disque (sauf SQLite, documenté).
@@ -73,3 +73,10 @@ Décisions du découpage (2026-12-11) :
 - API : `sources` est une liste d'objets `{ "type": "path", "path": "/srv" }` en lecture comme en écriture ; un type inconnu (casse comprise) est refusé en 400 (`errors.sources`). Le front garde la saisie en texte, convertie en sources `path`.
 - restic ≥ 0.17 : contrôlé au démarrage de l'agent (erreur dans le journal) et avant chaque run sur la dernière version détectée ; voir `PROTOCOL.md`, « Sources typées (phase 06) ».
 
+### Notes de la sous-étape 6a-2
+
+- Module `src/BackupHub.Agent/Docker/` : `DockerCli` (trois commandes figées : `version`, `ps --quiet --no-trunc`, `inspect --type container --format <modèle>` par lots de 50), `DockerEngines` (moteur par l'image, port, identifiants par noms de variables), `DockerNames` (règles de forme), `DockerDiscoverer` (une découverte à la fois, `ERROR_BUSY` sinon) et `DiscoveredContainers` (registre local `docker-containers.json`, remplacé en bloc, relu au démarrage avec les mêmes contrôles). Décisions validées : `docker.path` absolu optionnel, sinon liste fixe par système, jamais le `PATH` ; environnement vide, donc démon local par défaut (pas de `DOCKER_HOST`) ; registre persisté ; découverte à la demande seulement.
+- Les valeurs des variables d'environnement ne quittent jamais le processus `docker` : le modèle d'`inspect` passe chaque entrée par `split` et ne garde que le nom (vérifié avec un vrai démon Docker 29). L'agent coupe en plus tout ce qui suit un `=` (test avec un faux `docker` qui renvoie `POSTGRES_PASSWORD=<valeur>` : ni la réponse, ni le registre, ni le journal ne contiennent la valeur).
+- Un conteneur dont l'identifiant, le nom, l'image ou le projet sort des règles est écarté par l'agent (nombre dans le journal) ; le serveur revérifie tout (`DockerDiscovery.IsValid`) et refuse la réponse entière sinon.
+- Serveur : entité `DockerDiscovery` (une ligne par agent, deux colonnes jsonb, migration `AddDockerDiscovery`), `IDockerDiscoveries` / `EfDockerDiscoveries`, `DockerEndpoints` (`GET /api/v1/agents/{id}/docker`, `POST .../docker/discover` audité `DockerDiscoveryRequested`), délai `BackupHub:Agents:DockerDiscoveryTimeout` (7 min). Le moteur s'appelle `DatabaseEngine` dans le domaine (`mariadb`, `mysql`, `postgresql`, `mongodb`, `redis` dans l'API), réutilisé par `DatabaseInstance` en 06a-3.
+- À valider à la main : agent Windows 11 avec Docker Desktop (chemin par défaut, environnement vide et tube nommé) et macOS.

@@ -50,6 +50,7 @@ export const auditActions = [
   'EmailSettingsUpdated',
   'EmailTestSent',
   'AlertThresholdsUpdated',
+  'DockerDiscoveryRequested',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

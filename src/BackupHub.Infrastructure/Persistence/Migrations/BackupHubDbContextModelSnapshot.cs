@@ -450,6 +450,40 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.ToTable("BrandSettings", (string)null);
                 });
 
+            modelBuilder.Entity("BackupHub.Domain.Databases.DockerDiscovery", b =>
+                {
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CollectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Containers")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("DockerVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("Projects")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Truncated")
+                        .HasColumnType("boolean");
+
+                    b.HasKey("AgentId");
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("DockerDiscoveries", (string)null);
+                });
+
             modelBuilder.Entity("BackupHub.Domain.Destinations.Destination", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1129,6 +1163,21 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("TenantId")
                         .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("BackupHub.Domain.Databases.DockerDiscovery", b =>
+                {
+                    b.HasOne("BackupHub.Domain.Agents.Agent", null)
+                        .WithOne()
+                        .HasForeignKey("BackupHub.Domain.Databases.DockerDiscovery", "AgentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("BackupHub.Domain.Destinations.Destination", b =>

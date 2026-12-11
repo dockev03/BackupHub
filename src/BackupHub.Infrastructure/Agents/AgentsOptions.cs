@@ -70,4 +70,11 @@ public sealed class AgentsOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:01:00", "01:00:00")]
     public TimeSpan RepositoryStatsTimeout { get; set; } = TimeSpan.FromMinutes(25);
+
+    /// <summary>
+    /// How long the server waits for <c>DiscoverDocker</c> (F02): the agent runs <c>docker version</c>, <c>docker ps</c>
+    /// and up to 10 <c>docker inspect</c>, 30 s each at most.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:01:00", "00:30:00")]
+    public TimeSpan DockerDiscoveryTimeout { get; set; } = TimeSpan.FromMinutes(7);
 }
