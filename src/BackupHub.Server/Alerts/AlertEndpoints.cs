@@ -61,7 +61,7 @@ internal static class AlertEndpoints
             statusCode: status,
             title: "The test e-mail was not sent.",
             detail: result.Error,
-            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = result.Code });
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = result.Code, ["message"] = result.Error });
     }
 
     private static async Task<IResult> OutboxAsync(int? limit, IEmailAdmin admin, CancellationToken cancellationToken) =>

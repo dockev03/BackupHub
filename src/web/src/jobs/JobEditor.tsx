@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils'
 import { Field, FormMessage, inputClass } from '@/pages/auth/fields'
 import { BandwidthEditor } from './BandwidthEditor'
 import { HooksEditor } from './HooksEditor'
+import { AlertsEditor } from './AlertsEditor'
+import { toAlertsDraft, toAlertsRequest, validateAlerts, type AlertsDraft } from './alertsDraft'
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
 import {
@@ -18,6 +20,7 @@ import {
   type CreatedJob,
   type JobHooks,
   noHooks,
+  defaultAlerts,
 } from './jobsApi'
 import {
   toRetentionDraft,
@@ -49,6 +52,11 @@ const knownCodes = [
 
 const sourceIssues = ['sources', 'sourceRelative', 'tooManySources'] as const
 const excludeIssues = ['tooManyExcludes', 'patternLength'] as const
+
+function alertsRecipientsError(error: unknown, message: string): string | undefined {
+  if (error instanceof ApiError && error.errors['alerts.recipients'] !== undefined) return message
+  return undefined
+}
 
 function errorCode(error: unknown): (typeof knownCodes)[number] | 'generic' | null {
   if (error === null || error === undefined) return null
@@ -103,6 +111,7 @@ export function JobEditor({
     toRetentionDraft(job === undefined ? null : job.retention),
   )
   const [hooks, setHooks] = useState<JobHooks>(job?.hooks ?? noHooks)
+  const [alerts, setAlerts] = useState<AlertsDraft>(() => toAlertsDraft(job?.alerts ?? defaultAlerts))
   const [submitted, setSubmitted] = useState(false)
   const agent = useAgent(agentId === '' ? undefined : agentId)
 
@@ -112,16 +121,19 @@ export function JobEditor({
   const bandwidthIssues = validateBandwidth(bandwidth)
   const scheduleIssues = validateSchedule(schedule)
   const retentionIssues = validateRetention(retention)
+  const alertsIssues = validateAlerts(alerts)
   const missingTarget = job === undefined && (agentId === '' || destinationId === '')
   const invalid =
     jobIssues.length > 0 ||
     bandwidthIssues.length > 0 ||
     scheduleIssues.length > 0 ||
     retentionIssues.length > 0 ||
+    alertsIssues.length > 0 ||
     missingTarget
   const mutation = job === undefined ? create : update
   const code = errorCode(mutation.error)
   const pending = mutation.isPending
+  const recipientsError = alertsRecipientsError(mutation.error, t('jobs.alerts.recipientsInvalid'))
 
   const usableAgents = (agents.data ?? []).filter((a) => a.presence !== 'Revoked')
   const connected = (destinations.data ?? []).filter((d) => d.status === 'Connected')
@@ -139,6 +151,7 @@ export function JobEditor({
       schedule: toScheduleRequest(schedule),
       retention: toRetentionRequest(retention),
       hooks,
+      alerts: toAlertsRequest(alerts),
     }
     if (job === undefined) {
       create.mutate({ ...fields, agentId, destinationId }, { onSuccess: onCreated })
@@ -302,6 +315,12 @@ export function JobEditor({
           onChange={setRetention}
         />
         <HooksEditor hooks={hooks} available={agent.data?.availableHooks} onChange={setHooks} />
+        <AlertsEditor
+          draft={alerts}
+          issues={submitted ? alertsIssues : []}
+          recipientsError={recipientsError}
+          onChange={setAlerts}
+        />
         <BandwidthEditor
           draft={bandwidth}
           issues={submitted ? bandwidthIssues : []}

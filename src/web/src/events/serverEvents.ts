@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { reportUnauthorized } from '@/api/client'
 import { refreshMe } from '@/auth/session'
+import { dashboardKey } from '@/dashboard/dashboardApi'
 import { jobsKey } from '@/jobs/jobsApi'
 import { runProgressKey, runsKey, type RunProgress } from '@/runs/runsApi'
 
@@ -129,6 +130,7 @@ export function useServerEvents(): void {
     const onAgent = (event: MessageEvent<string>) => {
       if (parseAgentEvent(event.data) !== undefined) {
         void client.invalidateQueries({ queryKey: agentsQueryKey })
+        void client.invalidateQueries({ queryKey: dashboardKey })
       }
     }
 
@@ -149,6 +151,7 @@ export function useServerEvents(): void {
       // The API stays the source of truth: a start or an end changes the lists, so they are read again.
       void client.invalidateQueries({ queryKey: runsKey })
       void client.invalidateQueries({ queryKey: jobsKey })
+      void client.invalidateQueries({ queryKey: dashboardKey })
     }
 
     const scheduleReopen = () => {

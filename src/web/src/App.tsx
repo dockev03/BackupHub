@@ -11,13 +11,14 @@ import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatch
 import { BrandProvider } from '@/brand/BrandProvider'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AuditPage } from '@/pages/AuditPage'
+import { DashboardPage } from '@/dashboard/DashboardPage'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
+import { EmailAdminPage } from '@/pages/admin/EmailAdminPage'
 import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { SecondFactorPage } from '@/pages/auth/SecondFactorPage'
 import { DesignSystemDemoPage } from '@/pages/DesignSystemDemoPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
-import { PlaceholderPage } from '@/pages/PlaceholderPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { SetupPage } from '@/pages/setup/SetupPage'
 import { ThemeProvider } from '@/theme/ThemeProvider'
@@ -80,7 +81,7 @@ export function AppRoutes() {
         />
         <Route element={<RequireAuth />}>
           <Route element={<AppLayout />}>
-            <Route index element={<PlaceholderPage id="dashboard" />} />
+            <Route index element={<DashboardPage />} />
             <Route path="agents" element={<AgentsPage />} />
             <Route path="agents/:id" element={<AgentDetailPage />} />
             <Route path="jobs" element={<JobsPage />} />
@@ -90,6 +91,7 @@ export function AppRoutes() {
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<Navigate to="/settings" replace />} />
             <Route path="admin/brand" element={<BrandAdminPage />} />
+            <Route path="admin/email" element={<EmailAdminPage />} />
             {import.meta.env.DEV && <Route path="design" element={<DesignSystemDemoPage />} />}
             <Route path="*" element={<NotFoundPage />} />
           </Route>

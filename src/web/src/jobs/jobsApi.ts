@@ -13,6 +13,24 @@ export interface JobHooks {
 
 export const noHooks: JobHooks = { preHook: null, postHook: null, continueOnPreHookFailure: false }
 
+/** E-mail alerts of a job (F36). Nobody in `recipients` means nothing is sent. */
+export interface JobAlerts {
+  onFailure: boolean
+  onSuccess: boolean
+  onLate: boolean
+  recipients: string[]
+  /** Hours without success before the job is late; null = twice its period. */
+  lateAfterHours: number | null
+}
+
+export const defaultAlerts: JobAlerts = {
+  onFailure: true,
+  onSuccess: false,
+  onLate: true,
+  recipients: [],
+  lateAfterHours: null,
+}
+
 /** One job of GET /api/v1/jobs. */
 export interface BackupJob {
   id: string
@@ -28,6 +46,7 @@ export interface BackupJob {
   schedule: JobSchedule | null
   retention: Retention
   hooks: JobHooks
+  alerts: JobAlerts
   /** Next planned run of an enabled scheduled job, worked out by the server (the agent follows its own clock). */
   nextRunAt: string | null
   revision: number
@@ -56,6 +75,7 @@ export interface JobFields {
   schedule: JobSchedule | null
   retention: Retention
   hooks: JobHooks
+  alerts: JobAlerts
 }
 
 export const jobsKey = ['jobs'] as const

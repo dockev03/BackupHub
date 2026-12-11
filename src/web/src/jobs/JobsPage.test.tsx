@@ -425,6 +425,7 @@ describe('Jobs page', () => {
           pruneMode: 'weekly',
         },
         hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
+        alerts: { onFailure: true, onSuccess: false, onLate: true, recipients: [], lateAfterHours: null },
       })
       await user.click(within(dialog).getByRole('button', { name: 'Je l’ai noté' }))
       expect(screen.queryByTestId('repository-password')).not.toBeInTheDocument()
