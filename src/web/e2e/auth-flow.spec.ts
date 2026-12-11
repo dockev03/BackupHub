@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { join } from 'node:path'
 import { agentRunsAsRoot, createFakeTools, createFixtures, startAgent } from './agent-process.ts'
 import { freshTotpCode } from './totp.ts'
@@ -26,23 +26,25 @@ async function signInWithPassword(page: Page) {
 /**
  * Counts the API requests a page has in flight, so a test can wait until none is left. The event stream
  * (/api/v1/events) is left out: it stays open for minutes, and its headers (a renewed cookie included) are sent when
- * it opens, never afterwards.
+ * it opens, never afterwards. A new document in the main frame (page.goto, a reload) drops the requests of the old
+ * one: Chromium may abandon them without a `requestfinished` or `requestfailed` event, which left the count stuck.
  */
 function trackApiRequests(page: Page) {
-  let inFlight = 0
+  const pending = new Set<Request>()
   const isApi = (url: string) => {
     const { pathname } = new URL(url)
     return pathname.startsWith('/api/') && pathname !== '/api/v1/events'
   }
   page.on('request', (request) => {
-    if (isApi(request.url())) inFlight++
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) pending.clear()
+    else if (isApi(request.url())) pending.add(request)
   })
-  const done = (request: { url(): string }) => {
-    if (isApi(request.url())) inFlight--
+  const done = (request: Request) => {
+    pending.delete(request)
   }
   page.on('requestfinished', done)
   page.on('requestfailed', done)
-  return () => inFlight
+  return () => pending.size
 }
 
 /**
