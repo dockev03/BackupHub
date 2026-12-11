@@ -58,9 +58,9 @@ Le serveur n'envoie que des **paramètres validés** (moteur, mode, hôte, port,
 | MongoDB (F03) | `mongodump --archive` | `--gzip` désactivé (déduplication Restic) |
 | Redis (F03) | `redis-cli --rdb -` | |
 | SQLite (F03) | `sqlite3 <db> ".backup <tmp>"` puis lecture | copie cohérente via l'API de backup SQLite |
-| SQL Server (F03) | `sqlcmd` + `BACKUP DATABASE ... TO URL`/fichier puis flux | à valider en phase 06, potentiellement Windows uniquement |
+| SQL Server | `sqlcmd` + `BACKUP DATABASE ... TO URL`/fichier puis flux | **reporté après la v1** (décision du 2026-12-11, `FEATURES.md`) : fichier temporaire obligatoire |
 
-L'ordre d'implémentation : MariaDB, MySQL, PostgreSQL d'abord ; F03 en fin de phase 06.
+L'ordre d'implémentation : MariaDB, MySQL, PostgreSQL d'abord ; F03 (MongoDB, Redis, SQLite) en fin de phase 06.
 
 ## Découverte automatique (F02)
 
@@ -89,7 +89,7 @@ Pour chaque projet Compose découvert : sauvegarde du dossier `working_dir` (com
 1. Choix du snapshot (filtré par tag `bh-db:`).
 2. Choix de la **cible** : même instance avec **nouveau nom de base** (défaut), autre instance du même agent, ou instance d'un autre agent (F25).
 3. L'agent exécute `restic dump <snapshot> <fichier>` et envoie le flux vers `mariadb`, `mysql`, `pg_restore` ou l'outil équivalent.
-4. L'écrasement d'une base existante exige une confirmation explicite avec saisie du nom de la base et ré-authentification 2FA.
+4. L'écrasement d'une base existante exige une confirmation explicite avec saisie du nom de la base et ré-authentification 2FA. La base n'est pas vidée avant : PostgreSQL est restauré avec `pg_restore --clean --if-exists` ; pour MariaDB / MySQL, le dump recrée ses propres tables (`DROP TABLE` en tête de chacune) et les tables absentes du dump restent en place (décision du 2026-12-11).
 
 ## Critères de qualité
 

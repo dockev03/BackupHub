@@ -55,9 +55,13 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 05a-3 | Exécution hors ligne : cache chiffré des secrets par job, file persistante des `JobEvent` | L | Fait |
 | 05b | Hooks, quotas et espace (F13) | M | Fait |
 | 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | Fait |
-| 06a | Sources typées, dumps de bases (F01, F03) | L | À faire |
+| 06a-1 | Sources typées (domaine, jsonb, migration, protocole, API), contrôle restic ≥ 0.17 | M | Fait |
+| 06a-2 | Module Docker de l'agent (CLI sans shell), `DiscoverDocker` et stockage de la découverte (F02) | M | À faire |
+| 06a-3 | `DatabaseInstance`, dumps MariaDB / MySQL / PostgreSQL en flux (F01) | L | À faire |
 | 06b | Restauration de base (F22) | M | À faire |
-| 06c | Intégration Docker (F02), cohérence (F04), configuration des stacks (F05), front | L | À faire |
+| 06c | Arrêt de projet Compose (F04), source `ComposeProject` (F05) | M | À faire |
+| 06d | MongoDB, Redis, SQLite (F03 ; SQL Server reporté) | M | À faire |
+| 06e | Front : onglet Docker, sources typées, instances, restauration ; E2E, `v0.6.0` | M | À faire |
 | 07a | Snapshots et restauration de fichiers (F21, F24, F25) | L | À faire |
 | 07b | Intégrité (F20), test de restauration automatique (F23), protection contre la suppression (F26) | M | À faire |
 | 08a | Canaux (F30, F31), règles, reprise des alertes e-mail par tâche | M | À faire |

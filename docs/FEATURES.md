@@ -22,7 +22,7 @@ Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne
 | F01 | Bases MySQL / MariaDB / PostgreSQL | 06 |
 | F02 | Découverte automatique des conteneurs de bases | 06 |
 | F22 | Restauration d'une base vers une base cible | 06 |
-| F03 | MongoDB, Redis, SQLite, SQL Server | 06 (fin de phase) |
+| F03 | MongoDB, Redis, SQLite (SQL Server reporté, voir « Plus tard ») | 06 (fin de phase) |
 | F04 | Mode cohérence Docker (arrêt temporaire de stack) | 06 |
 | F05 | Sauvegarde de la configuration des stacks | 06 |
 | F20 | Vérification d'intégrité planifiée | 07 |
@@ -55,6 +55,7 @@ Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne
 | F42 | API publique documentée | API REST interne propre et versionnée (`/api/v1`) dès le départ |
 | F43 | Authentification OIDC | Ne pas coupler l'autorisation au seul schéma Identity local |
 | F50 à F52 | Multi-tenant | Modèle de données préparé en v1 (ADR-0014, sous-étape 1e) : `TenantId`, isolation, tenant unique. Gestion des tenants, inscription et marque par tenant plus tard |
+| F03b | SQL Server | Décision du 2026-12-11 : pas de dump en flux possible (`BACKUP DATABASE` vers un fichier temporaire). Le type de moteur reste une énumération extensible |
 | STORE | Publication sur les stores | Hors périmètre : distribution directe uniquement |
 
 ## Décisions structurantes
