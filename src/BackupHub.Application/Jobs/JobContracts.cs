@@ -1,3 +1,5 @@
+using BackupHub.Application.Alerts;
+using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Jobs;
 
 namespace BackupHub.Application.Jobs;
@@ -34,6 +36,7 @@ public sealed record BackupJobDto(
     JobScheduleDto? Schedule,
     RetentionDto Retention,
     JobHooksDto Hooks,
+    JobAlertsDto Alerts,
     DateTimeOffset? NextRunAt,
     int Revision,
     DateTimeOffset CreatedAt,
@@ -50,7 +53,8 @@ public sealed record JobInput(
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule = null,
     RetentionInput? Retention = null,
-    JobHooksInput? Hooks = null);
+    JobHooksInput? Hooks = null,
+    JobAlertsInput? Alerts = null);
 
 public enum JobOutcome
 {

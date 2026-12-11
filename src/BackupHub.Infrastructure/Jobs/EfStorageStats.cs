@@ -1,4 +1,5 @@
 using BackupHub.Application.Agents;
+using BackupHub.Application.Alerts;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Audit;
@@ -33,6 +34,7 @@ internal sealed class EfStorageStats(
     IRepositoryStatsRequests requests,
     IAuditLog audit,
     IOptions<StorageOptions> options,
+    IAlertThresholds thresholds,
     TimeProvider timeProvider) : IStorageStats
 {
     /// <summary>Days of measures kept.</summary>
@@ -50,7 +52,7 @@ internal sealed class EfStorageStats(
         var measures = await db.RepositoryStats.AsNoTracking().OrderBy(s => s.CollectedAt).ToListAsync(cancellationToken);
         var byRepository = measures.GroupBy(m => m.RepositoryId).ToDictionary(g => g.Key, g => g.ToList());
         var today = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
-        var threshold = options.Value.QuotaWarningPercent;
+        var threshold = (await thresholds.GetAsync(cancellationToken)).QuotaWarningPercent;
 
         var result = new List<DestinationStorageDto>(destinations.Count);
         foreach (var destination in destinations)

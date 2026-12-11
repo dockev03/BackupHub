@@ -12,10 +12,15 @@
     <EmbeddedResource Include="..\..\branding\default\*" LogicalName="branding/default/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Alerts\Templates\*" WithCulture="false" LogicalName="alerts/templates/%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="BackupHub.Server.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Cronos" />
+    <PackageReference Include="Fluid.Core" />
+    <PackageReference Include="MailKit" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />

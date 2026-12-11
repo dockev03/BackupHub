@@ -1,0 +1,48 @@
+{
+  "kinds": {
+    "failed": {
+      "status": "Failed",
+      "subject": "[{{ productName }}] Backup \"{{ job }}\" failed",
+      "title": "Backup failed",
+      "intro": "The backup \"{{ job }}\" of agent {{ agent }} failed."
+    },
+    "succeeded": {
+      "status": "Succeeded",
+      "subject": "[{{ productName }}] Backup \"{{ job }}\" succeeded",
+      "title": "Backup succeeded",
+      "intro": "The backup \"{{ job }}\" of agent {{ agent }} finished successfully."
+    },
+    "late": {
+      "status": "Late",
+      "subject": "[{{ productName }}] Backup \"{{ job }}\" is late",
+      "title": "Backup is late",
+      "intro": "No successful backup of \"{{ job }}\" (agent {{ agent }}) for more than {{ delay }}. The agent may be switched off or unreachable."
+    },
+    "recovered": {
+      "status": "Recovered",
+      "subject": "[{{ productName }}] Backup \"{{ job }}\" is back on track",
+      "title": "Backup recovered",
+      "intro": "The backup \"{{ job }}\" (agent {{ agent }}) succeeded again after being late."
+    },
+    "test": {
+      "status": "Test",
+      "subject": "[{{ productName }}] Test e-mail",
+      "title": "Test e-mail",
+      "intro": "If you can read this message, e-mail sending from {{ productName }} works."
+    }
+  },
+  "labels": {
+    "agent": "Agent",
+    "job": "Job",
+    "started": "Started",
+    "finished": "Finished",
+    "duration": "Duration",
+    "added": "Data added",
+    "processed": "Volume processed",
+    "error": "Error",
+    "lastSuccess": "Last success",
+    "lateAfter": "Allowed delay",
+    "open": "Open in {{ productName }}"
+  },
+  "units": { "minute": "min", "hour": "h", "day": "d", "second": "s", "never": "never" }
+}

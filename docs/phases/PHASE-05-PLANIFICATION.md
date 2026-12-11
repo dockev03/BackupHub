@@ -52,10 +52,10 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 - [x] Rétention appliquée : le nombre de snapshots respecte la politique (test avec `keep_last`) (05a-2, faux restic : arguments `forget --keep-last` et prune dans `BackupExecutorTests` et `RunCoordinatorTests`. Avec `--keep-within=7d` (S15), le compte `keep_last` ne s'applique qu'aux snapshots de plus de 7 jours ; vérification avec un vrai restic et Google Drive à faire à la main).
 - [x] Hook pré inexistant dans `agent.json` refusé à l'enregistrement du job ; échec de pré-hook correctement reflété (05b, `HookTests.APreHook_NotDeclaredInAgentJson_IsRefusedWhenTheJobIsSaved` et suivants côté serveur, `RunCoordinatorTests` côté agent : pré-hook en échec, délai dépassé, nom non déclaré, option « continuer » ; `JobsPage.test.tsx` pour l'éditeur).
 - [x] Modification d'un job reflétée sur l'agent en moins de 5 s s'il est connecté (05a-1, `ScheduleTests.AChange_ReachesTheConnectedAgent_InLessThanFiveSeconds`).
-- [ ] Tableau de bord exact sur un jeu de données de test (tests front + intégration).
+- [x] Tableau de bord exact sur un jeu de données de test (05c, `DashboardTests` côté serveur : jeu de données fixe, chaque chiffre vérifié ; `DashboardPage.test.tsx` côté interface : mêmes chiffres, badges d'évolution, « À surveiller »).
 - [x] Espace utilisé et quota Google Drive affichés et cohérents avec la console Google (05b : `StorageTests` vérifie que les chiffres affichés sont exactement ceux lus par l'agent, `RepositoryStatsProbeTests` la lecture de `restic stats` et `rclone about`, `DestinationsPage.test.tsx` l'affichage. Comparaison avec la console Google à faire à la main avec un vrai compte : « Utilisé sur le compte » doit égaler l'espace de stockage de la console, Gmail et Photos compris).
-- [ ] E-mail reçu pour un échec, pour un succès quand la case est cochée, aucun quand elle ne l'est pas (tests avec serveur SMTP factice).
-- [ ] Job programmé dont l'agent est éteint : e-mail de retard envoyé une seule fois, puis e-mail de reprise au succès suivant.
+- [x] E-mail reçu pour un échec, pour un succès quand la case est cochée, aucun quand elle ne l'est pas (05c, `AlertTests` avec un serveur SMTP factice local : échec, succès coché, aucun e-mail sans case ni destinataire, reprise des envois, SMTP non configuré).
+- [x] Job programmé dont l'agent est éteint : e-mail de retard envoyé une seule fois, puis e-mail de reprise au succès suivant (05c, `AlertTests`, balayage de retard puis succès suivant ; aucune dépendance à l'agent).
 
 ## Découpage en sous-étapes
 
@@ -65,7 +65,7 @@ Les sauvegardes tournent seules selon un planning, appliquent leur rétention, e
 | 05a-2 | Planning persistant de l'agent, exécution selon son horloge, rattrapage, rétention (`restic forget --tag bh-job:<jobId>` + `prune`) |
 | 05a-3 | Exécution hors ligne : cache chiffré des secrets par job (ADR-0005), file persistante des `JobEvent` rejouée dans l'ordre sans doublon |
 | 05b | Hooks, quotas et espace (F13) (une seule sous-étape, à la demande du propriétaire) |
-| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles |
+| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles (une seule sous-étape, à la demande du propriétaire) |
 
 Décisions du découpage :
 
@@ -107,3 +107,17 @@ Décisions du découpage :
 - Annulation : pendant le pré-hook, le hook est arrêté et le post-hook reçoit `cancelled` ; le post-hook n'est pas interrompu par l'annulation du run (décision 05b).
 - Espace : `stored_bytes` vient de `restic stats --mode raw-data` (ce que le dépôt occupe réellement, après compression et déduplication). Le quota vient de `rclone about` et couvre **tout le compte Google** : l'interface distingue « Utilisé par les sauvegardes » et « Utilisé sur le compte » (décision 05b).
 - Mesure après un prune (`RunSummary.pruned`, nouveau champ) et une fois par jour ; pas de mesure à la création du dépôt (la passe quotidienne s'en charge). Le seuil d'avertissement est une option du serveur (`BackupHub:Storage:QuotaWarningPercent`) en attendant un écran de réglages (décision 05b).
+
+### Notes de la sous-étape 5c
+
+- **Une seule sous-étape** malgré la proposition de redécoupage (05c-1 alertes, 05c-2 tableau de bord), à la demande du propriétaire.
+- Nouveaux paquets (accord du propriétaire) : **MailKit** 4.18.2 (MIT, envoi SMTP) et **Fluid.Core** 2.41.2 (MIT, modèles Liquid sans exécution de code), côté infrastructure uniquement.
+- **Serveur SMTP** : réglage par tenant (Administration > E-mail), mot de passe chiffré au repos (`ITenantDataProtector`, finalité `smtp-password`), jamais renvoyé par l'API ; modification et test audités (`EmailSettingsUpdated`, `EmailTestSent`). Le serveur contacte l'hôte défini par l'administrateur, avec des délais bornés (`BackupHub:Alerts:SmtpTimeout`, 20 s) et sans secret dans les messages d'erreur.
+- **File d'envoi** : table `MailMessages`, clé d'idempotence unique (`run:{id}:failed|succeeded|recovered`, `late:{jobId}:{ticks}`), reprises espacées (1 min, 5 min, 30 min, 2 h, 6 h), échec définitif sur refus permanent. Sans SMTP configuré, le message est abandonné avec le motif `smtp_not_configured` (pas d'accumulation). Historique gardé 30 jours.
+- **Événements déclencheurs** : seuls les runs `Succeeded` et `Failed` envoient (pas `Lost`, ni `Cancelled`). Par job : échec (activé par défaut), succès (désactivé), retard (activé), destinataires (10 au plus), délai de retard en heures (1 à 8 760) ; sans destinataire, rien n'est envoyé.
+- **Retard** : détecté **par le serveur seul** (horloge et historique du serveur, indépendant de l'agent, donc valable agent éteint). Un job activé et planifié est en retard après `lateAfterHours`, à défaut après `lateFactor` fois (2 par défaut) la période entre deux occurrences du cron, comptés depuis le dernier succès ou, sans succès, depuis la création du job. Un job désactivé ou sans planning n'est jamais en retard. Un seul e-mail de retard par période de retard (`LateNotifiedAt`) ; le succès suivant l'efface et envoie l'e-mail de **reprise**, **qui remplace** l'e-mail de succès ordinaire. La reprise n'est envoyée que si un e-mail de retard l'a précédée.
+- **Modèles** : Liquid (Fluid), HTML et texte brut, dans la langue par défaut de la marque (fr, en), nom et couleur d'accent de la marque (`IBrandProvider`), lien `BackupHub:PublicUrl/runs?job=…&run=…` (la page Exécutions ouvre le détail avec `?run=`). Le serveur tourne en mode globalisation invariante : les dates et nombres des e-mails sont formatés à la main (UTC, virgule décimale en français).
+- **Seuils** : par tenant (Paramètres > Seuils d'alerte, lecture pour tous, modification par les administrateurs, audité `AlertThresholdsUpdated`) : avertissement de quota (50 à 99 %, défaut `BackupHub:Storage:QuotaWarningPercent`) et facteur de retard (1 à 20, défaut 2).
+- **Tableau de bord** : `GET /api/v1/dashboard` rend tout en une réponse (KPI avec valeurs précédentes pour les badges, santé 7 jours, à surveiller classé du plus grave au moins grave, espace par destination et par agent, volume ajouté sur 14 jours UTC, prochaines exécutions par heure UTC sur 7 jours et 8 prochaines). Les exécutions récentes viennent de la liste des runs. L'interface se rafraîchit aux événements SSE `run` et `agent`, et chaque minute (un retard n'a pas d'événement).
+- **Reporté** : la pastille « Bases de données » et la légende Fichiers / Bases de la maquette attendent la phase 06 ; la grille heures x jours est réduite à une bande de jours avec pastilles d'intensité et à la liste des prochaines exécutions.
+- Vérification à faire à la main : un envoi réel vers un fournisseur SMTP (STARTTLS) et le rendu de l'e-mail dans un vrai client de messagerie.

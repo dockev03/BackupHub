@@ -207,7 +207,21 @@
   },
   "settings": {
     "administration": "Administration",
-    "brand": "Marque"
+    "brand": "Marque",
+    "alertThresholds": {
+      "title": "Seuils d’alerte",
+      "quota": "Avertissement de quota (%)",
+      "quotaHelp": "Une destination est signalée au-delà de ce taux d’occupation (défaut {{value}} %).",
+      "lateFactor": "Retard : multiple de la période",
+      "lateFactorHelp": "Un job planifié est en retard après ce nombre de périodes sans succès (défaut {{value}}). Réglable par job.",
+      "save": "Enregistrer",
+      "saved": "Seuils enregistrés.",
+      "reset": "Valeurs par défaut",
+      "error": "Valeurs refusées : quota entre 50 et 99, multiple entre 1 et 20.",
+      "loadError": "Impossible de charger les seuils.",
+      "readOnly": "Seul un administrateur peut les modifier."
+    },
+    "email": "E-mail (alertes)"
   },
   "auth": {
     "loading": "Chargement…",
@@ -408,7 +422,10 @@
       "JobSecretsIssued": "Secrets de job transmis à un agent",
       "RunStarted": "Exécution lancée",
       "RunCancelRequested": "Annulation d'exécution demandée",
-      "RepositoryStatsRequested": "Mesure de l'espace d'un dépôt demandée"
+      "RepositoryStatsRequested": "Mesure de l'espace d'un dépôt demandée",
+      "EmailSettingsUpdated": "Réglages e-mail modifiés",
+      "EmailTestSent": "E-mail de test envoyé",
+      "AlertThresholdsUpdated": "Seuils d’alerte modifiés"
     },
     "total_one": "{{count}} événement"
   },
@@ -1028,6 +1045,20 @@
       "help": "Hooks déclarés dans agent.json sur la machine. Celui d’après est toujours exécuté, avec l’issue de l’exécution.",
       "noneDeclared": "Cet agent ne déclare aucun hook : ils se définissent dans son agent.json, sur la machine.",
       "undeclared": "Non déclaré par l’agent : {{names}}. Choisissez un autre hook ou déclarez-le dans agent.json."
+    },
+    "alerts": {
+      "title": "Alertes e-mail",
+      "onFailure": "Prévenir en cas d’échec",
+      "onSuccess": "Prévenir en cas de succès",
+      "onLate": "Prévenir si le job est en retard",
+      "recipients": "Destinataires",
+      "recipientsPlaceholder": "une adresse par ligne",
+      "recipientsInvalid": "Une adresse est invalide ou il y a plus de 10 destinataires.",
+      "lateAfterHours": "Retard après (heures)",
+      "lateAuto": "Automatique (2 périodes)",
+      "lateInvalid": "Indiquez un nombre d’heures entre 1 et 8760.",
+      "help": "Un job est en retard quand il n’a pas réussi depuis ce délai. Un seul e-mail de retard est envoyé, puis un e-mail de reprise au succès suivant.",
+      "noRecipient": "Aucun destinataire : aucun e-mail ne sera envoyé."
     }
   },
   "runs": {
@@ -1100,6 +1131,102 @@
       "warning": "Avertissement",
       "lostHelp": "Plus de nouvelles de l’agent : l’exécution reprendra si elle est encore en cours.",
       "close": "Fermer"
+    }
+  },
+  "emailAdmin": {
+    "title": "E-mail",
+    "subtitle": "Serveur SMTP utilisé pour les alertes des jobs. Le mot de passe est chiffré et n’est jamais réaffiché.",
+    "loading": "Chargement…",
+    "smtp": {
+      "title": "Serveur SMTP",
+      "host": "Serveur",
+      "port": "Port",
+      "security": "Sécurité",
+      "username": "Utilisateur",
+      "password": "Mot de passe",
+      "passwordKept": "Mot de passe enregistré (laisser vide pour le conserver)",
+      "clearPassword": "Supprimer le mot de passe",
+      "fromAddress": "Adresse d’expéditeur",
+      "fromName": "Nom d’expéditeur",
+      "help": "Le serveur contacte cet hôte pour envoyer les alertes. Laissez le serveur vide pour désactiver l’envoi.",
+      "save": "Enregistrer",
+      "saved": "Réglages enregistrés."
+    },
+    "security": {
+      "startTls": "STARTTLS",
+      "sslOnConnect": "SSL/TLS direct",
+      "none": "Aucune (réseau de confiance uniquement)"
+    },
+    "test": {
+      "title": "Message de test",
+      "recipient": "Destinataire",
+      "send": "Envoyer un test",
+      "notConfigured": "Configurez et enregistrez le serveur avant d’envoyer un test.",
+      "sent": "Message de test envoyé.",
+      "failed": "Le message n’a pas pu être envoyé.",
+      "invalidRecipient": "Adresse de destinataire invalide."
+    },
+    "outbox": {
+      "title": "Derniers envois",
+      "empty": "Aucun e-mail pour l’instant.",
+      "date": "Date",
+      "kind": "Type",
+      "recipients": "Destinataires",
+      "status": "État"
+    },
+    "kinds": {
+      "runFailed": "Échec",
+      "runSucceeded": "Succès",
+      "jobLate": "Retard",
+      "jobRecovered": "Reprise",
+      "test": "Test"
+    },
+    "status": {
+      "pending": "En attente",
+      "sent": "Envoyé",
+      "failed": "Abandonné"
+    },
+    "errors": {
+      "load": "Impossible de charger les réglages e-mail.",
+      "save": "Impossible d’enregistrer les réglages."
+    }
+  },
+  "dashboard": {
+    "loading": "Chargement du tableau de bord…",
+    "failed": "Impossible de charger le tableau de bord.",
+    "kpis": "Indicateurs",
+    "volume": {
+      "title": "Volume ajouté (14 jours)",
+      "aria": "{{total}} ajoutés sur {{days}} jours",
+      "runs_one": "{{count}} exécution",
+      "runs_other": "{{count}} exécutions"
+    },
+    "upcoming": {
+      "title": "Prochaines exécutions",
+      "strip": "Exécutions prévues sur {{count}} jours",
+      "none": "Aucune exécution planifiée."
+    },
+    "health": {
+      "platform": "{{os}} : {{online}} en ligne sur {{total}}",
+      "failedAt": "Dernier échec {{when}}"
+    },
+    "os": {
+      "linux": "Linux",
+      "windows": "Windows",
+      "macos": "macOS"
+    },
+    "attention": {
+      "none": "Rien à signaler.",
+      "count_one": "{{count}} point",
+      "count_other": "{{count}} points",
+      "jobFailed": "Échec du job {{name}}",
+      "jobLate": "{{name}} est en retard",
+      "agentOffline": "Agent {{name}} hors ligne",
+      "certificateExpiring": "Certificat de {{name}} : expire le {{date}}",
+      "quotaWarning": "{{name}} : {{percent}} % de l’espace utilisé"
+    },
+    "storage": {
+      "noQuota": "Aucun quota mesuré pour l’instant."
     }
   }
 }

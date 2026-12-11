@@ -24,13 +24,19 @@ public static class JobTestKit
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public static async Task<ServerFactory> StartAsync(PostgresFixture postgres)
+    public static async Task<ServerFactory> StartAsync(PostgresFixture postgres, IDictionary<string, string?>? extra = null)
     {
-        var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        var settings = new Dictionary<string, string?>
         {
             ["BackupHub:Ui:AllowInsecureHttp"] = "true",
             ["BackupHub:Ui:HttpsPort"] = string.Empty,
-        });
+        };
+        foreach (var (key, value) in extra ?? new Dictionary<string, string?>())
+        {
+            settings[key] = value;
+        }
+
+        var factory = await ServerFactory.CreateAsync(postgres, settings);
         factory.StartKestrel();
         return factory;
     }

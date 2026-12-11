@@ -35,6 +35,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Volume ajouté** : histogramme hachuré sur 14 jours, barre du jour pleine en orange avec infobulle.
 - **Prochaines exécutions** : bandeau de jours en pilules, grille heures x jours en pastilles dont l'intensité reflète le volume attendu, popover sombre sur la prochaine exécution, légende Fichiers / Bases.
 - **Exécutions récentes** : tableau avec statuts en pilules, progression des runs en cours en temps réel.
+- Réalisation 05c : une seule réponse `GET /api/v1/dashboard` plus la liste des runs ; la pastille Bases et la légende Fichiers / Bases arrivent en phase 06.
 
 ### Agents
 - Tableau : nom (et nom d'hôte s'il diffère), statut (en ligne / hors ligne / révoqué, temps réel par SSE), système, version agent, dernière activité relative, groupes et étiquettes. Nombre de jobs et dernier run arrivent avec les phases 05 et suivantes. Filtres (recherche, statut, groupe, étiquette) conservés dans l'URL.
@@ -52,6 +53,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Liste (04e) : nom, agent, destination, sources, limite d'envoi en clair (« 2 Mio/s de 08:00 à 19:00 (Jours ouvrés) »), dernier statut, progression en direct d'un run en cours, activé. Planification en clair et prochaine exécution : phase 05.
 - Éditeur (04e) : nom, agent et destination (choisis à la création, ensuite fixes), sources (un chemin absolu par ligne, ou « Créer un job avec cette sélection » depuis l'onglet Fichiers de l'agent), exclusions, activation, **limite d'envoi** (limite par défaut, plages horaires avec jours « Jours ouvrés », « Week-end », « Tous les jours » ou jour par jour, fuseau). Phase 05 : planification (préréglages + cron avancé avec aperçu des 5 prochaines exécutions), rétention, hooks (liste déroulante limitée aux hooks de l'agent).
 - Création : le mot de passe du dépôt est affiché une seule fois quand le job crée le dépôt.
+- Alertes e-mail (05c) : échec, succès, retard (cases), destinataires (un par ligne, 10 au plus), délai de retard en heures (vide : deux fois la période).
 - Actions : exécuter maintenant, modifier, supprimer (04e) ; activer/désactiver depuis la liste et dupliquer : phase 05.
 
 ### Exécutions
@@ -69,7 +71,8 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 ### Paramètres
 - Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération).
 - Utilisateurs et rôles (Admin).
-- Paramètres globaux : fuseau par défaut, seuils d'alerte.
+- Paramètres globaux : fuseau par défaut, seuils d'alerte (05c : avertissement de quota, facteur de retard).
+- Administration > E-mail (05c) : serveur SMTP (mot de passe jamais réaffiché), message de test, derniers envois et leurs erreurs.
 
 ## Pages et écrans ajoutés par les fonctionnalités retenues
 

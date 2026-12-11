@@ -62,6 +62,11 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__RepositoryStatsTimeout` | `00:25:00` | Attente maximale d'une mesure d'espace par un agent (`restic stats` et `rclone about`), de 1 min à 1 h |
 | | `BackupHub__Storage__StatsInterval` | `1.00:00:00` | Intervalle des mesures d'espace de chaque dépôt (de 1 h à 7 jours) ; une mesure suit aussi chaque prune |
 | | `BackupHub__Storage__QuotaWarningPercent` | `85` | Remplissage du compte de destination au-delà duquel l'interface avertit (de 50 à 99) |
+| | `BackupHub__Alerts__DispatchInterval` | `00:00:10` | Intervalle d'envoi de la file des e-mails d'alerte |
+| | `BackupHub__Alerts__LateCheckInterval` | `00:01:00` | Intervalle de la recherche des jobs en retard |
+| | `BackupHub__Alerts__RetryDelays__0` ... | 1 min, 5 min, 30 min, 2 h, 6 h | Délais entre deux tentatives d'envoi d'un e-mail (10 au plus) ; une liste fournie remplace celle par défaut |
+| | `BackupHub__Alerts__SmtpTimeout` | `00:00:20` | Délai maximal d'un échange avec le serveur SMTP |
+| | `BackupHub__Alerts__HistoryRetention` | `30.00:00:00` | Durée de conservation des e-mails envoyés ou abandonnés |
 | | `BackupHub__Runs__LostAfter` | `00:10:00` | Un run sans nouvelles de son agent pendant cette durée est affiché perdu (de 2 min à 24 h) ; une nouvelle tardive le reprend |
 | | `BackupHub__Destinations__Google__Scope` | `https://www.googleapis.com/auth/drive.file` | Portée OAuth demandée à Google (une seule portée, sans espace) |
 | | `BackupHub__Destinations__Google__StateLifetime` | `00:10:00` | Délai laissé au navigateur entre le départ vers Google et le retour sur le callback (de 1 min à 1 h) |

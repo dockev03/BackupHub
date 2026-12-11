@@ -1,0 +1,15 @@
+{{ productName }}
+{{ statusLabel }}
+
+{{ title }}
+{{ intro }}
+{% for row in rows %}
+{{ row.label }}: {{ row.value }}
+{% endfor %}
+{% if link != "" %}
+{{ linkLabel }}: {{ link }}
+{% endif %}
+
+{% if footer != "" %}{{ footer }}
+{% endif %}{% if supportEmail != "" %}{{ supportEmail }}
+{% endif %}

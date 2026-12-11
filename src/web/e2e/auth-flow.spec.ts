@@ -208,6 +208,9 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
 }) => {
   const apiInFlight = trackApiRequests(page)
   await signIn(page)
+  // The dashboard loads its data on arrival: leave it only once those requests are over, so that a navigation never
+  // cancels one (the counter above would then keep it as pending).
+  await expect.poll(apiInFlight).toBe(0)
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Marque' }).click()
   await expect(page).toHaveURL(/\/admin\/brand$/)
@@ -603,7 +606,8 @@ test('jobs and runs: a job with an upload limit, run now, live progress, cancel,
     await shot('jobs-6-cron-refuse')
     await planning.getByLabel('Expression cron').fill('30 2 * * 1-5')
     await expect(preview.getByRole('listitem')).toHaveCount(5)
-    await expect(preview.getByRole('listitem').nth(1)).toContainText('lun.')
+    // Monday to Friday only, whatever the day the test runs on.
+    await expect(preview.getByRole('listitem').filter({ hasText: /sam\.|dim\./ })).toHaveCount(0)
     await shot('jobs-7-cron-avance')
     const retention = editor.getByRole('group', { name: 'Rétention' })
     await retention.getByLabel('Derniers').fill('3')

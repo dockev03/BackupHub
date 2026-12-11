@@ -1,3 +1,5 @@
+using BackupHub.Domain.Alerts;
+
 namespace BackupHub.Domain.Jobs;
 
 /// <summary>
@@ -38,6 +40,9 @@ public sealed record JobSettings
 
     /// <summary>The local hooks run around the backup. Validated apart by <see cref="JobHooks.TryCreate"/>.</summary>
     public JobHooks Hooks { get; init; } = JobHooks.None;
+
+    /// <summary>The e-mail alerts (F36). Validated apart by <see cref="JobAlerts.TryCreate"/>.</summary>
+    public JobAlerts Alerts { get; init; } = JobAlerts.Default;
 
     /// <param name="windows">The agent runs Windows: its paths follow the Windows rules (<see cref="JobSourceRules"/>).</param>
     /// <param name="errors">Field name (<c>name</c>, <c>sources</c>, <c>excludes</c>) to messages, empty when valid.</param>

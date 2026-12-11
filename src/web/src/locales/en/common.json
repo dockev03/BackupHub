@@ -207,7 +207,21 @@
   },
   "settings": {
     "administration": "Administration",
-    "brand": "Brand"
+    "brand": "Brand",
+    "alertThresholds": {
+      "title": "Alert thresholds",
+      "quota": "Quota warning (%)",
+      "quotaHelp": "A destination is flagged above this fill rate (default {{value}}%).",
+      "lateFactor": "Late: multiple of the period",
+      "lateFactorHelp": "A scheduled job is late after this many periods without success (default {{value}}). Adjustable per job.",
+      "save": "Save",
+      "saved": "Thresholds saved.",
+      "reset": "Defaults",
+      "error": "Values refused: quota between 50 and 99, multiple between 1 and 20.",
+      "loadError": "Unable to load the thresholds.",
+      "readOnly": "Only an administrator can change them."
+    },
+    "email": "E-mail (alerts)"
   },
   "auth": {
     "loading": "Loading…",
@@ -408,7 +422,10 @@
       "JobSecretsIssued": "Job secrets sent to an agent",
       "RunStarted": "Run started",
       "RunCancelRequested": "Run cancellation requested",
-      "RepositoryStatsRequested": "Repository space measure requested"
+      "RepositoryStatsRequested": "Repository space measure requested",
+      "EmailSettingsUpdated": "E-mail settings changed",
+      "EmailTestSent": "Test e-mail sent",
+      "AlertThresholdsUpdated": "Alert thresholds changed"
     },
     "total_one": "{{count}} event"
   },
@@ -1028,6 +1045,20 @@
       "help": "Hooks declared in agent.json on the machine. The “after” hook always runs, with the outcome of the run.",
       "noneDeclared": "This agent declares no hook: hooks are defined in its agent.json, on the machine.",
       "undeclared": "Not declared by the agent: {{names}}. Choose another hook or declare it in agent.json."
+    },
+    "alerts": {
+      "title": "E-mail alerts",
+      "onFailure": "Notify on failure",
+      "onSuccess": "Notify on success",
+      "onLate": "Notify when the job is late",
+      "recipients": "Recipients",
+      "recipientsPlaceholder": "one address per line",
+      "recipientsInvalid": "An address is invalid or there are more than 10 recipients.",
+      "lateAfterHours": "Late after (hours)",
+      "lateAuto": "Automatic (2 periods)",
+      "lateInvalid": "Enter a number of hours between 1 and 8760.",
+      "help": "A job is late when it has not succeeded within this delay. One late e-mail is sent, then a recovery e-mail on the next success.",
+      "noRecipient": "No recipient: no e-mail will be sent."
     }
   },
   "runs": {
@@ -1100,6 +1131,102 @@
       "warning": "Warning",
       "lostHelp": "No news from the agent: the run will resume if it is still going.",
       "close": "Close"
+    }
+  },
+  "emailAdmin": {
+    "title": "E-mail",
+    "subtitle": "SMTP server used for job alerts. The password is encrypted and never shown again.",
+    "loading": "Loading…",
+    "smtp": {
+      "title": "SMTP server",
+      "host": "Server",
+      "port": "Port",
+      "security": "Security",
+      "username": "Username",
+      "password": "Password",
+      "passwordKept": "Password saved (leave empty to keep it)",
+      "clearPassword": "Remove the password",
+      "fromAddress": "Sender address",
+      "fromName": "Sender name",
+      "help": "The server contacts this host to send alerts. Leave the server empty to turn sending off.",
+      "save": "Save",
+      "saved": "Settings saved."
+    },
+    "security": {
+      "startTls": "STARTTLS",
+      "sslOnConnect": "Direct SSL/TLS",
+      "none": "None (trusted network only)"
+    },
+    "test": {
+      "title": "Test message",
+      "recipient": "Recipient",
+      "send": "Send a test",
+      "notConfigured": "Configure and save the server before sending a test.",
+      "sent": "Test message sent.",
+      "failed": "The message could not be sent.",
+      "invalidRecipient": "Invalid recipient address."
+    },
+    "outbox": {
+      "title": "Latest messages",
+      "empty": "No e-mail yet.",
+      "date": "Date",
+      "kind": "Type",
+      "recipients": "Recipients",
+      "status": "Status"
+    },
+    "kinds": {
+      "runFailed": "Failure",
+      "runSucceeded": "Success",
+      "jobLate": "Late",
+      "jobRecovered": "Recovery",
+      "test": "Test"
+    },
+    "status": {
+      "pending": "Pending",
+      "sent": "Sent",
+      "failed": "Given up"
+    },
+    "errors": {
+      "load": "Unable to load the e-mail settings.",
+      "save": "Unable to save the settings."
+    }
+  },
+  "dashboard": {
+    "loading": "Loading the dashboard…",
+    "failed": "Unable to load the dashboard.",
+    "kpis": "Indicators",
+    "volume": {
+      "title": "Data added (14 days)",
+      "aria": "{{total}} added over {{days}} days",
+      "runs_one": "{{count}} run",
+      "runs_other": "{{count}} runs"
+    },
+    "upcoming": {
+      "title": "Upcoming runs",
+      "strip": "Runs planned over {{count}} days",
+      "none": "No run planned."
+    },
+    "health": {
+      "platform": "{{os}}: {{online}} online of {{total}}",
+      "failedAt": "Last failure {{when}}"
+    },
+    "os": {
+      "linux": "Linux",
+      "windows": "Windows",
+      "macos": "macOS"
+    },
+    "attention": {
+      "none": "Nothing to report.",
+      "count_one": "{{count}} item",
+      "count_other": "{{count}} items",
+      "jobFailed": "Job {{name}} failed",
+      "jobLate": "{{name}} is late",
+      "agentOffline": "Agent {{name}} is offline",
+      "certificateExpiring": "{{name}} certificate expires on {{date}}",
+      "quotaWarning": "{{name}}: {{percent}}% of the space used"
+    },
+    "storage": {
+      "noQuota": "No quota measured yet."
     }
   }
 }

@@ -1,0 +1,48 @@
+{
+  "kinds": {
+    "failed": {
+      "status": "Échec",
+      "subject": "[{{ productName }}] Échec de la sauvegarde « {{ job }} »",
+      "title": "Sauvegarde en échec",
+      "intro": "La sauvegarde « {{ job }} » de l'agent {{ agent }} a échoué."
+    },
+    "succeeded": {
+      "status": "Réussi",
+      "subject": "[{{ productName }}] Sauvegarde « {{ job }} » réussie",
+      "title": "Sauvegarde réussie",
+      "intro": "La sauvegarde « {{ job }} » de l'agent {{ agent }} s'est terminée avec succès."
+    },
+    "late": {
+      "status": "En retard",
+      "subject": "[{{ productName }}] Sauvegarde « {{ job }} » en retard",
+      "title": "Sauvegarde en retard",
+      "intro": "Aucune sauvegarde réussie de « {{ job }} » (agent {{ agent }}) depuis plus de {{ delay }}. L'agent est peut-être éteint ou injoignable."
+    },
+    "recovered": {
+      "status": "Rétabli",
+      "subject": "[{{ productName }}] Sauvegarde « {{ job }} » rétablie",
+      "title": "Sauvegarde rétablie",
+      "intro": "La sauvegarde « {{ job }} » (agent {{ agent }}) a de nouveau réussi après un retard."
+    },
+    "test": {
+      "status": "Test",
+      "subject": "[{{ productName }}] E-mail de test",
+      "title": "E-mail de test",
+      "intro": "Si vous lisez ce message, l'envoi d'e-mails de {{ productName }} fonctionne."
+    }
+  },
+  "labels": {
+    "agent": "Agent",
+    "job": "Tâche",
+    "started": "Début",
+    "finished": "Fin",
+    "duration": "Durée",
+    "added": "Données ajoutées",
+    "processed": "Volume traité",
+    "error": "Erreur",
+    "lastSuccess": "Dernier succès",
+    "lateAfter": "Délai toléré",
+    "open": "Ouvrir dans {{ productName }}"
+  },
+  "units": { "minute": "min", "hour": "h", "day": "j", "second": "s", "never": "jamais" }
+}

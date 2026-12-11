@@ -425,6 +425,7 @@ export function job(id: string, name: string, overrides: Partial<BackupJob> = {}
       pruneMode: 'weekly',
     },
     hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
+    alerts: { onFailure: true, onSuccess: false, onLate: true, recipients: [], lateAfterHours: null },
     nextRunAt: null,
     revision: 1,
     createdAt: '2026-12-09T10:00:00Z',

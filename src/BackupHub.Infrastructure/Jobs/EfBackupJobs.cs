@@ -2,6 +2,7 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
@@ -199,10 +200,11 @@ internal sealed class EfBackupJobs(
         var scheduleValid = JobSchedule.TryCreate(input.Schedule, cron, out var schedule, out var scheduleErrors);
         var retentionValid = RetentionPolicy.TryCreate(input.Retention, out var retention, out var retentionErrors);
         var hooksValid = JobHooks.TryCreate(input.Hooks, out var hooks, out var hooksErrors);
+        var alertsValid = JobAlerts.TryCreate(input.Alerts, out var alerts, out var alertsErrors);
         if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors)
-            || !bandwidthValid || !scheduleValid || !retentionValid || !hooksValid)
+            || !bandwidthValid || !scheduleValid || !retentionValid || !hooksValid || !alertsValid)
         {
-            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors).Concat(hooksErrors))
+            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors).Concat(hooksErrors).Concat(alertsErrors))
             {
                 errors[field] = messages;
             }
@@ -210,7 +212,7 @@ internal sealed class EfBackupJobs(
             return new Validation(new JobResult(JobOutcome.Invalid, Errors: errors), null);
         }
 
-        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks };
+        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks, Alerts = alerts };
         var outside = settings.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
         if (outside.Length > 0)
         {

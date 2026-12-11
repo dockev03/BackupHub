@@ -11,7 +11,7 @@ Couvre W01 à W06 et F46. Modèle retenu : **une instance = un propriétaire** (
 | Couleur d'accent, couleurs d'état, rayon des bordures, polices | Design tokens dans `brand.json` | Exécution |
 | Pied de page, mentions légales, lien support, e-mail support | `brand.json` | Exécution |
 | Langue par défaut | `brand.json` | Exécution |
-| Modèles d'e-mails et de notifications (W03) | Administration > Modèles | Exécution |
+| Modèles d'e-mails et de notifications (W03) | Administration > Modèles (les alertes de la 05c utilisent des modèles Liquid embarqués, avec nom et couleur de la marque, en français et en anglais) | Exécution |
 | Nom du service agent, nom affiché, dossiers d'installation, nom du binaire | Fichier de marque agent | **Construction** |
 | Nom, icône et textes du client Windows et de l'installeur MSI | Fichier de marque agent | **Construction** |
 | Identifiant de bundle, icône et nom de l'agent et du client macOS, `.pkg` | Fichier de marque agent | **Construction** |

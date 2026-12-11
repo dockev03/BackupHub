@@ -1,3 +1,5 @@
+using BackupHub.Domain.Alerts;
+
 namespace BackupHub.Domain.Jobs;
 
 /// <summary>
@@ -61,6 +63,23 @@ public sealed class BackupJob
 
     public bool ContinueOnPreHookFailure { get; private set; }
 
+    public bool AlertOnFailure { get; private set; } = true;
+
+    public bool AlertOnSuccess { get; private set; }
+
+    public bool AlertOnLate { get; private set; } = true;
+
+    /// <summary>People who receive the job's alerts (F36).</summary>
+    public IReadOnlyList<string> AlertRecipients { get; private set; } = [];
+
+    /// <summary>Hours without success after which the job is late; null: a multiple of its period.</summary>
+    public int? AlertLateAfterHours { get; private set; }
+
+    /// <summary>When the late alert was sent; null while the job is not late. Cleared by the next success.</summary>
+    public DateTimeOffset? LateNotifiedAt { get; private set; }
+
+    public JobAlerts Alerts => JobAlerts.Restore(AlertOnFailure, AlertOnSuccess, AlertOnLate, AlertRecipients, AlertLateAfterHours);
+
     public JobHooks Hooks => JobHooks.Restore(PreHook, PostHook, ContinueOnPreHookFailure);
 
     /// <summary>The schedule, or null for a job run only on demand.</summary>
@@ -117,6 +136,36 @@ public sealed class BackupJob
         PreHook = settings.Hooks.PreHook;
         PostHook = settings.Hooks.PostHook;
         ContinueOnPreHookFailure = settings.Hooks.ContinueOnPreHookFailure;
+        var alerts = settings.Alerts;
+        AlertOnFailure = alerts.OnFailure;
+        AlertOnSuccess = alerts.OnSuccess;
+        AlertOnLate = alerts.OnLate;
+        AlertRecipients = alerts.Recipients;
+        AlertLateAfterHours = alerts.LateAfterHours;
         UpdatedAt = now.ToUniversalTime();
+    }
+
+    /// <summary>Records that the late alert was sent. False when it already was: the alert goes out once.</summary>
+    public bool MarkLateNotified(DateTimeOffset now)
+    {
+        if (LateNotifiedAt is not null)
+        {
+            return false;
+        }
+
+        LateNotifiedAt = now.ToUniversalTime();
+        return true;
+    }
+
+    /// <summary>A success ends the lateness. True when the job had been reported late (a recovery alert follows).</summary>
+    public bool ClearLate()
+    {
+        if (LateNotifiedAt is null)
+        {
+            return false;
+        }
+
+        LateNotifiedAt = null;
+        return true;
     }
 }
