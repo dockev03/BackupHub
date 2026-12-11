@@ -19,6 +19,7 @@ import {
 import { canRestore, databaseNamePattern, defaultRestoreName } from './engines'
 import { ManualRestore } from './ManualRestore'
 import { RestoreStatusBadge } from './RestoreStatusBadge'
+import { failureOf as snapshotFailureOf, useSnapshots } from '@/snapshots/snapshotsApi'
 
 const knownCodes = [
   'database_not_backed_up',
@@ -48,7 +49,6 @@ function failureOf(error: unknown): Failure | null {
   return 'generic'
 }
 
-const latestSnapshot = 'latest'
 const snapshotPattern = /^[0-9a-f]{8,64}$/
 
 /** What the TOTP field accepts: six digits, spaces and dashes ignored (the server strips them too). */
@@ -70,7 +70,7 @@ export function RestoreDialog({
   instances: readonly DatabaseInstance[]
   onClose: () => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const ids = {
     job: useId(),
     database: useId(),
@@ -120,6 +120,16 @@ export function RestoreDialog({
   const databaseName =
     listed.length > 0 ? (listed.includes(database) ? database : (listed[0] ?? '')) : database
   const proposed = databaseName === '' ? '' : defaultRestoreName(databaseName)
+  // F24: the snapshots of this database in the job's repository, read through the agent when asked for.
+  const snapshots = useSnapshots(
+    job?.id,
+    { kind: 'database', instanceId: source.id, database: databaseName },
+    advanced && databaseNamePattern.test(databaseName),
+  )
+  const snapshotTime = useMemo(
+    () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }),
+    [i18n.language],
+  )
 
   const issues = {
     job: job === undefined,
@@ -262,6 +272,7 @@ export function RestoreDialog({
                   value={job?.id ?? ''}
                   onChange={(event) => {
                     setJobId(event.target.value)
+                    setSnapshot('')
                   }}
                 >
                   {candidates.map((j) => (
@@ -282,6 +293,7 @@ export function RestoreDialog({
                     value={databaseName}
                     onChange={(event) => {
                       setDatabase(event.target.value)
+                      setSnapshot('')
                     }}
                   >
                     {listed.map((name) => (
@@ -300,6 +312,7 @@ export function RestoreDialog({
                     aria-invalid={submitted && issues.database}
                     onChange={(event) => {
                       setDatabase(event.target.value)
+                      setSnapshot('')
                     }}
                   />
                 )}
@@ -445,20 +458,44 @@ export function RestoreDialog({
                 {t('databases.restore.advanced')}
               </label>
               {advanced && (
-                <div className="mt-2">
-                  <Field
+                <div className="mt-2 flex flex-col gap-1.5">
+                  <label htmlFor={ids.snapshot} className="text-sm font-medium">
+                    {t('databases.restore.snapshot')}
+                  </label>
+                  <select
                     id={ids.snapshot}
-                    label={t('databases.restore.snapshot')}
+                    className={inputClass}
                     value={snapshot}
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={latestSnapshot}
-                    aria-invalid={submitted && issues.snapshot}
+                    disabled={snapshots.isPending && snapshots.isFetching}
                     onChange={(event) => {
-                      setSnapshot(event.target.value.trim().toLowerCase())
+                      setSnapshot(event.target.value)
                     }}
-                  />
-                  <p className="text-muted-foreground mt-1 text-xs">{t('databases.restore.snapshotHelp')}</p>
+                  >
+                    <option value="">{t('databases.restore.latestSnapshot')}</option>
+                    {[...(snapshots.data?.snapshots ?? [])]
+                      .sort((a, b) => b.time.localeCompare(a.time))
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {t('databases.restore.snapshotOption', {
+                            time: snapshotTime.format(new Date(s.time)),
+                            id: s.shortId,
+                          })}
+                        </option>
+                      ))}
+                  </select>
+                  {snapshots.isFetching && (
+                    <p role="status" className="text-muted-foreground text-xs">
+                      {t('databases.restore.snapshotsLoading')}
+                    </p>
+                  )}
+                  {snapshots.isError && (
+                    <p role="alert" className="text-danger text-xs">
+                      {t(`snapshots.errors.${snapshotFailureOf(snapshots.error) ?? 'generic'}`)}
+                    </p>
+                  )}
+                  {snapshots.data?.snapshots.length === 0 && (
+                    <p className="text-muted-foreground text-xs">{t('databases.restore.noSnapshot')}</p>
+                  )}
                   {shown('snapshot')}
                 </div>
               )}

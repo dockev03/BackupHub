@@ -12,10 +12,11 @@ import type { BackupJob } from '@/jobs/jobsApi'
 import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
 import { emptyDatabasesState, handleDatabases, type FakeDatabasesState } from './databasesServer'
+import { emptySnapshotsState, handleSnapshots, type FakeSnapshotsState } from './snapshotsServer'
 import { respond, stubApi, type RecordedCall } from './renderApp'
 
 /** A tiny in-memory server for the agents endpoints (list, detail, rename, revoke, labels, enrollment tokens). */
-export interface FakeAgentsServer extends FakeDatabasesState {
+export interface FakeAgentsServer extends FakeDatabasesState, FakeSnapshotsState {
   role: 'Admin' | 'Viewer'
   agents: AgentDetail[]
   groups: AgentLabel[]
@@ -176,6 +177,7 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     storage: { warningPercent: 85, trendDays: 30, destinations: [] },
     refreshErrors: {},
     ...emptyDatabasesState(),
+    ...emptySnapshotsState(),
     ...overrides,
   }
 }
@@ -256,6 +258,9 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
         nextPageToken: next < all.length ? String(next) : null,
       })
     }
+
+    const snapshotsHandled = handleSnapshots(server, method, path, params, body)
+    if (snapshotsHandled !== undefined) return snapshotsHandled
 
     const databasesHandled = handleDatabases(server, method, path, params, body)
     if (databasesHandled !== undefined) return databasesHandled

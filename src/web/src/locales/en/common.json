@@ -1471,9 +1471,8 @@
       "confirmName": "Type the name of the database to overwrite again",
       "code": "Authenticator app code",
       "codeHelp": "Six digits. A wrong code counts as a failed sign-in.",
-      "advanced": "Choose a specific snapshot (default: the latest)",
-      "snapshot": "Snapshot id",
-      "snapshotHelp": "8 to 64 hexadecimal digits, as restic shows them.",
+      "advanced": "Pick a specific snapshot (default: the most recent)",
+      "snapshot": "Snapshot",
       "submit": "Restore into a new database",
       "submitOverwrite": "Overwrite the database",
       "cancel": "Cancel the restore",
@@ -1513,7 +1512,11 @@
           "agent_timeout": "The agent did not answer in time.",
           "agent_error": "The agent refused the request."
         }
-      }
+      },
+      "latestSnapshot": "The most recent",
+      "snapshotOption": "{{time}} ({{id}})",
+      "snapshotsLoading": "Reading the snapshots of this database…",
+      "noSnapshot": "No snapshot of this database in the job's repository."
     },
     "manual": {
       "title": "Restore “{{name}}” by hand",
@@ -1548,6 +1551,162 @@
         "replace": {
           "text": "Replace the original file only with the application stopped, and delete its -wal and -shm files."
         }
+      }
+    }
+  },
+  "snapshots": {
+    "loading": "The agent is reading the snapshots…",
+    "empty": "No snapshot for this filter. The repository is created by the first backup.",
+    "listLabel": "Snapshots of the job",
+    "retry": "Try again",
+    "truncated": "More than 1,000 snapshots: only the most recent are listed.",
+    "kindFilter": "Content",
+    "kinds": {
+      "all": "All",
+      "paths": "Files",
+      "database": "Databases",
+      "compose": "Compose projects"
+    },
+    "columns": {
+      "compare": "Compare",
+      "time": "Date",
+      "id": "Identifier",
+      "kind": "Content",
+      "host": "Machine",
+      "files": "Files",
+      "size": "Size",
+      "added": "Added",
+      "actions": "Actions"
+    },
+    "compareEntry": "Compare the snapshot of {{time}}",
+    "compareHint_one": "{{count}} of 2 snapshots ticked",
+    "compareHint_other": "{{count}} of 2 snapshots ticked",
+    "compare": "Compare",
+    "browse": "Browse",
+    "browseFor": "Browse the snapshot of {{time}}",
+    "restoreAll": "Restore all",
+    "restoreAllFor": "Restore the whole snapshot of {{time}}",
+    "restoreSelection": "Restore the selection",
+    "tree": {
+      "loading": "Reading the folder…",
+      "empty": "This folder is empty.",
+      "label": "Content of the snapshot of {{time}}",
+      "back": "Back to the snapshots",
+      "snapshot": "Snapshot of {{time}}",
+      "notice": "Metadata only: no file content is read. A ticked folder includes everything in it."
+    },
+    "diff": {
+      "loading": "The agent is comparing…",
+      "title": "Comparison",
+      "statsLabel": "Statistics of the comparison",
+      "stats": {
+        "added": "Added",
+        "changed": "Files modified",
+        "removed": "Removed",
+        "addedValue": "Files: {{files}}, folders: {{dirs}} ({{size}})",
+        "removedValue": "Files: {{files}}, folders: {{dirs}} ({{size}})"
+      },
+      "truncated": "More than 10,000 changes: the list is cut, the statistics count everything.",
+      "none": "No difference between these two snapshots.",
+      "kinds": {
+        "added_one": "Added ({{count}})",
+        "added_other": "Added ({{count}})",
+        "modified_one": "Modified ({{count}})",
+        "modified_other": "Modified ({{count}})",
+        "removed_one": "Removed ({{count}})",
+        "removed_other": "Removed ({{count}})",
+        "typeChanged_one": "Type changed ({{count}})",
+        "typeChanged_other": "Types changed ({{count}})",
+        "metadata_one": "Metadata changed ({{count}})",
+        "metadata_other": "Metadata changed ({{count}})"
+      }
+    },
+    "errors": {
+      "generic": "The request did not go through.",
+      "invalid": "A value was refused by the server: check the selection.",
+      "notFound": "This job or snapshot no longer exists.",
+      "agent_offline": "The agent is offline: try again once it is back.",
+      "agent_timeout": "The agent did not answer in time. A large repository can be slow to read: try again.",
+      "agent_busy": "The agent is busy with other reads: try again in a moment.",
+      "agent_error": "The agent returned an error.",
+      "agent_revoked": "The target agent is revoked.",
+      "agent_too_old": "The agent version is too old for this operation: update it.",
+      "snapshot_not_found": "This snapshot cannot be found in the job's repository.",
+      "invalid_request": "The agent refused the request (invalid path or identifier).",
+      "run_in_progress": "A backup or a restore is already running on the target agent: wait for it to end.",
+      "restore_disabled": "Restoring is turned off on the target agent: no restore folder (restoreDirectory) in its configuration.",
+      "restore_target_not_found": "The target agent does not exist.",
+      "restore_not_running": "This restore is no longer running.",
+      "invalid_code": "Wrong code: type the current code of your authenticator app.",
+      "locked_out": "Too many attempts: the account is locked for a few minutes."
+    },
+    "restore": {
+      "title": "Restore the snapshot of {{time}}",
+      "whole": "The whole snapshot",
+      "selection_one": "{{count}} item selected",
+      "selection_other": "{{count}} items selected",
+      "pathsLabel": "Items to restore",
+      "folderNotice": "The agent restores into a new dated subfolder of its restore folder. No existing file is overwritten.",
+      "destination": "Agent that restores",
+      "sameAgent": "The same agent ({{name}})",
+      "sameAgentHelp": "Recommended: the files come back to the machine that was backed up.",
+      "otherAgent": "Another agent",
+      "otherAgentHelp": "For a lost or revoked machine. Asks for the code of your authenticator app.",
+      "crossWarning": "The chosen agent gets access to the repository of “{{name}}” for this restore only, and can read all of it.",
+      "targetAgent": "Target agent",
+      "noTarget": "No other active agent.",
+      "offlineAgent": "{{name}} (offline)",
+      "code": "Authenticator app code",
+      "codeHelp": "Six digits. A wrong code counts as a failed sign-in.",
+      "submit": "Restore",
+      "submitOther": "Restore on this agent",
+      "cancel": "Close without restoring",
+      "stop": "Cancel the restore",
+      "close": "Close",
+      "inProgress": "The restore runs on the agent. This window follows it.",
+      "done": "Files and folders restored: {{entries}} ({{size}} in {{duration}}).",
+      "directory": "Folder on the agent:",
+      "cancelFailed": "The cancellation could not be requested: the restore may be over.",
+      "errors": {
+        "target": "Choose the target agent.",
+        "code": "Type the six-digit code.",
+        "api": {
+          "generic": "The request did not go through.",
+          "invalid": "A value was refused by the server: check the selection.",
+          "notFound": "This job or snapshot no longer exists.",
+          "agent_offline": "The agent is offline: try again once it is back.",
+          "agent_timeout": "The agent did not answer in time. A large repository can be slow to read: try again.",
+          "agent_busy": "The agent is busy with other reads: try again in a moment.",
+          "agent_error": "The agent returned an error.",
+          "agent_revoked": "The target agent is revoked.",
+          "agent_too_old": "The agent version is too old for this operation: update it.",
+          "snapshot_not_found": "This snapshot cannot be found in the job's repository.",
+          "invalid_request": "The agent refused the request (invalid path or identifier).",
+          "run_in_progress": "A backup or a restore is already running on the target agent: wait for it to end.",
+          "restore_disabled": "Restoring is turned off on the target agent: no restore folder (restoreDirectory) in its configuration.",
+          "restore_target_not_found": "The target agent does not exist.",
+          "restore_not_running": "This restore is no longer running.",
+          "invalid_code": "Wrong code: type the current code of your authenticator app.",
+          "locked_out": "Too many attempts: the account is locked for a few minutes."
+        }
+      }
+    },
+    "restores": {
+      "title": "File restores",
+      "empty": "No file restore for this job.",
+      "crossAgent": "Another agent",
+      "summary": "To {{target}}: {{what}}",
+      "whole": "the whole snapshot",
+      "paths_one": "{{count}} item",
+      "paths_other": "{{count}} items"
+    },
+    "page": {
+      "back": "Back to the jobs",
+      "notFound": "This job does not exist.",
+      "tabsLabel": "Sections of the job",
+      "tabs": {
+        "snapshots": "Snapshots",
+        "restores": "Restores"
       }
     }
   }

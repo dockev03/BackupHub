@@ -1,7 +1,7 @@
 import { Pencil, Play, Plus, Trash2, Briefcase } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useAgents } from '@/agents/agentsApi'
 import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
@@ -153,7 +153,11 @@ export function JobsPage() {
               <Card index={index} className="flex flex-col gap-3" data-testid="job-card">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h2 className="truncate text-base font-semibold tracking-[-0.01em]">{job.name}</h2>
+                    <h2 className="truncate text-base font-semibold tracking-[-0.01em]">
+                      <Link to={`/jobs/${job.id}`} className="hover:text-accent">
+                        {job.name}
+                      </Link>
+                    </h2>
                     <p className="text-muted-foreground text-xs">
                       {agentName.get(job.agentId) ?? t('jobs.unknownAgent')}
                       {' → '}

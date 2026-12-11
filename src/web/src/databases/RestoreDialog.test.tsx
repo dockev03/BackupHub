@@ -6,6 +6,7 @@ import { detail, installAgentsApi, job, newServer, summary, type FakeAgentsServe
 import { databaseInstance, restore } from '@/test/databasesServer'
 import { FakeEventSource } from '@/test/fakeEventSource'
 import { renderApp, type RecordedCall } from '@/test/renderApp'
+import { snapshot } from '@/test/snapshotsServer'
 
 const callsTo = (calls: RecordedCall[], method: string, url: string) =>
   calls.filter((c) => c.method === method && c.url === url)
@@ -243,23 +244,50 @@ describe('Database restore', () => {
     expect(callsTo(calls, 'POST', '/api/v1/databases/db2/restore')).toHaveLength(0)
   })
 
-  it('accepts a precise snapshot only as 8 to 64 hexadecimal digits', async () => {
+  it('offers the snapshots of the chosen database, the most recent by default', async () => {
+    server.snapshots = {
+      j1: [
+        snapshot('abcdef12', '2026-12-10T08:00:00Z', { tags: ['bh-job:j1', 'bh-db:db1/shop'] }),
+        snapshot('12345678', '2026-12-11T08:00:00Z', { tags: ['bh-job:j1', 'bh-db:db1/shop'] }),
+        snapshot('0badc0de', '2026-12-11T09:00:00Z', { tags: ['bh-job:j1', 'bh-db:db1/crm'] }),
+      ],
+    }
     const { user, dialog } = await openRestore('prod')
     await waitFor(() => {
       expect(dialog.getByLabelText('Base à restaurer')).toHaveValue('shop')
     })
-    await user.click(dialog.getByLabelText('Choisir un snapshot précis (par défaut : le dernier)'))
-    await user.type(dialog.getByLabelText('Identifiant du snapshot'), '--tag=x')
-    await user.click(dialog.getByRole('button', { name: 'Restaurer dans une nouvelle base' }))
-    expect(dialog.getByText('Un identifiant de 8 à 64 chiffres hexadécimaux.')).toBeInTheDocument()
-    expect(restoreCalls(calls)).toHaveLength(0)
-    await user.clear(dialog.getByLabelText('Identifiant du snapshot'))
-    await user.type(dialog.getByLabelText('Identifiant du snapshot'), 'abcdef12')
+    await user.click(dialog.getByLabelText('Choisir un snapshot précis (par défaut : le plus récent)'))
+    const select = dialog.getByLabelText('Snapshot')
+    await waitFor(() => {
+      expect(within(select).getAllByRole('option')).toHaveLength(3)
+    })
+    expect(select).toHaveValue('')
+    const options = within(select)
+      .getAllByRole('option')
+      .map((o) => o.textContent)
+    expect(options[0]).toBe('Le plus récent')
+    expect(options[1]).toContain('(12345678)')
+    expect(options[2]).toContain('(abcdef12)')
+    const listed = calls.find((c) => c.url.startsWith('/api/v1/jobs/j1/snapshots?'))
+    expect(listed?.url).toBe('/api/v1/jobs/j1/snapshots?kind=database&instanceId=db1&database=shop')
+
+    await user.selectOptions(select, 'abcdef12'.padEnd(64, '0'))
     await user.click(dialog.getByRole('button', { name: 'Restaurer dans une nouvelle base' }))
     await waitFor(() => {
       expect(restoreCalls(calls)).toHaveLength(1)
     })
-    expect(restoreCalls(calls)[0]?.body).toMatchObject({ snapshot: 'abcdef12' })
+    expect(restoreCalls(calls)[0]?.body).toMatchObject({ snapshot: 'abcdef12'.padEnd(64, '0') })
+  })
+
+  it('says why the snapshots of a database cannot be listed', async () => {
+    server.snapshotsFailure = { status: 409, code: 'agent_offline' }
+    const { user, dialog } = await openRestore('prod')
+    await waitFor(() => {
+      expect(dialog.getByLabelText('Base à restaurer')).toHaveValue('shop')
+    })
+    await user.click(dialog.getByLabelText('Choisir un snapshot précis (par défaut : le plus récent)'))
+    expect(await dialog.findByText(/L’agent est hors ligne/)).toBeInTheDocument()
+    expect(dialog.getByLabelText('Snapshot')).toHaveValue('')
   })
 
   it('says when no job backs up the instance', async () => {
