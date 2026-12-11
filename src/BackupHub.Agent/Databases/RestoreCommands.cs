@@ -47,9 +47,10 @@ public sealed record DatabaseRestoreRequest(
             return null;
         }
 
-        error = target.Databases.Count > 0 ? "a target without a list of databases"
-            : !DatabaseTarget.IsDatabaseName(message.Database) ? "a valid source database name"
-            : !DatabaseTarget.IsDatabaseName(message.TargetDatabase) ? "a valid target database name"
+        error = DatabaseTarget.IsSavedWhole(target.Engine) ? "an engine it restores (Redis and SQLite are restored by hand)"
+            : target.Databases.Count > 0 ? "a target without a list of databases"
+            : !DatabaseTarget.IsDatabaseName(target.Engine, message.Database) ? "a valid source database name"
+            : !DatabaseTarget.IsDatabaseName(target.Engine, message.TargetDatabase) ? "a valid target database name"
             : !RestoreCommands.IsSnapshot(message.Snapshot) ? "\"latest\" or a snapshot id"
             : string.Empty;
         if (error.Length > 0)
@@ -74,9 +75,9 @@ public sealed record DatabaseRestoreRequest(
 
 /// <summary>
 /// The internal templates of a database restore, per engine (docs/DATABASES.md, « Restauration d'une base (F22) »):
-/// <c>restic dump</c> of the snapshot's file streamed into <c>mariadb</c>, <c>mysql</c> or <c>pg_restore</c>, after a
-/// fixed query that lists the target's databases and, when the target database is absent, a fixed
-/// <c>CREATE DATABASE</c>. Every name is checked (<see cref="DatabaseTarget.IsDatabaseName"/>: no quote, no backtick),
+/// <c>restic dump</c> of the snapshot's file streamed into <c>mariadb</c>, <c>mysql</c>, <c>pg_restore</c> or
+/// <c>mongorestore</c>, after a fixed query that lists the target's databases and, when the target database is absent,
+/// a fixed <c>CREATE DATABASE</c> (none for MongoDB: a database exists once it holds a collection). Every name is checked (<see cref="DatabaseTarget.IsDatabaseName"/>: no quote, no backtick),
 /// the password only travels in the environment.
 /// </summary>
 public static partial class RestoreCommands
@@ -92,8 +93,12 @@ public static partial class RestoreCommands
     {
         DbEngine.Mariadb => DatabaseTool.MariaDb,
         DbEngine.Mysql => DatabaseTool.MySql,
+        DbEngine.Mongodb => DatabaseTool.MongoRestore,
         _ => DatabaseTool.PgRestore,
     };
+
+    /// <summary>The engine needs its target database created before the restore (not MongoDB).</summary>
+    public static bool CreatesDatabase(DbEngine engine) => engine != DbEngine.Mongodb;
 
     /// <summary>The clients the restore needs on the host (none in a container): the listing and creation client, then the restore one.</summary>
     public static IEnumerable<DatabaseTool> HostTools(DatabaseTarget target)
@@ -108,17 +113,10 @@ public static partial class RestoreCommands
     }
 
     /// <summary>The file of a database in its snapshot, as the backup named it (<see cref="DumpCommands.FileName"/>).</summary>
-    public static string FileName(DbEngine engine, Guid instanceId, string database)
-    {
-        var name = engine switch
-        {
-            DbEngine.Mariadb => "mariadb",
-            DbEngine.Mysql => "mysql",
-            DbEngine.Postgresql => "postgresql",
-            _ => throw new ArgumentOutOfRangeException(nameof(engine), engine, "Not a restorable engine."),
-        };
-        return $"{name}/{instanceId:D}/{database}.{(engine == DbEngine.Postgresql ? "dump" : "sql")}";
-    }
+    public static string FileName(DbEngine engine, Guid instanceId, string database) =>
+        DatabaseTarget.IsSavedWhole(engine)
+            ? throw new ArgumentOutOfRangeException(nameof(engine), engine, "Not a restorable engine.")
+            : DumpCommands.FileName(engine, instanceId, database);
 
     /// <summary>
     /// <c>restic dump</c> of the file: for <see cref="Latest"/>, the latest snapshot tagged <c>bh-db:&lt;source&gt;/&lt;base&gt;</c>;
@@ -163,6 +161,23 @@ public static partial class RestoreCommands
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(credentials);
         var target = request.Target;
+        if (target.Engine == DbEngine.Mongodb)
+        {
+            // The archive holds the source database alone: its namespaces are renamed to the target's. --drop drops each
+            // collection of the archive before restoring it (the other collections of the target stay).
+            List<string> mongo =
+            [
+                .. DumpCommands.MongoConnection(target, credentials), "--quiet", "--archive", "--stopOnError",
+                $"--nsInclude={request.Database}.*", $"--nsFrom={request.Database}.*", $"--nsTo={request.TargetDatabase}.*",
+            ];
+            if (request.Overwrite)
+            {
+                mongo.Add("--drop");
+            }
+
+            return mongo;
+        }
+
         if (target.Engine != DbEngine.Postgresql)
         {
             return [.. DumpCommands.MySqlConnection(target, credentials), "--binary-mode", $"--database={request.TargetDatabase}"];

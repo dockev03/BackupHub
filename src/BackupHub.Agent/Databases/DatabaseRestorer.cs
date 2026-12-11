@@ -124,7 +124,7 @@ public sealed partial class DatabaseRestorer(
                 $"The database {request.TargetDatabase} already exists on instance {target.InstanceId}: choose another name, or confirm the overwrite."));
         }
 
-        if (!exists && await CreateAsync(request, credentials, Mask, cancellationToken) is { } createError)
+        if (!exists && RestoreCommands.CreatesDatabase(target.Engine) && await CreateAsync(request, credentials, Mask, cancellationToken) is { } createError)
         {
             return DatabaseRestoreOutcome.Failed(Bound(createError));
         }
@@ -142,7 +142,7 @@ public sealed partial class DatabaseRestorer(
         {
             result = await ChildProcessRunner.PipeAsync(
                 new ChildProcessStart(restic!, RestoreCommands.ResticDumpArguments(request, secrets.Repository, rclone!), environment, Timeout.InfiniteTimeSpan, GracefulStop: StopGracePeriod),
-                new ChildProcessStart(client.Executable, client.Arguments, client.Environment, Timeout.InfiniteTimeSpan),
+                new ChildProcessStart(client.Executable, client.Arguments, client.Environment, Timeout.InfiniteTimeSpan, Input: client.Input),
                 cancellationToken);
         }
         catch (ChildProcessStartException)
@@ -230,7 +230,7 @@ public sealed partial class DatabaseRestorer(
     {
         try
         {
-            return await ChildProcessRunner.RunAsync(new ChildProcessStart(command.Executable, command.Arguments, command.Environment, QueryTimeout, onLine), cancellationToken);
+            return await ChildProcessRunner.RunAsync(new ChildProcessStart(command.Executable, command.Arguments, command.Environment, QueryTimeout, onLine, Input: command.Input), cancellationToken);
         }
         catch (ChildProcessStartException)
         {

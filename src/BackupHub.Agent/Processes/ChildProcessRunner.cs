@@ -17,15 +17,20 @@ namespace BackupHub.Agent.Processes;
 /// On cancellation, outside Windows: <c>SIGINT</c> first, so that the tool can clean up (restic removes its lock),
 /// then the whole tree is killed after this delay. Null, or under Windows: killed at once. A timeout always kills at once.
 /// </param>
+/// <param name="Input">
+/// Written first on the standard input, in UTF-8 (06d: the password the MongoDB tools read there); then the input
+/// is closed, or the stream of the run follows. Never logged.
+/// </param>
 public sealed record ChildProcessStart(
     string ExecutablePath,
     IReadOnlyList<string> Arguments,
     IReadOnlyDictionary<string, string> Environment,
     TimeSpan Timeout,
     Action<string>? OnOutputLine = null,
-    TimeSpan? GracefulStop = null)
+    TimeSpan? GracefulStop = null,
+    string? Input = null)
 {
-    /// <summary>Never shows the environment: it holds secrets.</summary>
+    /// <summary>Never shows the environment nor the input: they hold secrets.</summary>
     public sealed override string ToString() => $"ChildProcessStart {{ ExecutablePath = {ExecutablePath}, *** }}";
 }
 
@@ -45,7 +50,8 @@ public sealed class ChildProcessStartException(string message, Exception innerEx
 
 /// <summary>
 /// Runs a child process without a shell: the executable is started directly, each argument passed as is (no quoting,
-/// no expansion). Standard input is closed, both outputs are read to the end and bounded, and the whole process tree
+/// no expansion). Standard input receives <see cref="ChildProcessStart.Input"/> (and a stream, for
+/// <see cref="RunAsync(ChildProcessStart, Stream?, CancellationToken)"/>) and is closed, both outputs are read to the end and bounded, and the whole process tree
 /// is killed on timeout or cancellation (after an interruption signal when <see cref="ChildProcessStart.GracefulStop"/> says so).
 /// </summary>
 public static class ChildProcessRunner
@@ -58,7 +64,18 @@ public static class ChildProcessRunner
 
     /// <exception cref="ChildProcessStartException">The executable could not be started.</exception>
     /// <exception cref="OperationCanceledException">Cancelled: the process was killed.</exception>
-    public static async Task<ChildProcessResult> RunAsync(ChildProcessStart start, CancellationToken cancellationToken)
+    public static Task<ChildProcessResult> RunAsync(ChildProcessStart start, CancellationToken cancellationToken) =>
+        RunAsync(start, input: null, cancellationToken);
+
+    /// <summary>
+    /// Same, with <paramref name="input"/> copied to the end into the standard input after <see cref="ChildProcessStart.Input"/>
+    /// (06d: a SQLite copy into <c>restic backup --stdin</c>). When the process stops reading, the copy stops: its exit
+    /// code says why. A failure to read <paramref name="input"/> kills the process, so that it never takes a cut stream
+    /// for a complete one, and is thrown.
+    /// </summary>
+    /// <exception cref="ChildProcessStartException">The executable could not be started.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled: the process was killed.</exception>
+    public static async Task<ChildProcessResult> RunAsync(ChildProcessStart start, Stream? input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(start);
         ArgumentException.ThrowIfNullOrEmpty(start.ExecutablePath);
@@ -112,9 +129,24 @@ public static class ChildProcessRunner
         });
         try
         {
-            process.StandardInput.Close();
             var error = ReadTailAsync(process.StandardError, onLine: null);
-            var output = await ReadTailAsync(process.StandardOutput, start.OnOutputLine);
+            var outputReading = ReadTailAsync(process.StandardOutput, start.OnOutputLine);
+            try
+            {
+                if (await WriteInputAsync(process.StandardInput.BaseStream, start.Input) && input is not null)
+                {
+                    await CopyAsync(input, process.StandardInput.BaseStream);
+                }
+            }
+            catch (IOException) when (!cancellationToken.IsCancellationRequested)
+            {
+                // Reading the input failed (a write failure is caught by CopyAsync): the process must not see its end.
+                Kill(process);
+                throw;
+            }
+
+            CloseInput(process);
+            var output = await outputReading;
             var errorText = await error;
             await process.WaitForExitAsync(CancellationToken.None);
             cancellationToken.ThrowIfCancellationRequested();
@@ -176,11 +208,14 @@ public static class ChildProcessRunner
         });
         try
         {
-            source.StandardInput.Close();
             var sourceError = ReadTailAsync(source.StandardError, onLine: null);
             var sinkError = ReadTailAsync(sink.StandardError, onLine: null);
             var sinkOutput = ReadTailAsync(sink.StandardOutput, consumer.OnOutputLine);
-            var copied = await CopyAsync(source.StandardOutput.BaseStream, sink.StandardInput.BaseStream);
+            await WriteInputAsync(source.StandardInput.BaseStream, producer.Input);
+            CloseInput(source);
+            var copied = await WriteInputAsync(sink.StandardInput.BaseStream, consumer.Input)
+                ? await CopyAsync(source.StandardOutput.BaseStream, sink.StandardInput.BaseStream)
+                : (0, true);
             if (copied.WriteFailed)
             {
                 // Nobody reads the producer any more: it would wait forever on a full pipe.
@@ -222,6 +257,43 @@ public static class ChildProcessRunner
         {
             Kill(sink);
             Kill(source);
+        }
+    }
+
+    /// <summary>Writes <paramref name="text"/> (if any) and flushes; false when the reader is gone.</summary>
+    private static async Task<bool> WriteInputAsync(Stream to, string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+        {
+            return true;
+        }
+
+        var bytes = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes(text);
+        try
+        {
+            await to.WriteAsync(bytes);
+            await to.FlushAsync();
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        finally
+        {
+            Array.Clear(bytes);
+        }
+    }
+
+    private static void CloseInput(Process process)
+    {
+        try
+        {
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // The process is already gone: its exit code says why.
         }
     }
 

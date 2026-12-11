@@ -7,10 +7,14 @@ using Microsoft.Extensions.Options;
 
 namespace BackupHub.Agent.Databases;
 
-/// <summary>One snapshot to make: a database (or the PostgreSQL roles) and the command restic runs to read it.</summary>
-/// <param name="Database">The database, or <see cref="DumpCommands.GlobalsName"/>.</param>
+/// <summary>One snapshot to make: a database (or the PostgreSQL roles) and the command that reads it.</summary>
+/// <param name="Database">The database, <see cref="DumpCommands.GlobalsName"/>, or the single name of an engine saved whole.</param>
 /// <param name="Fallback">For the roles: the same dump without the passwords, tried when the user cannot read them.</param>
-public sealed record DumpPlan(DatabaseTarget Target, string Database, DatabaseCommand Command, DatabaseCommand? Fallback = null)
+/// <param name="CopyFile">
+/// SQLite (06d): the agent's file <see cref="Command"/> copies the database into, then fed to <c>restic backup --stdin</c>
+/// and deleted. The only dump written to disk (docs/DATABASES.md).
+/// </param>
+public sealed record DumpPlan(DatabaseTarget Target, string Database, DatabaseCommand Command, DatabaseCommand? Fallback = null, string? CopyFile = null)
 {
     public string Tag => DumpCommands.DatabaseTag(Target.InstanceId, Database);
 
@@ -27,7 +31,9 @@ public sealed record DumpPlanning(IReadOnlyList<DumpPlan> Plans, int Skipped, IR
 /// before any secret is fetched (Docker integration and <c>docker.allowExec</c>, container in the local registry with
 /// the same engine, clients present on the host), then resolves the credentials (stored password, or read in the
 /// container), lists the databases when the source names none, and builds one command per database. restic runs
-/// them (<c>--stdin-from-command</c>): nothing is written to disk.
+/// them (<c>--stdin-from-command</c>), or the agent pipes them into <c>restic backup --stdin</c> when the client reads
+/// its password on its input (MongoDB): nothing is written to disk. SQLite alone goes through a copy file of the agent,
+/// readable by its account only and deleted after each run (<see cref="CopyDirectory"/>).
 /// </summary>
 public sealed partial class DatabaseDumper(
     IOptions<AgentOptions> options,
@@ -40,6 +46,73 @@ public sealed partial class DatabaseDumper(
     public static readonly TimeSpan DefaultQueryTimeout = TimeSpan.FromSeconds(60);
 
     public TimeSpan QueryTimeout { get; init; } = DefaultQueryTimeout;
+
+    /// <summary>Where the SQLite copies are made: <c>&lt;data&gt;/dumps</c>, inside the data directory (never browsable, never backed up).</summary>
+    public string CopyDirectory => Path.Combine(options.Value.DataDirectory, "dumps");
+
+    /// <summary>
+    /// Creates an empty copy file readable by the agent's account only (<c>0600</c>, in a <c>0700</c> folder), for
+    /// <c>sqlite3 .backup</c> to fill. The caller deletes it (<see cref="DeleteCopy"/>) in a <c>finally</c>.
+    /// </summary>
+    public void CreateCopy(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (OperatingSystem.IsWindows())
+        {
+            Directory.CreateDirectory(CopyDirectory);
+        }
+        else
+        {
+            Directory.CreateDirectory(CopyDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+
+        var file = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            file.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        using var created = new FileStream(path, file);
+    }
+
+    /// <summary>Deletes a copy; a failure is logged, never thrown (the next run or start purges it).</summary>
+    public void DeleteCopy(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            LogCopyNotDeleted(logger, e.GetType().Name);
+        }
+    }
+
+    /// <summary>
+    /// Deletes every copy left by a run the agent could not finish (killed, host restarted): at start, and before each
+    /// SQLite backup (one run at a time, so none is in use then).
+    /// </summary>
+    public int PurgeCopies()
+    {
+        if (!Directory.Exists(CopyDirectory))
+        {
+            return 0;
+        }
+
+        var purged = 0;
+        foreach (var file in Directory.EnumerateFiles(CopyDirectory, "sqlite-*"))
+        {
+            DeleteCopy(file);
+            purged++;
+        }
+
+        if (purged > 0)
+        {
+            LogCopiesPurged(logger, purged);
+        }
+
+        return purged;
+    }
 
     /// <summary>What the local configuration refuses for this target; null when it may run. Starts nothing.</summary>
     public string? CheckLocally(DatabaseTarget target)
@@ -68,7 +141,14 @@ public sealed partial class DatabaseDumper(
         }
 
         IReadOnlyList<string> secrets = credentials.Password is { } password ? [password] : [];
-        var databases = target.Databases;
+        if (target.Engine == DbEngine.Sqlite)
+        {
+            var copy = Path.Combine(CopyDirectory, $"sqlite-{Guid.NewGuid():N}.db");
+            var command = DumpCommands.Command(target, DatabaseTool.Sqlite3, DumpCommands.SqliteBackupArguments(target, copy), null, Executable(target, DatabaseTool.Sqlite3));
+            return new DumpPlanning([new DumpPlan(target, DatabaseTarget.WholeName(target.Engine), command, CopyFile: copy)], 0, secrets);
+        }
+
+        var databases = target.NamedDatabases;
         var skipped = 0;
         if (databases.Count == 0)
         {
@@ -187,7 +267,7 @@ public sealed partial class DatabaseDumper(
         try
         {
             result = await ChildProcessRunner.RunAsync(
-                new ChildProcessStart(command.Executable, command.Arguments, command.Environment, QueryTimeout, line => lines.Add(line)),
+                new ChildProcessStart(command.Executable, command.Arguments, command.Environment, QueryTimeout, line => lines.Add(line), Input: command.Input),
                 cancellationToken);
         }
         catch (ChildProcessStartException)
@@ -226,6 +306,12 @@ public sealed partial class DatabaseDumper(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Database instance {InstanceId}: {Skipped} database(s) skipped, their name cannot be passed safely")]
     private static partial void LogSkipped(ILogger logger, Guid instanceId, int skipped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "A SQLite copy could not be deleted ({Error}): the next run or start purges it")]
+    private static partial void LogCopyNotDeleted(ILogger logger, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Count} SQLite copy file(s) left by an earlier run deleted")]
+    private static partial void LogCopiesPurged(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Database instance {InstanceId}: listing the databases failed with exit code {ExitCode}")]
     private static partial void LogListFailed(ILogger logger, Guid instanceId, int exitCode);

@@ -201,6 +201,12 @@ public sealed partial class BackupExecutor(
             var local = target is null ? error
                 : databases is null ? "Database backups are not available on this agent."
                 : databases.CheckLocally(target);
+            if (local is null && target!.Engine == Contracts.V1.DbEngine.Sqlite)
+            {
+                local = CheckSqliteFile(target, out var real);
+                target = target with { FilePath = real };
+            }
+
             if (local is not null)
             {
                 LogRefused(logger, request.JobId, request.RunId, BackupFailure.DatabaseRefused);
@@ -483,6 +489,25 @@ public sealed partial class BackupExecutor(
         }
 
         return null;
+    }
+
+    /// <summary>
+    /// A SQLite file is read like a path source (SECURITY.md S4): inside a root and not excluded, as written and once
+    /// links are resolved, and a file. <paramref name="real"/> is the resolved path, the one <c>sqlite3</c> opens.
+    /// </summary>
+    private string? CheckSqliteFile(DatabaseTarget target, out string? real)
+    {
+        real = null;
+        try
+        {
+            real = guard.ResolveSource(target.FilePath!);
+        }
+        catch (BrowsingException e)
+        {
+            return $"The SQLite file of database instance {target.InstanceId} is refused by the agent: {target.FilePath} ({e.Message})";
+        }
+
+        return File.Exists(real) ? null : $"The SQLite file of database instance {target.InstanceId} is not a file: {target.FilePath}";
     }
 
     /// <summary>Every source, as written and once resolved, inside a root and not excluded; the first refusal wins.</summary>
@@ -798,6 +823,24 @@ public sealed partial class BackupExecutor(
         return arguments;
     }
 
+    /// <summary>
+    /// <c>backup --stdin</c> of one database fed by the agent (06d): the MongoDB dump piped from a client that reads its
+    /// password on its input, or the SQLite copy. Same tags, upload limit and file name as <see cref="DumpBackupArguments"/>.
+    /// </summary>
+    public static List<string> StdinBackupArguments(BackupRequest request, DumpPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(plan);
+        List<string> arguments = ["backup", "--tag", JobTag(request.JobId), "--tag", plan.Tag, "--stdin-filename", plan.FileName];
+        if (request.UploadLimitKiBPerSecond is > 0 and var limit)
+        {
+            arguments.Add($"--limit-upload={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        arguments.Add("--stdin");
+        return arguments;
+    }
+
     /// <summary>What the backups of one run add up to: the paths first, then each database.</summary>
     private sealed class RunTotals
     {
@@ -875,9 +918,16 @@ public sealed partial class BackupExecutor(
             totals.Warnings.Add($"Instance {target.InstanceId}: {planning.Skipped} database(s) skipped, their name is not supported.");
         }
 
+        if (planning.Plans.Any(p => p.CopyFile is not null))
+        {
+            databases.PurgeCopies();
+        }
+
         foreach (var plan in planning.Plans)
         {
-            var result = await RunDumpAsync(request, plan, plan.Command, restic, global, environment, cancellationToken);
+            var result = plan.CopyFile is not null ? await RunCopyAsync(request, plan, restic, global, environment, cancellationToken)
+                : plan.Command.Input is not null ? await RunPipedDumpAsync(request, plan, restic, global, environment, cancellationToken)
+                : await RunDumpAsync(request, plan, plan.Command, restic, global, environment, cancellationToken);
             if (result.Summary is null && plan.Fallback is { } fallback)
             {
                 // The roles' passwords need a superuser: without them the roles are still worth keeping.
@@ -890,7 +940,7 @@ public sealed partial class BackupExecutor(
 
             if (result.Summary is not { } summary)
             {
-                LogResticFailed(logger, request.JobId, request.RunId, "backup --stdin-from-command", result.Process.ExitCode);
+                LogResticFailed(logger, request.JobId, request.RunId, plan.Command.Input is null && plan.CopyFile is null ? "backup --stdin-from-command" : "backup --stdin", result.Process.ExitCode);
                 var detail = Summarize(Mask(result.Process.StandardError), secrets);
                 var failure = result.Process.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Dump;
                 return Failed(failure, Bound(Mask(
@@ -938,6 +988,102 @@ public sealed partial class BackupExecutor(
                 StopGracePeriod),
             cancellationToken);
         return (process.ExitCode == 0 ? summary : null, process);
+    }
+
+    /// <summary>
+    /// A dump whose client reads its password on its input (MongoDB): the agent pipes it into <c>restic backup --stdin</c>.
+    /// The client gets its own environment only, not restic's; when it fails, restic is killed before the end of its
+    /// input and makes no snapshot. A failure is reported with the client's error output and a neutral exit code.
+    /// </summary>
+    private async Task<(ResticSummary? Summary, ChildProcessResult Process)> RunPipedDumpAsync(
+        BackupRequest request,
+        DumpPlan plan,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        CancellationToken cancellationToken)
+    {
+        ResticSummary? summary = null;
+        var command = plan.Command;
+        var result = await ChildProcessRunner.PipeAsync(
+            new ChildProcessStart(command.Executable, command.Arguments, command.Environment, Timeout.InfiniteTimeSpan, Input: command.Input),
+            new ChildProcessStart(
+                restic,
+                [.. global, .. StdinBackupArguments(request, plan)],
+                environment,
+                Timeout.InfiniteTimeSpan,
+                line =>
+                {
+                    if (ResticOutput.Parse(line) is ResticSummary last)
+                    {
+                        summary = last;
+                    }
+                },
+                StopGracePeriod),
+            cancellationToken);
+        if (result.Producer.ExitCode != 0)
+        {
+            // The dump's own exit code could be read as restic's (12 is a wrong repository password).
+            return (null, result.Producer with { ExitCode = 1 });
+        }
+
+        return result.Consumer.ExitCode == 0 && !result.ConsumerKilled ? (summary, result.Consumer) : (null, result.Consumer);
+    }
+
+    /// <summary>
+    /// SQLite (06d): <c>sqlite3 .backup</c> into the plan's copy file, then the copy fed to <c>restic backup --stdin</c>.
+    /// The copy is deleted in a <c>finally</c>, whatever happens (success, failure, cancellation).
+    /// </summary>
+    private async Task<(ResticSummary? Summary, ChildProcessResult Process)> RunCopyAsync(
+        BackupRequest request,
+        DumpPlan plan,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        CancellationToken cancellationToken)
+    {
+        var copy = plan.CopyFile!;
+        var command = plan.Command;
+        try
+        {
+            databases!.CreateCopy(copy);
+            var copied = await ChildProcessRunner.RunAsync(
+                new ChildProcessStart(command.Executable, command.Arguments, command.Environment, Timeout.InfiniteTimeSpan),
+                cancellationToken);
+            if (copied.ExitCode != 0)
+            {
+                return (null, copied with { ExitCode = 1 });
+            }
+
+            ResticSummary? summary = null;
+            await using var input = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, FileOptions.SequentialScan);
+            var process = await ChildProcessRunner.RunAsync(
+                new ChildProcessStart(
+                    restic,
+                    [.. global, .. StdinBackupArguments(request, plan)],
+                    environment,
+                    Timeout.InfiniteTimeSpan,
+                    line =>
+                    {
+                        if (ResticOutput.Parse(line) is ResticSummary last)
+                        {
+                            summary = last;
+                        }
+                    },
+                    StopGracePeriod),
+                input,
+                cancellationToken);
+            return (process.ExitCode == 0 ? summary : null, process);
+        }
+        catch (IOException e)
+        {
+            // The copy file could not be made or read: no secret in the message, only its kind.
+            return (null, new ChildProcessResult(1, string.Empty, $"The SQLite copy could not be made or read ({e.GetType().Name}).", false));
+        }
+        finally
+        {
+            databases!.DeleteCopy(copy);
+        }
     }
 
     private static string Bound(string message) =>

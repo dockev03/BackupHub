@@ -172,4 +172,54 @@ public sealed class RestoreCommandsTests
         command.Arguments.Take(4).Should().Equal("exec", "--interactive", "--env", "MYSQL_PWD");
         command.Arguments.Should().Contain("mariadb").And.NotContain(a => a.Contains(Credentials.Password!, StringComparison.Ordinal));
     }
+
+    /// <summary>06d: mongorestore renames the archive's namespaces to the target, reads its password on its input.</summary>
+    [Fact]
+    public void MongoDb_RestoresTheArchive_UnderTheTargetName_WithThePasswordOnTheInputOnly()
+    {
+        var request = Request(Message(DbEngine.Mongodb));
+
+        request.SourceFile.Should().Be($"mongodb/{SourceId:D}/shop.archive");
+        RestoreCommands.RestoreTool(DbEngine.Mongodb).Should().Be(DatabaseTool.MongoRestore);
+        RestoreCommands.CreatesDatabase(DbEngine.Mongodb).Should().BeFalse();
+        var arguments = RestoreCommands.RestoreArguments(request, Credentials);
+        arguments.Should().Equal(
+            "--username=restorer", "--authenticationDatabase=admin", "--quiet", "--archive", "--stopOnError",
+            "--nsInclude=shop.*", "--nsFrom=shop.*", "--nsTo=shop_restore_20261211.*");
+        var command = DumpCommands.Command(request.Target, DatabaseTool.MongoRestore, arguments, Credentials.Password, "/usr/bin/mongorestore", readsInput: true);
+        command.Input.Should().Be("pw-Secret-1\n");
+        command.Arguments.Should().NotContain(a => a.Contains("pw-Secret-1", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void MongoDb_Overwrite_DropsTheArchivesCollections()
+    {
+        var request = Request(Message(DbEngine.Mongodb, target: "shop", overwrite: true));
+
+        RestoreCommands.RestoreArguments(request, Credentials).Should().EndWith("--drop");
+    }
+
+    [Fact]
+    public void MongoDb_RefusesATargetNameWithADollar()
+    {
+        DatabaseRestoreRequest.TryCreate(Message(DbEngine.Mongodb, target: "shop$x"), out var error).Should().BeNull();
+        error.Should().Contain("target database");
+    }
+
+    [Theory]
+    [InlineData(DbEngine.Redis)]
+    [InlineData(DbEngine.Sqlite)]
+    public void AnEngineRestoredByHand_IsRefused(DbEngine engine)
+    {
+        var message = Message(engine);
+        message.Target.Username = string.Empty;
+        message.Target.HasPassword = false;
+        if (engine == DbEngine.Sqlite)
+        {
+            message.Target.FilePath = "/srv/app.db";
+        }
+
+        DatabaseRestoreRequest.TryCreate(message, out var error).Should().BeNull();
+        error.Should().Contain("restored by hand");
+    }
 }

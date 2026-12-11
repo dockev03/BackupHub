@@ -10,7 +10,9 @@
   <ItemGroup>
     <!-- 06a-3: real engines for the dump tests (MIT). -->
     <PackageReference Include="Testcontainers.MariaDb" />
+    <PackageReference Include="Testcontainers.MongoDb" />
     <PackageReference Include="Testcontainers.MySql" />
     <PackageReference Include="Testcontainers.PostgreSql" />
+    <PackageReference Include="Testcontainers.Redis" />
   </ItemGroup>
 </Project>
