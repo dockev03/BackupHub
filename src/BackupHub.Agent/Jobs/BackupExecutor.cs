@@ -2,6 +2,7 @@ using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Docker;
 using BackupHub.Agent.Processes;
 using BackupHub.Agent.Tools;
 using Grpc.Core;
@@ -26,7 +27,16 @@ public sealed record BackupRequest(
 
     /// <summary>The database sources as received (06a-3): checked by <see cref="DatabaseTarget.TryCreate"/> before anything runs.</summary>
     public IReadOnlyList<Contracts.V1.DatabaseSource> DatabaseSources { get; init; } = [];
+
+    /// <summary>The Compose project sources as received (06c): the folder comes from the local registry, never from here.</summary>
+    public IReadOnlyList<Contracts.V1.ComposeProjectSource> ComposeSources { get; init; } = [];
+
+    /// <summary>The Compose project to stop during the backup (06c, F04); null: none.</summary>
+    public Contracts.V1.DockerConsistency? DockerConsistency { get; init; }
 }
+
+/// <summary>A Compose project source checked by the agent: its folder from the registry, resolved within the roots.</summary>
+public sealed record ComposeTarget(string Project, string Folder, bool IncludeEnvFiles);
 
 /// <summary>
 /// The retention applied after a successful backup (PHASE-05): <c>restic forget</c> on the job's snapshots with the
@@ -84,6 +94,12 @@ public enum BackupFailure
 
     /// <summary>A database dump failed (credentials, listing, client error): the other snapshots of the run stay.</summary>
     Dump,
+
+    /// <summary>A Compose source or the project to stop is refused by the agent (configuration, registry, roots).</summary>
+    DockerRefused,
+
+    /// <summary>The Compose project could not be stopped, stayed stopped too long, or could not be started again.</summary>
+    DockerStop,
 }
 
 /// <param name="Summary">The restic summary of a successful backup.</param>
@@ -106,14 +122,18 @@ public sealed record BackupOutcome(
 /// -> <c>restic forget</c> (and <c>--prune</c>) when the job has a retention policy (05a-2). Secrets go to restic's environment only, never to its arguments; rclone is the transport and keeps its
 /// configuration in memory. Database sources (06a-3): after the paths, each database becomes its own snapshot,
 /// streamed by <c>restic backup --stdin-from-command</c> from the dump client (<see cref="DatabaseDumper"/>), nothing
-/// written to disk.
+/// written to disk. Compose project sources (06c, F05): one snapshot per project folder, tagged
+/// <c>bh-compose:&lt;project&gt;</c>. A job that stops a Compose project (F04) dumps its databases first, then backs up
+/// its paths and Compose sources while the project is stopped (<see cref="ComposeStopper"/>).
 /// </summary>
 public sealed partial class BackupExecutor(
     IOptions<AgentOptions> options,
     ToolVersionDetector tools,
     PathGuard guard,
     ILogger<BackupExecutor> logger,
-    DatabaseDumper? databases = null)
+    DatabaseDumper? databases = null,
+    DiscoveredContainers? registry = null,
+    ComposeStopper? stopper = null)
 {
     public const int MaxSources = 64;
 
@@ -152,6 +172,9 @@ public sealed partial class BackupExecutor(
     /// <summary>The job tag restic puts on every snapshot of a job.</summary>
     public static string JobTag(Guid jobId) => $"bh-job:{jobId:D}";
 
+    /// <summary>The tag of a Compose project's folder snapshot (06c).</summary>
+    public static string ComposeTag(string project) => $"bh-compose:{project}";
+
     /// <param name="progress">Every <c>status</c> message restic prints, on its reading task; throttling is the caller's.</param>
     /// <exception cref="OperationCanceledException">Cancelled: restic was stopped.</exception>
     public async Task<BackupOutcome> RunAsync(BackupRequest request, IJobSecretsClient secretsClient, IProgress<ResticStatus>? progress, CancellationToken cancellationToken)
@@ -185,6 +208,12 @@ public sealed partial class BackupExecutor(
             }
 
             targets.Add(target!);
+        }
+
+        if (CheckCompose(request, out var composeTargets) is { } composeRefused)
+        {
+            LogRefused(logger, request.JobId, request.RunId, BackupFailure.DockerRefused);
+            return Failed(BackupFailure.DockerRefused, Bound(composeRefused));
         }
 
         var restic = tools.PathOf(AgentTool.Restic);
@@ -223,7 +252,7 @@ public sealed partial class BackupExecutor(
         var environment = BuildEnvironment(secrets, options.Value.DataDirectory);
         try
         {
-            return await RunResticAsync(request, targets, secrets, restic, rclone, environment, progress, cancellationToken);
+            return await RunResticAsync(request, targets, composeTargets, secrets, restic, rclone, environment, progress, cancellationToken);
         }
         catch (ChildProcessStartException e)
         {
@@ -285,6 +314,39 @@ public sealed partial class BackupExecutor(
     }
 
     /// <summary>
+    /// <c>backup</c> of a Compose project's folder (06c): like <see cref="BackupArguments"/> with the
+    /// <c>bh-compose:</c> tag, and the <c>.env</c> and <c>.env.*</c> files under the folder excluded when the source asks.
+    /// The folder comes from the agent's registry and was resolved within its roots; it has no pattern character when
+    /// the exclusion is used (<see cref="CheckCompose"/>).
+    /// </summary>
+    public static List<string> ComposeBackupArguments(BackupRequest request, ComposeTarget target, string dataDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(target);
+        List<string> arguments = ["backup", "--tag", JobTag(request.JobId), "--tag", ComposeTag(target.Project), $"--exclude={dataDirectory}"];
+        if (request.UploadLimitKiBPerSecond is > 0 and var limit)
+        {
+            arguments.Add($"--limit-upload={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        arguments.AddRange(request.Excludes.Select(pattern => $"--exclude={pattern}"));
+        if (!target.IncludeEnvFiles)
+        {
+            arguments.Add($"--exclude={Path.Combine(target.Folder, "**", ".env")}");
+            arguments.Add($"--exclude={Path.Combine(target.Folder, "**", ".env.*")}");
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            arguments.Add("--use-fs-snapshot");
+        }
+
+        arguments.Add("--");
+        arguments.Add(target.Folder);
+        return arguments;
+    }
+
+    /// <summary>
     /// <c>forget</c>: the job's snapshots only (its tag), grouped by tags whatever their host or paths: the snapshots of
     /// the paths (job tag alone) form one group, as before 06a-3 (a job whose sources changed keeps its count), and each
     /// database (job tag + <c>bh-db:</c> tag) its own, so every database keeps its own history. The <c>--keep-*</c> above 0, snapshots younger than
@@ -338,7 +400,7 @@ public sealed partial class BackupExecutor(
             return "The job has a source of a type this agent does not support: update the agent.";
         }
 
-        var count = request.Sources.Count + request.DatabaseSources.Count;
+        var count = request.Sources.Count + request.DatabaseSources.Count + request.ComposeSources.Count;
         if (count is 0 or > MaxSources)
         {
             return $"A job has 1 to {MaxSources} sources.";
@@ -348,6 +410,76 @@ public sealed partial class BackupExecutor(
             || request.Excludes.Any(e => e.Length is 0 or > MaxExcludeLength || e.Any(char.IsControl)))
         {
             return $"A job has at most {MaxExcludes} exclusions of 1 to {MaxExcludeLength} characters.";
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The Compose sources and the project to stop, before any secret (S4, S10): the Docker integration enabled locally
+    /// (and <c>docker.allowStopContainers</c> to stop), each project in the registry of the last discovery with a known
+    /// folder, that folder within the roots and not excluded (links resolved). The folder is the registry's, never the
+    /// server's. Null when everything is accepted.
+    /// </summary>
+    private string? CheckCompose(BackupRequest request, out List<ComposeTarget> targets)
+    {
+        targets = new List<ComposeTarget>(request.ComposeSources.Count);
+        if (request.DockerConsistency is { } consistency)
+        {
+            if (stopper is null)
+            {
+                return "Stopping a Compose project is not available on this agent.";
+            }
+
+            if (stopper.Refusal(consistency.Project, consistency.MaxStopSeconds) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+
+        if (request.ComposeSources.Count == 0)
+        {
+            return null;
+        }
+
+        if (!options.Value.Docker.Enabled || registry is null)
+        {
+            return "The job backs up a Compose project, but docker.enabled is not set in agent.json.";
+        }
+
+        foreach (var source in request.ComposeSources)
+        {
+            if (!DockerNames.IsComposeProject(source.Project))
+            {
+                return "A Compose project source has an invalid name.";
+            }
+
+            if (targets.Any(t => string.Equals(t.Project, source.Project, StringComparison.Ordinal)))
+            {
+                return $"The Compose project {source.Project} appears in two sources.";
+            }
+
+            var project = registry.FindProject(source.Project);
+            if (project is null || project.WorkingDir.Length == 0)
+            {
+                return $"The Compose project {source.Project} is not in the agent's last Docker discovery, or its folder is unknown: run a discovery.";
+            }
+
+            if (!source.IncludeEnvFiles && project.WorkingDir.AsSpan().IndexOfAny(OperatingSystem.IsWindows() ? "*?[" : "*?[\\") >= 0)
+            {
+                return $"The folder of the Compose project {source.Project} has a pattern character: its .env files cannot be left out.";
+            }
+
+            try
+            {
+                guard.ResolveSource(project.WorkingDir);
+            }
+            catch (BrowsingException e)
+            {
+                return $"The folder of the Compose project {source.Project} is refused by the agent: {project.WorkingDir} ({e.Message})";
+            }
+
+            targets.Add(new ComposeTarget(source.Project, project.WorkingDir, source.IncludeEnvFiles));
         }
 
         return null;
@@ -376,6 +508,7 @@ public sealed partial class BackupExecutor(
     private async Task<BackupOutcome> RunResticAsync(
         BackupRequest request,
         List<DatabaseTarget> targets,
+        List<ComposeTarget> composeTargets,
         JobSecrets secrets,
         string restic,
         string rclone,
@@ -383,7 +516,6 @@ public sealed partial class BackupExecutor(
         IProgress<ResticStatus>? progress,
         CancellationToken cancellationToken)
     {
-        var dataDirectory = options.Value.DataDirectory;
         Directory.CreateDirectory(environment["TMPDIR"]);
         Directory.CreateDirectory(environment["RESTIC_CACHE_DIR"]);
         Directory.CreateDirectory(environment["RCLONE_CACHE_DIR"]);
@@ -416,68 +548,189 @@ public sealed partial class BackupExecutor(
         }
 
         var totals = new RunTotals();
-        long errorCount = 0;
-        var incomplete = false;
-        if (request.Sources.Count > 0)
+        BackupOutcome? failed;
+        if (request.DockerConsistency is { } consistency)
         {
-            ResticSummary? summary = null;
-            var start = new ChildProcessStart(
-                restic,
-                [.. global, .. BackupArguments(request, dataDirectory)],
-                environment,
-                Timeout.InfiniteTimeSpan,
-                line =>
-                {
-                    switch (ResticOutput.Parse(line))
-                    {
-                        case ResticStatus status:
-                            errorCount = Math.Max(errorCount, status.ErrorCount);
-                            progress?.Report(status);
-                            break;
-                        case ResticSummary last:
-                            summary = last;
-                            break;
-                    }
-                },
-                StopGracePeriod);
-            var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
-            if (backup.ExitCode is not (0 or ExitIncomplete) || summary is null)
-            {
-                LogResticFailed(logger, request.JobId, request.RunId, "backup", backup.ExitCode);
-                var failure = backup.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Restic;
-                return Failed(failure, Summarize(backup.StandardError, secrets) ?? $"restic backup failed with exit code {backup.ExitCode}.") with
-                {
-                    RepositoryInitialized = initialized,
-                };
-            }
-
-            incomplete = backup.ExitCode == ExitIncomplete;
-            LogBackedUp(logger, request.JobId, request.RunId, incomplete, summary.FilesNew, summary.FilesChanged, summary.DataAddedBytes);
-            totals.Paths = summary;
-            totals.Add(summary);
+            // The dumps need the database containers running: they go first, then the files while the project is stopped.
+            failed = await DumpAllAsync(request, targets, secrets, restic, global, environment, totals, cancellationToken)
+                ?? await BackUpWhileStoppedAsync(request, consistency, composeTargets, secrets, restic, global, environment, totals, progress, cancellationToken);
+        }
+        else
+        {
+            failed = await BackUpFilesAsync(request, composeTargets, secrets, restic, global, environment, totals, progress, cancellationToken)
+                ?? await DumpAllAsync(request, targets, secrets, restic, global, environment, totals, cancellationToken);
         }
 
-        foreach (var target in targets)
+        if (failed is not null)
         {
-            if (await DumpAsync(request, target, secrets, restic, global, environment, totals, cancellationToken) is { } dumpFailed)
-            {
-                // The snapshots made before stay; the retention waits for a complete run.
-                return dumpFailed with { RepositoryInitialized = initialized };
-            }
+            // The snapshots made before stay; the retention waits for a complete run.
+            return failed with { RepositoryInitialized = initialized };
         }
 
-        if (incomplete)
+        if (totals.Incomplete)
         {
-            totals.Warnings.Insert(0, errorCount > 0
-                ? $"Snapshot created, but {errorCount} file(s) could not be read."
+            totals.Warnings.Insert(0, totals.ErrorCount > 0
+                ? $"Snapshot created, but {totals.ErrorCount} file(s) could not be read."
                 : "Snapshot created, but some files could not be read.");
         }
 
         var warning = totals.Warnings.Count == 0 ? null : Bound(string.Join(' ', totals.Warnings));
-        var outcome = new BackupOutcome(true, null, totals.Summary(), warning, incomplete, errorCount, initialized);
+        var outcome = new BackupOutcome(true, null, totals.Summary(), warning, totals.Incomplete, totals.ErrorCount, initialized);
         return request.Retention is { } retention
             ? await ForgetAsync(request, retention, secrets, restic, global, environment, outcome, cancellationToken)
             : outcome;
+    }
+
+    /// <summary>
+    /// The paths and Compose sources while the project is stopped (F04). Beyond the longest stop the backup is cancelled
+    /// and the run fails; a failed restart fails the run too, its message first: the administrator must look at it.
+    /// </summary>
+    private async Task<BackupOutcome?> BackUpWhileStoppedAsync(
+        BackupRequest request,
+        Contracts.V1.DockerConsistency consistency,
+        List<ComposeTarget> composeTargets,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        RunTotals totals,
+        IProgress<ResticStatus>? progress,
+        CancellationToken cancellationToken)
+    {
+        StoppedPhase<BackupOutcome?> phase;
+        try
+        {
+            phase = await stopper!.RunStoppedAsync(
+                consistency.Project,
+                TimeSpan.FromSeconds(consistency.MaxStopSeconds),
+                token => BackUpFilesAsync(request, composeTargets, secrets, restic, global, environment, totals, progress, token),
+                cancellationToken);
+        }
+        catch (DockerException e)
+        {
+            LogStopFailed(logger, request.JobId, request.RunId, consistency.Project);
+            return Failed(BackupFailure.DockerStop, Bound($"The Compose project {consistency.Project} could not be stopped: {e.Message}"));
+        }
+
+        var failed = phase.Overran
+            ? Failed(BackupFailure.DockerStop, $"The Compose project {consistency.Project} stayed stopped longer than {consistency.MaxStopSeconds} s: its containers were started again and the backup was stopped.")
+            : phase.Result;
+        if (phase.RestartError is { } restart)
+        {
+            return Failed(BackupFailure.DockerStop, Bound(failed?.ErrorMessage is { } earlier ? $"{restart} {earlier}" : restart));
+        }
+
+        return failed;
+    }
+
+    /// <summary>The paths in one snapshot, then each Compose project's folder in its own; null when all succeeded.</summary>
+    private async Task<BackupOutcome?> BackUpFilesAsync(
+        BackupRequest request,
+        List<ComposeTarget> composeTargets,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        RunTotals totals,
+        IProgress<ResticStatus>? progress,
+        CancellationToken cancellationToken)
+    {
+        var dataDirectory = options.Value.DataDirectory;
+        if (request.Sources.Count > 0)
+        {
+            var (summary, failed) = await BackUpAsync(BackupArguments(request, dataDirectory), "backup", secrets, restic, global, environment, totals, progress, cancellationToken);
+            if (failed is not null)
+            {
+                LogResticFailed(logger, request.JobId, request.RunId, "backup", failed.Value.ExitCode);
+                return failed.Value.Outcome;
+            }
+
+            LogBackedUp(logger, request.JobId, request.RunId, totals.Incomplete, summary!.FilesNew, summary.FilesChanged, summary.DataAddedBytes);
+            totals.Paths = summary;
+            totals.Add(summary);
+        }
+
+        foreach (var target in composeTargets)
+        {
+            var (summary, failed) = await BackUpAsync(
+                ComposeBackupArguments(request, target, dataDirectory), $"backup of the Compose project {target.Project}", secrets, restic, global, environment, totals, progress, cancellationToken);
+            if (failed is not null)
+            {
+                LogResticFailed(logger, request.JobId, request.RunId, "backup (Compose)", failed.Value.ExitCode);
+                return failed.Value.Outcome;
+            }
+
+            LogComposeBackedUp(logger, request.JobId, request.RunId, target.Project, summary!.DataAddedBytes);
+            totals.Paths ??= summary;
+            totals.Add(summary);
+        }
+
+        return null;
+    }
+
+    /// <summary>One <c>restic backup</c> of files: its summary, or the failure (exit code 3 is a success with unreadable files).</summary>
+    private async Task<(ResticSummary? Summary, (BackupOutcome Outcome, int ExitCode)? Failed)> BackUpAsync(
+        List<string> arguments,
+        string what,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        RunTotals totals,
+        IProgress<ResticStatus>? progress,
+        CancellationToken cancellationToken)
+    {
+        ResticSummary? summary = null;
+        var start = new ChildProcessStart(
+            restic,
+            [.. global, .. arguments],
+            environment,
+            Timeout.InfiniteTimeSpan,
+            line =>
+            {
+                switch (ResticOutput.Parse(line))
+                {
+                    case ResticStatus status:
+                        totals.ErrorCount = Math.Max(totals.ErrorCount, status.ErrorCount);
+                        progress?.Report(status);
+                        break;
+                    case ResticSummary last:
+                        summary = last;
+                        break;
+                }
+            },
+            StopGracePeriod);
+        var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
+        if (backup.ExitCode is not (0 or ExitIncomplete) || summary is null)
+        {
+            var failure = backup.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Restic;
+            return (null, (Failed(failure, Summarize(backup.StandardError, secrets) ?? $"restic {what} failed with exit code {backup.ExitCode}."), backup.ExitCode));
+        }
+
+        totals.Incomplete |= backup.ExitCode == ExitIncomplete;
+        return (summary, null);
+    }
+
+    /// <summary>Each database source in turn; null when all succeeded.</summary>
+    private async Task<BackupOutcome?> DumpAllAsync(
+        BackupRequest request,
+        List<DatabaseTarget> targets,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        RunTotals totals,
+        CancellationToken cancellationToken)
+    {
+        foreach (var target in targets)
+        {
+            if (await DumpAsync(request, target, secrets, restic, global, environment, totals, cancellationToken) is { } dumpFailed)
+            {
+                return dumpFailed;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -567,6 +820,12 @@ public sealed partial class BackupExecutor(
         public double Seconds { get; set; }
 
         public int Dumps { get; set; }
+
+        /// <summary>A files backup ended with exit code 3 (unreadable files).</summary>
+        public bool Incomplete { get; set; }
+
+        /// <summary>The highest error count restic reported while reading files.</summary>
+        public long ErrorCount { get; set; }
 
         public List<string> Warnings { get; } = [];
 
@@ -736,6 +995,12 @@ public sealed partial class BackupExecutor(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: a database of instance {InstanceId} backed up, {DataAdded} bytes added")]
     private static partial void LogDumped(ILogger logger, Guid jobId, Guid runId, Guid instanceId, long dataAdded);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: Compose project {Project} backed up, {DataAdded} bytes added")]
+    private static partial void LogComposeBackedUp(ILogger logger, Guid jobId, Guid runId, string project, long dataAdded);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: the Compose project {Project} could not be stopped")]
+    private static partial void LogStopFailed(ILogger logger, Guid jobId, Guid runId, string project);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} backed up (incomplete: {Incomplete}): {FilesNew} new, {FilesChanged} changed, {DataAdded} bytes added")]
     private static partial void LogBackedUp(ILogger logger, Guid jobId, Guid runId, bool incomplete, long filesNew, long filesChanged, long dataAdded);
