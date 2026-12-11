@@ -208,6 +208,9 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
 }) => {
   const apiInFlight = trackApiRequests(page)
   await signIn(page)
+  // The dashboard loads its data on arrival: leave it only once those requests are over, so that a navigation never
+  // cancels one (the counter above would then keep it as pending).
+  await expect.poll(apiInFlight).toBe(0)
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Marque' }).click()
   await expect(page).toHaveURL(/\/admin\/brand$/)
