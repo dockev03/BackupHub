@@ -35,7 +35,7 @@ function seeded(overrides: Partial<FakeAgentsServer> = {}): FakeAgentsServer {
           ],
         },
       }),
-      job('j2', 'Photos', { enabled: false, sources: ['/srv/photos'] }),
+      job('j2', 'Photos', { enabled: false, sources: [{ type: 'path', path: '/srv/photos' }] }),
     ],
     runs: [run('r1', 'j1', { status: 'Failed', errorMessage: 'restic failed' })],
     ...overrides,
@@ -407,7 +407,7 @@ describe('Jobs page', () => {
         enabled: true,
         agentId: 'a1',
         destinationId: 'd1',
-        sources: ['/etc/nginx'],
+        sources: [{ type: 'path', path: '/etc/nginx' }],
         excludes: [],
         bandwidth: {
           defaultKiBPerSecond: 1024,

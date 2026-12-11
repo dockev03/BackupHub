@@ -21,7 +21,7 @@ Sauvegarder et restaurer proprement les bases de données (sur l'hôte, en conte
 - `DatabaseInstance` : CRUD serveur, création en un clic depuis la découverte.
 - Modèles de commandes internes par moteur ; lancement sans shell ; identifiants selon `DATABASES.md`.
 - Dump en flux : `restic backup --stdin-from-command --stdin-filename ...`.
-- Ordre : MariaDB, MySQL, PostgreSQL (rôles via `pg_dumpall --globals-only` + une base par `pg_dump -Fc`), puis MongoDB, Redis, SQLite, SQL Server.
+- Ordre : MariaDB, MySQL, PostgreSQL (rôles via `pg_dumpall --globals-only` + une base par `pg_dump -Fc`), puis MongoDB, Redis, SQLite (SQL Server reporté après la v1, `FEATURES.md`).
 - Restic épinglé en version ≥ 0.17 (vérification au démarrage de l'agent).
 
 ### Restauration de base (F22)
@@ -43,4 +43,33 @@ Sauvegarder et restaurer proprement les bases de données (sur l'hôte, en conte
 - [ ] Intégration Docker désactivée : toute commande Docker reçue est refusée avec `ERROR_DISABLED`.
 - [ ] Arrêt de projet : les conteneurs redémarrent après succès, échec et annulation (tests).
 - [ ] Un dump qui échoue (mot de passe faux) marque le run en échec avec un message exploitable.
-- [ ] Aucun fichier de dump temporaire écrit sur disque (sauf SQLite/SQL Server documentés).
+- [ ] Aucun fichier de dump temporaire écrit sur disque (sauf SQLite, documenté).
+
+## Découpage en sous-étapes
+
+| Sous-étape | Contenu |
+|---|---|
+| 06a-1 | Sources typées : domaine `JobSource`, colonne jsonb et migration des jobs existants, `JobDefinition.sources` typé (champ 16), API `sources: [{type, path}]`, contrôle restic ≥ 0.17 |
+| 06a-2 | Module Docker de l'agent (CLI `docker` sans shell, sous-commandes figées), `DiscoverDocker`, `ERROR_DISABLED`, registre local des conteneurs découverts, stockage et API de la découverte (F02) |
+| 06a-3 | `DatabaseInstance` (CRUD, identifiants du conteneur ou stockés chiffrés), sources `Database`, dumps MariaDB / MySQL / PostgreSQL en flux, un snapshot par base (F01) |
+| 06b | `RestoreDatabase` : `restic dump` vers l'outil du moteur, nouvelle base par défaut, écrasement avec nom saisi + TOTP + audit (F22) |
+| 06c | Arrêt du projet Compose pendant la sauvegarde avec redémarrage garanti (F04), source `ComposeProject` avec `.env` (F05) |
+| 06d | MongoDB, Redis, SQLite (F03) |
+| 06e | Front (onglet Docker, sources typées, instances, restauration, pastille Bases), E2E, tag `v0.6.0` |
+
+Décisions du découpage (2026-12-11) :
+
+- 06a et 06c sont redécoupées (règle des 3 fonctionnalités) ; le front est regroupé en fin de phase, comme en phase 04.
+- Accès à Docker par la **CLI `docker` sans shell** plutôt que Docker.DotNet : `restic --stdin-from-command` garde le code de sortie du dump, aucune dépendance de plus dans l'agent, et `docker exec -e VAR` sans valeur prend le mot de passe dans l'environnement du processus (jamais en argument). La CLI doit être présente sur l'hôte.
+- **SQL Server reporté** après la v1 (fichier temporaire obligatoire).
+- Protocole : le champ 4 de `JobDefinition` est retiré sans compatibilité (avant la 1.0, agents et serveur sont mis à jour ensemble).
+- Restauration par-dessus une base existante (06b) : PostgreSQL `pg_restore --clean --if-exists` ; MariaDB / MySQL : le dump recrée ses tables (`DROP TABLE` en tête de chacune), les tables absentes du dump restent.
+- Paquets prévus : `Testcontainers.MariaDb` et `Testcontainers.MySql` (06a-3), `Testcontainers.MongoDb` et `Testcontainers.Redis` (06d), tous MIT, tests seulement ; restic réel (BSD-2) dans le job de tests Linux de la CI (06a-3).
+
+### Notes de la sous-étape 6a-1
+
+- Les sources sont une colonne **jsonb** de `BackupJobs` (`[{"type":"path","path":...}]`), comme `Bandwidth`, plutôt qu'une table `JobSource` : elles sont toujours lues et écrites avec le job. La migration `TypedJobSources` convertit chaque chemin de l'ancienne colonne `text[]` dans l'ordre (nouvelle colonne puis renommage : PostgreSQL refuse une sous-requête dans `ALTER COLUMN ... USING`) ; le retour arrière ne garde que les sources `path`.
+- Le contrat ne déclare que `PathSource` : `DatabaseSource` et `ComposeProjectSource` arrivent avec leur sous-étape (pas de message inutilisé dans le contrat).
+- API : `sources` est une liste d'objets `{ "type": "path", "path": "/srv" }` en lecture comme en écriture ; un type inconnu (casse comprise) est refusé en 400 (`errors.sources`). Le front garde la saisie en texte, convertie en sources `path`.
+- restic ≥ 0.17 : contrôlé au démarrage de l'agent (erreur dans le journal) et avant chaque run sur la dernière version détectée ; voir `PROTOCOL.md`, « Sources typées (phase 06) ».
+

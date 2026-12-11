@@ -82,7 +82,11 @@ public sealed class BackupExecutorTests : IDisposable
         exit 0
         """;
 
-    private BackupExecutor Executor(string? dataDirectory = null)
+    private ToolVersionDetector Tools() => new(
+        Options.Create(new AgentOptions { ResticPath = Path.Combine(_directory, "restic"), RclonePath = Path.Combine(_directory, "rclone") }),
+        NullLogger<ToolVersionDetector>.Instance);
+
+    private BackupExecutor Executor(string? dataDirectory = null, ToolVersionDetector? tools = null)
     {
         var data = dataDirectory ?? DataDirectory;
         var options = Options.Create(new AgentOptions
@@ -92,7 +96,7 @@ public sealed class BackupExecutorTests : IDisposable
             RclonePath = Path.Combine(_directory, "rclone"),
         });
         var guard = new PathGuard([Root], BrowsingExclusions.Default(data));
-        return new BackupExecutor(options, new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), guard, _logs);
+        return new BackupExecutor(options, tools ?? new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance), guard, _logs);
     }
 
     private BackupRequest Request(IReadOnlyList<string>? sources = null, IReadOnlyList<string>? excludes = null, RetentionPlan? retention = null, int? uploadLimit = null) =>
@@ -119,6 +123,36 @@ public sealed class BackupExecutorTests : IDisposable
         }
 
         return calls;
+    }
+
+    [Theory]
+    [InlineData("0.16.4", true)]
+    [InlineData("0.17.0", false)]
+    [InlineData("0.18.1", false)]
+    public async Task AResticOlderThan017_IsRefused_BeforeAnySecretIsAskedFor(string version, bool refused)
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        FakeRestic();
+        var restic = File.ReadAllText(Path.Combine(_directory, "restic"));
+        FakeTool.Script(_directory, "restic", restic.Replace("#!/bin/sh\n", $"[ \"$1\" = version ] && echo 'restic {version} compiled with go1.23 on linux/amd64' && exit 0\n", StringComparison.Ordinal));
+        var tools = Tools();
+        (await tools.DetectAsync(AgentTool.Restic, Ct)).Should().Be(version);
+        var secrets = new FakeJobSecrets();
+
+        var outcome = await Executor(tools: tools).RunAsync(Request(), secrets, null, Ct);
+
+        if (refused)
+        {
+            outcome.Succeeded.Should().BeFalse();
+            outcome.Failure.Should().Be(BackupFailure.ToolTooOld);
+            outcome.ErrorMessage.Should().Be($"restic {version} is too old: version 0.17.0 or later is required.");
+            secrets.Calls.Should().BeEmpty();
+            (await Calls()).Should().BeEmpty();
+        }
+        else
+        {
+            outcome.Succeeded.Should().BeTrue(outcome.ErrorMessage);
+        }
     }
 
     [Fact]

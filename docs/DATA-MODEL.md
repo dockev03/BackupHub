@@ -112,7 +112,7 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | AgentId / DestinationId | uuid | fixés à la création |
 | Name | text | 1 à 64 caractères, unique par agent (sans tenir compte de la casse) |
 | Enabled | bool | |
-| Sources | text[] | 1 à 64 chemins absolus canoniques, dans `Agent.AllowedRoots` |
+| Sources | jsonb | 1 à 64 sources typées (06a-1) : `[{"type":"path","path":"/srv"}]`. `path` : chemin absolu canonique, dans `Agent.AllowedRoots`. Les types `database` (06a-3) et `composeProject` (06c) s'ajoutent au même tableau |
 | Excludes | text[] | 0 à 128 motifs restic |
 | Bandwidth | jsonb? | limite d'envoi (F12, 04d-2), null = illimité : limite par défaut en Kio/s (null = illimitée), fuseau IANA (défaut `Europe/Paris`), 0 à 16 plages `{ début, fin, jours, limite? }` (voir ci-dessous) |
 | Cron | text? | 5 champs (Cronos, format standard), 128 caractères au plus, 5 minutes au moins entre deux exécutions ; null = job manuel (05a-1) |
@@ -169,7 +169,6 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `AgentLabel` / `AgentLabelAssignment` | 02 | Groupe ou étiquette (F44) : `Kind` (`Group` ou `Tag`), `Name` (1 à 64 caractères, unique par tenant et par type sans tenir compte de la casse), `Color` (clé d'une palette fermée de 8 : `gray`, `orange`, `red`, `green`, `teal`, `blue`, `violet`, `pink`). 100 au plus par type et par tenant. `AgentLabelAssignment` (`AgentId`, `LabelId`, `TenantId`) porte la relation n-n ; supprimer un libellé le retire des agents |
 | `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base : une seule ligne, `Overrides` jsonb (clés plates, seulement les valeurs qui diffèrent de l'hérité), globale en v1 (ADR-0014) (W01, W02) |
 | `BrandAsset` | 01 | Image téléversée : `Slot` (`Light`, `Dark`, `Icon`, `Favicon`, clé), type détecté, extension, `Data` bytea, date. Globale en v1 (ADR-0014) |
-| `JobSource` | 06 | `JobId`, `Type` (`Path`, `Database`, `ComposeProject`), `Payload` jsonb validé par type. Remplace `BackupJob.Sources` |
 | `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
 | `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
 | `RepositoryStats` | 05 | Fait en 05b (F13) : `RepositoryId` (suppression en cascade), `CollectedAt`, `StoredBytes`, `UncompressedBytes`, `SnapshotCount`, `QuotaTotalBytes?`, `QuotaUsedBytes?`, `QuotaFreeBytes?`, `QuotaTrashedBytes?` (le compte entier, comme la console Google). Une ligne par mesure, gardée 90 jours |

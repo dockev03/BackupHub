@@ -17,10 +17,10 @@ namespace BackupHub.Server.IntegrationTests;
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class JobTests(PostgresFixture postgres)
 {
-    private static readonly string[] Srv = ["/srv"];
-    private static readonly string[] Photos = ["/srv/photos"];
+    private static readonly object[] Srv = Paths("/srv");
+    private static readonly object[] Photos = Paths("/srv/photos");
     private static readonly string[] Raw = ["*.raw"];
-    private static readonly string[] Etc = ["/etc"];
+    private static readonly object[] Etc = Paths("/etc");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -69,6 +69,9 @@ public sealed class JobTests(PostgresFixture postgres)
         job.GetProperty("enabled").GetBoolean().Should().BeTrue();
         job.GetProperty("revision").GetInt32().Should().Be(1);
         job.GetProperty("excludes")[0].GetString().Should().Be("*.tmp");
+        var source = job.GetProperty("sources").EnumerateArray().Should().ContainSingle().Subject;
+        source.GetProperty("type").GetString().Should().Be("path");
+        source.GetProperty("path").GetString().Should().Be("/srv/docs");
         var repository = body.GetProperty("repository");
         repository.GetProperty("path").GetString().Should().Be($"Sauvegardes/Maison/{agent.AgentId:D}");
         var password = repository.GetProperty("password").GetString()!;
@@ -129,6 +132,24 @@ public sealed class JobTests(PostgresFixture postgres)
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await JsonOf(response)).GetProperty("errors").TryGetProperty(field, out _).Should().BeTrue();
         (await (await admin.GetAsync("/api/v1/repositories")).Content.ReadAsStringAsync(Ct)).Should().Be("[]", "nothing is created on refusal");
+    }
+
+    [Theory]
+    [InlineData("database")]
+    [InlineData("PATH")]
+    [InlineData(null)]
+    public async Task Create_UnknownSourceType_IsRefused(string? type)
+    {
+        await using var factory = await StartAsync(postgres);
+        var (admin, _) = await SignedInAsync(factory);
+        using var _admin = admin;
+        using var agent = await AgentAsync(factory);
+        var destination = await DestinationAsync(admin);
+
+        using var response = await admin.PostAsync("/api/v1/jobs", new { agentId = agent.AgentId, destinationId = destination, name = "Docs", sources = new[] { new { type, path = "/srv/docs" } } });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await JsonOf(response)).GetProperty("errors").GetProperty("sources")[0].GetString().Should().Contain("Unknown source type");
     }
 
     [Fact]

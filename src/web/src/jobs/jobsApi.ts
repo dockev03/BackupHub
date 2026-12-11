@@ -31,6 +31,25 @@ export const defaultAlerts: JobAlerts = {
   lateAfterHours: null,
 }
 
+/** A typed source of a job (PHASE-06); only paths so far. */
+export interface PathSource {
+  type: 'path'
+  path: string
+}
+
+export type JobSource = PathSource
+
+/** The paths of a job's path sources, in order. */
+export function sourcePaths(sources: readonly JobSource[]): string[] {
+  // Only paths exist so far: the other kinds (PHASE-06) will be filtered out here.
+  return sources.map((s) => s.path)
+}
+
+/** Path sources for a job request. */
+export function pathSources(paths: readonly string[]): JobSource[] {
+  return paths.map((path) => ({ type: 'path', path }))
+}
+
 /** One job of GET /api/v1/jobs. */
 export interface BackupJob {
   id: string
@@ -38,7 +57,7 @@ export interface BackupJob {
   destinationId: string
   name: string
   enabled: boolean
-  sources: string[]
+  sources: JobSource[]
   excludes: string[]
   /** Null = the upload is not limited. */
   bandwidth: BandwidthLimit | null
@@ -69,7 +88,7 @@ export interface CreatedJob {
 export interface JobFields {
   name: string
   enabled: boolean
-  sources: string[]
+  sources: JobSource[]
   excludes: string[]
   bandwidth: BandwidthLimit | null
   schedule: JobSchedule | null

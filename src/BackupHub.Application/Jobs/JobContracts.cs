@@ -10,6 +10,16 @@ public sealed record BandwidthWindowDto(string Start, string End, IReadOnlyList<
 /// <summary>The upload limit of a job (F12): a default (null = unlimited) and windows read in <c>TimeZone</c>.</summary>
 public sealed record BandwidthLimitDto(int? DefaultKiBPerSecond, string TimeZone, IReadOnlyList<BandwidthWindowDto> Windows);
 
+/// <summary>A typed source of a job as the API shows it: <c>Type</c> is <c>path</c>, with <c>Path</c> set.</summary>
+public sealed record JobSourceDto(string Type, string? Path)
+{
+    public static JobSourceDto From(JobSource source) => source switch
+    {
+        PathSource path => new JobSourceDto(JobSource.PathType, path.Path),
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
+    };
+}
+
 /// <summary>When a job runs on its own: a 5-field cron expression read in <c>TimeZone</c> (IANA), on the agent's clock.</summary>
 public sealed record JobScheduleDto(string Cron, string TimeZone, bool CatchUp);
 
@@ -30,7 +40,7 @@ public sealed record BackupJobDto(
     Guid DestinationId,
     string Name,
     bool Enabled,
-    IReadOnlyList<string> Sources,
+    IReadOnlyList<JobSourceDto> Sources,
     IReadOnlyList<string> Excludes,
     BandwidthLimitDto? Bandwidth,
     JobScheduleDto? Schedule,
@@ -48,7 +58,7 @@ public sealed record BackupJobDto(
 public sealed record JobInput(
     string? Name,
     bool Enabled,
-    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<JobSourceInput?>? Sources,
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule = null,

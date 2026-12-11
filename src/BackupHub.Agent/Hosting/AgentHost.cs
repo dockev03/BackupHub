@@ -119,6 +119,7 @@ public static class AgentHost
             sp.GetRequiredService<ILogger<JobScheduler>>()));
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
+        services.AddHostedService<ResticVersionCheck>();
         services.AddHostedService<AgentConnectionService>();
         services.AddHostedService(sp => sp.GetRequiredService<JobScheduler>());
         // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.

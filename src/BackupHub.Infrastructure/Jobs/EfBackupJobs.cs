@@ -213,7 +213,7 @@ internal sealed class EfBackupJobs(
         }
 
         var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks, Alerts = alerts };
-        var outside = settings.Sources.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
+        var outside = settings.Paths.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
         if (outside.Length > 0)
         {
             return new Validation(new JobResult(JobOutcome.SourceOutsideRoots, Errors: new Dictionary<string, string[]> { ["sources"] = outside }), null);

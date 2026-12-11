@@ -3,9 +3,9 @@ using BackupHub.Domain.Alerts;
 namespace BackupHub.Domain.Jobs;
 
 /// <summary>
-/// The editable part of a job, validated: a trimmed name, 1 to <see cref="MaxSources"/> canonical sources and up to
-/// <see cref="MaxExcludes"/> exclusions, duplicates removed in order. Whether the sources are within the agent's roots
-/// is checked by the use case, which knows the agent.
+/// The editable part of a job, validated: a trimmed name, 1 to <see cref="MaxSources"/> typed sources (paths canonical)
+/// and up to <see cref="MaxExcludes"/> exclusions, duplicates removed in order. Whether the paths are within the agent's
+/// roots is checked by the use case, which knows the agent.
 /// </summary>
 public sealed record JobSettings
 {
@@ -13,7 +13,7 @@ public sealed record JobSettings
     public const int MaxSources = 64;
     public const int MaxExcludes = 128;
 
-    private JobSettings(string name, bool enabled, IReadOnlyList<string> sources, IReadOnlyList<string> excludes)
+    private JobSettings(string name, bool enabled, IReadOnlyList<JobSource> sources, IReadOnlyList<string> excludes)
     {
         Name = name;
         Enabled = enabled;
@@ -25,7 +25,10 @@ public sealed record JobSettings
 
     public bool Enabled { get; }
 
-    public IReadOnlyList<string> Sources { get; }
+    public IReadOnlyList<JobSource> Sources { get; }
+
+    /// <summary>The paths of the <see cref="PathSource"/> sources, in order.</summary>
+    public IEnumerable<string> Paths => Sources.OfType<PathSource>().Select(s => s.Path);
 
     public IReadOnlyList<string> Excludes { get; }
 
@@ -49,7 +52,7 @@ public sealed record JobSettings
     public static bool TryCreate(
         string? name,
         bool enabled,
-        IReadOnlyList<string?>? sources,
+        IReadOnlyList<JobSourceInput?>? sources,
         IReadOnlyList<string?>? excludes,
         bool windows,
         out JobSettings? settings,
@@ -65,16 +68,29 @@ public sealed record JobSettings
         }
 
         sources ??= [];
+        var valid = new List<JobSource>(sources.Count);
         if (sources.Count is 0 or > MaxSources)
         {
             errors["sources"] = [$"Between 1 and {MaxSources} sources."];
         }
         else
         {
-            var invalid = sources.Select(s => JobSourceRules.TryValidateSource(s, windows, out var error) ? null : $"{s}: {error}").OfType<string>().ToArray();
-            if (invalid.Length > 0)
+            var invalid = new List<string>();
+            foreach (var input in sources)
             {
-                errors["sources"] = invalid;
+                if (JobSource.TryCreate(input, windows, out var error) is { } source)
+                {
+                    valid.Add(source);
+                }
+                else
+                {
+                    invalid.Add(input?.Path is { } path ? $"{path}: {error}" : error);
+                }
+            }
+
+            if (invalid.Count > 0)
+            {
+                errors["sources"] = [.. invalid];
             }
         }
 
@@ -97,7 +113,7 @@ public sealed record JobSettings
         settings = new JobSettings(
             trimmed,
             enabled,
-            [.. sources.OfType<string>().Distinct(StringComparer.Ordinal)],
+            [.. valid.Distinct()],
             [.. excludes.OfType<string>().Distinct(StringComparer.Ordinal)]);
         return true;
     }

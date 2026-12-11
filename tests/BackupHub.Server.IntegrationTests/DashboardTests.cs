@@ -21,7 +21,7 @@ public sealed class DashboardTests(PostgresFixture postgres)
     /// <summary>The moment the data set is built around.</summary>
     private static readonly DateTimeOffset T0 = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private static readonly string[] DocsSource = ["/srv/docs"];
+    private static readonly object[] DocsSource = Paths("/srv/docs");
     private static readonly string Snapshot = new('e', 64);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -37,7 +37,7 @@ public sealed class DashboardTests(PostgresFixture postgres)
 
     private static async Task<Guid> JobAsync(ApiClient admin, Guid agent, Guid destination, string name, object? schedule, string root)
     {
-        using var response = await admin.PostAsync("/api/v1/jobs", new { agentId = agent, destinationId = destination, name, sources = new[] { root }, schedule });
+        using var response = await admin.PostAsync("/api/v1/jobs", new { agentId = agent, destinationId = destination, name, sources = Paths(root), schedule });
         response.StatusCode.Should().Be(HttpStatusCode.Created);
         return (await JsonOf(response)).GetProperty("job").GetProperty("id").GetGuid();
     }

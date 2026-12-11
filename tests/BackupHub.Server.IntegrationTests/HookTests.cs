@@ -14,7 +14,7 @@ namespace BackupHub.Server.IntegrationTests;
 public sealed class HookTests(PostgresFixture postgres)
 {
     private static readonly string[] Declared = ["stop-stack", "restart-stack"];
-    private static readonly string[] Docs = ["/srv/docs"];
+    private static readonly object[] Docs = Paths("/srv/docs");
 
     private sealed record Setup(ServerFactory Factory, ApiClient Admin, EnrolledTestAgent Agent, Guid Destination) : IAsyncDisposable
     {

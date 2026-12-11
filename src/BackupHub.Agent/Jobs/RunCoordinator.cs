@@ -77,7 +77,11 @@ public sealed partial class RunCoordinator(
             }
 
             var retention = RetentionPlan.From(job.Retention, PruneDue(jobId, job.Retention, now));
-            var request = new BackupRequest(jobId, run.RunId, [.. job.Sources], [.. job.Excludes], uploadLimit, retention);
+            var paths = job.Sources.Where(s => s.KindCase == JobSource.KindOneofCase.Path).Select(s => s.Path.Path).ToArray();
+            var request = new BackupRequest(jobId, run.RunId, paths, [.. job.Excludes], uploadLimit, retention)
+            {
+                UnsupportedSources = job.Sources.Count - paths.Length,
+            };
             var plan = new HookPlan(job.PreHook, job.PostHook, job.ContinueOnPreHookFailure);
             run.Completion = Task.Run(() => RunAsync(run, request, plan, trigger, secrets), CancellationToken.None);
             LogStarted(logger, jobId, run.RunId, trigger);

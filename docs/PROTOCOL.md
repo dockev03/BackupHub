@@ -210,11 +210,11 @@ message CancelRun {
   string run_id = 1;                    // celui de RunAccepted
 }
 
-message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; 05a-1 : 6 à 8 et 14 ; 05b : 9, 10 et 15 ; tags plus tard
+message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 : 13 ; 05a-1 : 6 à 8 et 14 ; 05b : 9, 10 et 15 ; 06a-1 : 16 ; tags plus tard
   string job_id = 1;
   string name = 2;
   bool   enabled = 3;
-  repeated string sources = 4;          // chemins absolus, vérifiés contre les racines
+  reserved 4;                           // 06a-1 : ancien repeated string sources (chemins), remplacé par 16
   repeated string excludes = 5;         // motifs restic --exclude
   string cron = 6;                      // expression cron 5 champs ; vide : job à la demande seulement
   string timezone = 7;                  // IANA, ex. "Europe/Paris", lu sur l'horloge de l'agent
@@ -226,6 +226,7 @@ message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 :
   BandwidthLimit bandwidth = 13;        // 04d-2 : limite d'envoi (F12), absente = illimité
   bool catch_up = 14;                   // 05a-1 : rattraper une exécution manquée au démarrage
   bool continue_on_pre_hook_failure = 15; // 05b : sauvegarder malgré l'échec du pré-hook (avertissement)
+  repeated JobSource sources = 16;      // 06a-1 : 1 à 64 sources typées (voir « Sources typées (phase 06) »)
 }
 
 message RetentionPolicy {               // restic forget --tag bh-job:<job_id> --keep-* (seuls les nombres > 0)
@@ -585,7 +586,12 @@ Les messages ci-dessous complètent le `oneof` de `ServerMessage` / `AgentMessag
 
 ### Sources typées (phase 06)
 
-`JobDefinition.sources` (chaînes) est remplacé par une liste typée :
+`JobDefinition.sources` (chaînes, champ 4) est remplacé par une liste typée (champ 16), sans compatibilité avec les agents antérieurs (avant la 1.0, agents et serveur sont mis à jour ensemble ; le champ 4 est réservé). Fait en 06a-1 pour `PathSource` seul ; `DatabaseSource` arrive en 06a-3, `ComposeProjectSource` en 06c, chacun avec ses règles de validation.
+
+- **Agent** : une source d'un type qu'il ne connaît pas (`oneof` vide, envoyé par un serveur plus récent) fait échouer le run (`FAILED`, « The job has a source of a type this agent does not support: update the agent. »), avant toute demande de secrets.
+- **restic ≥ 0.17** (`--stdin-from-command`, code 10 « dépôt absent ») : l'agent détecte la version au démarrage (erreur dans le journal si elle est plus ancienne) puis à chaque connexion. Un run est refusé (`FAILED`, « restic X is too old: version 0.17.0 or later is required. ») si la dernière version détectée est connue et plus ancienne ; une version illisible n'est pas une preuve et ne bloque pas.
+
+Forme cible :
 
 ```proto
 message JobSource {

@@ -134,7 +134,7 @@ internal sealed record CreateJobRequest(
     Guid? DestinationId,
     string? Name,
     bool? Enabled,
-    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<JobSourceInput?>? Sources,
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule,
@@ -149,7 +149,7 @@ internal sealed record CreateJobRequest(
 internal sealed record UpdateJobRequest(
     string? Name,
     bool? Enabled,
-    IReadOnlyList<string?>? Sources,
+    IReadOnlyList<JobSourceInput?>? Sources,
     IReadOnlyList<string?>? Excludes,
     BandwidthLimitInput? Bandwidth,
     JobScheduleInput? Schedule,

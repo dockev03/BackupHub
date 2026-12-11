@@ -25,8 +25,8 @@ public sealed class BackupJob
 
     public bool Enabled { get; private set; }
 
-    /// <summary>Absolute paths on the agent, within its roots.</summary>
-    public IReadOnlyList<string> Sources { get; private set; } = [];
+    /// <summary>The typed sources (PHASE-06): paths on the agent, within its roots.</summary>
+    public IReadOnlyList<JobSource> Sources { get; private set; } = [];
 
     /// <summary>restic <c>--exclude</c> patterns.</summary>
     public IReadOnlyList<string> Excludes { get; private set; } = [];

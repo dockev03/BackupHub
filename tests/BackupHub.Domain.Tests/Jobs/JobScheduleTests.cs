@@ -96,7 +96,7 @@ public sealed class JobScheduleTests
     [Fact]
     public void AJob_KeepsItsSchedule_AndLosesIt_WhenTheUpdateHasNone()
     {
-        JobSettings.TryCreate("Documents", true, ["/srv/docs"], [], false, out var settings, out _).Should().BeTrue();
+        JobSettings.TryCreate("Documents", true, TestSources.Paths("/srv/docs"), [], false, out var settings, out _).Should().BeTrue();
         JobSchedule.TryCreate(new JobScheduleInput("0 2 * * *", "UTC", false), new EveryMinutes(60), out var schedule, out _).Should().BeTrue();
 
         var job = BackupJob.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), settings! with { Schedule = schedule }, Now);

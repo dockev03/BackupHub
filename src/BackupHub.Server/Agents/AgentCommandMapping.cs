@@ -83,7 +83,7 @@ internal static class AgentCommandMapping
                 PruneMode = string.Equals(job.Retention.PruneMode, "eachRun", StringComparison.Ordinal) ? PruneMode.EachRun : PruneMode.Weekly,
             },
         };
-        definition.Sources.Add(job.Sources);
+        definition.Sources.Add(job.Sources.Select(ToSource));
         definition.Excludes.Add(job.Excludes);
         if (job.Bandwidth is { } bandwidth)
         {
@@ -92,6 +92,12 @@ internal static class AgentCommandMapping
 
         return definition;
     }
+
+    private static JobSource ToSource(JobSourceDto source) => source.Type switch
+    {
+        Domain.Jobs.JobSource.PathType => new JobSource { Path = new PathSource { Path = source.Path } },
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
+    };
 
     /// <summary>The job's upload limit: 0 means unlimited, the times are minutes since midnight, the days a mask (Monday is bit 0).</summary>
     private static BandwidthLimit ToBandwidth(BandwidthLimitDto limit)

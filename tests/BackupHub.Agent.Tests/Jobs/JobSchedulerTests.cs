@@ -34,7 +34,7 @@ public sealed class JobSchedulerTests
         Cron = cron,
         Timezone = timeZone,
         CatchUp = catchUp,
-        Sources = { "/data" },
+        Sources = { new JobSource { Path = new PathSource { Path = "/data" } } },
     };
 
     private void Apply(params JobDefinition[] jobs)

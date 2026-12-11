@@ -589,9 +589,9 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.Property<int>("Revision")
                         .HasColumnType("integer");
 
-                    b.PrimitiveCollection<string[]>("Sources")
+                    b.Property<string>("Sources")
                         .IsRequired()
-                        .HasColumnType("text[]");
+                        .HasColumnType("jsonb");
 
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uuid");

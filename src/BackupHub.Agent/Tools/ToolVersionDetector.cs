@@ -41,8 +41,24 @@ public sealed partial class ToolVersionDetector(IOptions<AgentOptions> options, 
         return Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? name + ".exe" : name);
     }
 
-    public Task<string> DetectAsync(AgentTool tool, CancellationToken cancellationToken) =>
-        DetectAsync(tool, PathOf(tool), cancellationToken);
+    private string? _lastResticVersion;
+
+    /// <summary>
+    /// The version of the last detection of the configured restic (at start, then at each connection), or null before
+    /// the first; empty when it could not be detected.
+    /// </summary>
+    public string? LastResticVersion => Volatile.Read(ref _lastResticVersion);
+
+    public async Task<string> DetectAsync(AgentTool tool, CancellationToken cancellationToken)
+    {
+        var version = await DetectAsync(tool, PathOf(tool), cancellationToken);
+        if (tool == AgentTool.Restic)
+        {
+            Volatile.Write(ref _lastResticVersion, version);
+        }
+
+        return version;
+    }
 
     /// <returns>The version (<c>0.18.0</c>), or an empty string when it cannot be detected.</returns>
     public async Task<string> DetectAsync(AgentTool tool, string executablePath, CancellationToken cancellationToken)

@@ -597,7 +597,7 @@ public sealed class AgentConnectionTests(PostgresFixture postgres) : IDisposable
                 agentId,
                 destinationId,
                 name = "Documents",
-                sources = new[] { docs },
+                sources = JobTestKit.Paths(docs),
                 schedule = new { cron = $"0 {hour} * * *", timeZone = "UTC", catchUp = true },
             }))
             {

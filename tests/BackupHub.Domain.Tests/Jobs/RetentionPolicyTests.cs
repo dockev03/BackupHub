@@ -52,7 +52,7 @@ public sealed class RetentionPolicyTests
     [Fact]
     public void AJob_StoresItsPolicy_FieldByField()
     {
-        JobSettings.TryCreate("Documents", true, ["/srv/docs"], [], false, out var settings, out _).Should().BeTrue();
+        JobSettings.TryCreate("Documents", true, TestSources.Paths("/srv/docs"), [], false, out var settings, out _).Should().BeTrue();
         RetentionPolicy.TryCreate(new RetentionInput(1, 2, 3, 4, 5, "eachRun"), out var policy, out _).Should().BeTrue();
 
         var job = BackupJob.Create(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), settings! with { Retention = policy }, DateTimeOffset.UnixEpoch);

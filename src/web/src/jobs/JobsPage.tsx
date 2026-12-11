@@ -17,7 +17,7 @@ import { bandwidthSummary } from './bandwidthLabel'
 import { formatInZone } from './schedule'
 import { retentionSummary, scheduleSummary } from './scheduleLabel'
 import { JobEditor, type JobPrefill } from './JobEditor'
-import { useDeleteJob, useJobs, useRunJob, type BackupJob, type NewRepository } from './jobsApi'
+import { sourcePaths, useDeleteJob, useJobs, useRunJob, type BackupJob, type NewRepository } from './jobsApi'
 import { RepositoryPasswordDialog } from './RepositoryPasswordDialog'
 
 const iconButtonClass =
@@ -167,7 +167,7 @@ export function JobsPage() {
                 </div>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                   <dt className="text-muted-foreground">{t('jobs.fields.sources')}</dt>
-                  <dd className="font-mono break-all">{job.sources.join('  ')}</dd>
+                  <dd className="font-mono break-all">{sourcePaths(job.sources).join('  ')}</dd>
                   <dt className="text-muted-foreground">{t('jobs.fields.schedule')}</dt>
                   <dd data-testid="job-schedule">{scheduleSummary(t, job.schedule)}</dd>
                   {job.nextRunAt !== null && job.schedule !== null && (
