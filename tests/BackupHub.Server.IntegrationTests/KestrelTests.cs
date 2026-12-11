@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Security;
+using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Infrastructure.Tls;
 using BackupHub.Server.Hosting;
@@ -153,6 +154,69 @@ public sealed class KestrelTests(PostgresFixture postgres)
         }
 
         (await HealthProbe.RunAsync(Args(otherData))).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task StartKestrel_RetriesOnFreshPorts_WhenAPickedPortWasTakenMeanwhile()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Ui:AllowInsecureHttp"] = "true",
+            ["BackupHub:Ui:HttpsPort"] = string.Empty,
+        });
+        var takenPort = factory.HttpPort;
+        var agentsPort = factory.AgentsPort;
+        using var squatter = Occupy(takenPort);
+
+        factory.StartKestrel();
+
+        factory.FailedStarts.Should().Be(1, "the first host could not bind the taken port and was disposed");
+        factory.HttpPort.Should().NotBe(takenPort);
+        factory.AgentsPort.Should().NotBe(agentsPort, "every picked port is picked again");
+        using var client = new HttpClient();
+        using var response = await client.GetAsync(new Uri($"http://127.0.0.1:{factory.HttpPort}/health/live"), Ct);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task StartKestrel_DoesNotChangeAPortGivenByTheTest()
+    {
+        int givenPort;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            givenPort = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        using var squatter = Occupy(givenPort);
+        await using var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:Ui:AllowInsecureHttp"] = "true",
+            ["BackupHub:Ui:HttpsPort"] = string.Empty,
+            ["BackupHub:Ui:HttpPort"] = givenPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        });
+
+        var start = factory.StartKestrel;
+
+        start.Should().Throw<IOException>().WithInnerException<Microsoft.AspNetCore.Connections.AddressInUseException>();
+        factory.FailedStarts.Should().Be(1, "a test fixing a port (a restart on the same ports) gets no retry");
+        factory.HttpPort.Should().Be(givenPort);
+    }
+
+    /// <summary>
+    /// Holds a port the way Kestrel binds it (dual-stack wildcard, IPv4 wildcard without IPv6), so that Kestrel cannot
+    /// listen on it.
+    /// </summary>
+    private static TcpListener Occupy(int port)
+    {
+        var listener = Socket.OSSupportsIPv6 ? new TcpListener(IPAddress.IPv6Any, port) : new TcpListener(IPAddress.Any, port);
+        if (Socket.OSSupportsIPv6)
+        {
+            listener.Server.DualMode = true;
+        }
+
+        listener.Start();
+        return listener;
     }
 
     /// <summary>GET over HTTPS, accepting any certificate but returning it for assertions.</summary>

@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Sockets;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace BackupHub.Server.IntegrationTests.Infrastructure;
@@ -14,10 +16,26 @@ namespace BackupHub.Server.IntegrationTests.Infrastructure;
 /// </summary>
 public sealed class ServerFactory : WebApplicationFactory<Program>
 {
+    /// <summary>Attempts of <see cref="StartKestrel"/> when a picked port was taken before Kestrel bound it.</summary>
+    public const int MaxKestrelStartAttempts = 5;
+
+    private static readonly string[] PortKeys = ["BackupHub:Ui:HttpsPort", "BackupHub:Ui:HttpPort", "BackupHub:Agents:Port"];
+
     private readonly Dictionary<string, string?> _settings;
 
-    private ServerFactory(string connectionString, string dataDirectory, IDictionary<string, string?> settings)
+    /// <summary>
+    /// Port settings picked by <see cref="CreateAsync"/>, re-picked by a retry. Empty when the test fixes a port (a
+    /// restart on the same ports): the start is then not retried.
+    /// </summary>
+    private readonly string[] _pickedPortKeys;
+
+    private ServerFactory(
+        string connectionString,
+        string dataDirectory,
+        IDictionary<string, string?> settings,
+        IEnumerable<string> pickedPortKeys)
     {
+        _pickedPortKeys = [.. pickedPortKeys];
         ConnectionString = connectionString;
         DataDirectory = dataDirectory;
         WebRoot = Directory.CreateTempSubdirectory("bh-wwwroot-").FullName;
@@ -59,6 +77,9 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
 
     public int AgentsPort => int.Parse(_settings["BackupHub:Agents:Port"]!, System.Globalization.CultureInfo.InvariantCulture);
 
+    /// <summary>Number of hosts whose start failed (and that were disposed), for the retry tests.</summary>
+    public int FailedStarts { get; private set; }
+
     /// <summary>Creates a server on a fresh database. Pass <paramref name="dataDirectory"/> to simulate a restart.</summary>
     public static async Task<ServerFactory> CreateAsync(
         PostgresFixture postgres,
@@ -68,28 +89,61 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
     {
         connectionString ??= await postgres.CreateDatabaseAsync(TestContext.Current.CancellationToken);
         dataDirectory ??= Directory.CreateTempSubdirectory("bh-data-").FullName;
-        var ports = FreePorts(3);
         var merged = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase)
         {
-            ["BackupHub:Ui:HttpsPort"] = ports[0].ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["BackupHub:Ui:HttpPort"] = ports[1].ToString(System.Globalization.CultureInfo.InvariantCulture),
-            ["BackupHub:Agents:Port"] = ports[2].ToString(System.Globalization.CultureInfo.InvariantCulture),
             // Tests sign in many times from the same address; RateLimitingTests lowers it again.
             ["BackupHub:Auth:RateLimitPermitLimit"] = "100000",
         };
+        AssignFreePorts(merged, PortKeys);
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
         {
             merged[key] = value;
         }
 
-        return new ServerFactory(connectionString, dataDirectory, merged);
+        var given = settings ?? new Dictionary<string, string?>();
+        var fixesAPort = PortKeys.Any(key => !string.IsNullOrEmpty(given.TryGetValue(key, out var port) ? port : null));
+        var picked = fixesAPort ? [] : PortKeys.Where(key => !given.ContainsKey(key));
+        return new ServerFactory(connectionString, dataDirectory, merged, picked);
     }
 
-    /// <summary>Starts the real Kestrel listeners configured by the application.</summary>
+    /// <summary>
+    /// Starts the real Kestrel listeners configured by the application. A picked port is free when the factory is
+    /// created but another socket (an outgoing connection takes ephemeral ports too) can grab it before Kestrel binds
+    /// it: the start is then retried on fresh ports, unless the test fixed a port.
+    /// </summary>
     public void StartKestrel()
     {
         UseKestrel();
-        StartServer();
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                StartServer();
+                return;
+            }
+            catch (Exception e) when (attempt < MaxKestrelStartAttempts && _pickedPortKeys.Length > 0 && IsAddressInUse(e))
+            {
+                AssignFreePorts(_settings, _pickedPortKeys);
+            }
+        }
+    }
+
+    protected override IHost CreateHost(IHostBuilder builder)
+    {
+        // The base class keeps no reference to a host whose start throws: dispose it here (its background services
+        // may already run) so that StartServer can build a new one.
+        var host = builder.Build();
+        try
+        {
+            host.Start();
+            return host;
+        }
+        catch
+        {
+            FailedStarts++;
+            host.Dispose();
+            throw;
+        }
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -103,6 +157,28 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         builder.UseEnvironment("Production");
         builder.UseWebRoot(WebRoot);
         builder.ConfigureTestServices(services => services.AddSingleton<ILoggerProvider>(Logs));
+    }
+
+    private static bool IsAddressInUse(Exception? e)
+    {
+        for (; e is not null; e = e.InnerException)
+        {
+            if (e is AddressInUseException)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void AssignFreePorts(Dictionary<string, string?> settings, string[] keys)
+    {
+        var ports = FreePorts(keys.Length);
+        for (var i = 0; i < keys.Length; i++)
+        {
+            settings[keys[i]] = ports[i].ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     /// <summary>
