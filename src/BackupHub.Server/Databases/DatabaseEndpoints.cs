@@ -46,7 +46,7 @@ internal static class DatabaseEndpoints
 
         var input = new DatabaseInstanceInput(
             request.Name, request.Engine, request.Mode, request.ContainerId, request.ComposeProject, request.Host, request.Port, request.Username,
-            request.CredentialsFromContainer ?? false, request.Password);
+            request.CredentialsFromContainer ?? false, request.Password, FilePath: request.FilePath);
         var result = await instances.CreateAsync(agentId, input, userId, cancellationToken);
         return result.Outcome == DatabaseInstanceOutcome.Done
             ? Results.Created($"{Prefix}/{result.Instance!.Id}", ToResponse(result.Instance))
@@ -91,7 +91,7 @@ internal static class DatabaseEndpoints
 
         var input = new DatabaseInstanceInput(
             request?.Name, request?.Engine, request?.Mode, request?.ContainerId, request?.ComposeProject, request?.Host, request?.Port, request?.Username,
-            request?.CredentialsFromContainer ?? false, request?.Password, request?.RemovePassword ?? false);
+            request?.CredentialsFromContainer ?? false, request?.Password, request?.RemovePassword ?? false, request?.FilePath);
         var result = await instances.UpdateAsync(id, input, userId, cancellationToken);
         return result.Outcome == DatabaseInstanceOutcome.Done ? Results.Ok(ToResponse(result.Instance!)) : Refused(result);
     }
@@ -117,7 +117,7 @@ internal static class DatabaseEndpoints
         DatabaseInstanceOutcome.ContainerNotDiscovered => Problem(
             StatusCodes.Status409Conflict, DatabaseErrorCodes.ContainerNotDiscovered, "The container is not in the agent's last Docker discovery: run a discovery first."),
         DatabaseInstanceOutcome.EngineNotSupported => Problem(
-            StatusCodes.Status409Conflict, DatabaseErrorCodes.EngineNotSupported, "The container's engine cannot be backed up yet: mariadb, mysql or postgresql."),
+            StatusCodes.Status409Conflict, DatabaseErrorCodes.EngineNotSupported, "The container's engine cannot be backed up yet."),
         DatabaseInstanceOutcome.InUse => Results.Problem(
             statusCode: StatusCodes.Status409Conflict,
             title: "Jobs use this database instance: remove it from their sources first.",
@@ -142,6 +142,7 @@ internal static class DatabaseEndpoints
         instance.Username,
         instance.CredentialsFromContainer,
         instance.HasStoredPassword,
+        instance.FilePath,
         instance.CreatedAt,
         instance.UpdatedAt);
 
@@ -152,9 +153,10 @@ internal static class DatabaseEndpoints
         Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out userId);
 }
 
-/// <param name="Engine"><c>mariadb</c>, <c>mysql</c> or <c>postgresql</c>.</param>
-/// <param name="Mode"><c>dockerContainer</c>, <c>local</c> or <c>remote</c>.</param>
+/// <param name="Engine"><c>mariadb</c>, <c>mysql</c>, <c>postgresql</c>, <c>mongodb</c>, <c>redis</c> or <c>sqlite</c>.</param>
+/// <param name="Mode"><c>dockerContainer</c>, <c>local</c> or <c>remote</c> (<c>local</c> only for <c>sqlite</c>).</param>
 /// <param name="Password">Stored encrypted; never returned.</param>
+/// <param name="FilePath">SQLite only: the absolute path of the database file on the agent's host.</param>
 internal sealed record CreateDatabaseInstanceRequest(
     Guid? AgentId,
     string? Name,
@@ -166,7 +168,8 @@ internal sealed record CreateDatabaseInstanceRequest(
     int? Port,
     string? Username,
     bool? CredentialsFromContainer,
-    string? Password);
+    string? Password,
+    string? FilePath = null);
 
 /// <summary>Every field replaces the current one, except the password: absent keeps it, <c>RemovePassword</c> drops it.</summary>
 internal sealed record UpdateDatabaseInstanceRequest(
@@ -180,7 +183,8 @@ internal sealed record UpdateDatabaseInstanceRequest(
     string? Username,
     bool? CredentialsFromContainer,
     string? Password,
-    bool? RemovePassword);
+    bool? RemovePassword,
+    string? FilePath = null);
 
 /// <param name="Name">Absent: the container's name.</param>
 internal sealed record CreateFromDiscoveryRequest(Guid? AgentId, string? ContainerId, string? Name);
@@ -199,6 +203,7 @@ internal sealed record DatabaseInstanceResponse(
     string? Username,
     bool CredentialsFromContainer,
     bool HasStoredPassword,
+    string? FilePath,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt);
 

@@ -4,6 +4,7 @@ using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Audit;
+using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Persistence;
@@ -258,12 +259,23 @@ internal sealed class EfBackupJobs(
 
         var known = await db.DatabaseInstances.AsNoTracking()
             .Where(i => i.AgentId == agentId && wanted.Contains(i.Id))
-            .Select(i => i.Id)
+            .Select(i => new { i.Id, i.Engine })
             .ToListAsync(cancellationToken);
-        var unknown = wanted.Except(known).Select(id => id.ToString()).ToArray();
-        return unknown.Length == 0
+        var unknown = wanted.Except(known.Select(i => i.Id)).Select(id => id.ToString()).ToArray();
+        if (unknown.Length > 0)
+        {
+            return new JobResult(JobOutcome.DatabaseInstanceUnknown, Errors: new Dictionary<string, string[]> { ["sources"] = unknown });
+        }
+
+        // Redis and SQLite are saved whole (06d): a source naming databases of them would mean nothing.
+        var whole = known.Where(i => DatabaseNames.IsSavedWhole(i.Engine)).Select(i => i.Id).ToHashSet();
+        var listing = settings.Sources.OfType<DatabaseSource>().Where(s => whole.Contains(s.InstanceId) && s.Databases.Count > 0).ToArray();
+        return listing.Length == 0
             ? null
-            : new JobResult(JobOutcome.DatabaseInstanceUnknown, Errors: new Dictionary<string, string[]> { ["sources"] = unknown });
+            : new JobResult(JobOutcome.Invalid, Errors: new Dictionary<string, string[]>
+            {
+                ["sources"] = [.. listing.Select(s => $"Instance {s.InstanceId} (Redis or SQLite) is saved whole: list no database.")],
+            });
     }
 
     /// <summary>

@@ -131,9 +131,9 @@ public sealed class DatabaseInstanceTests(PostgresFixture postgres)
             malicious.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
-        using (var redis = await admin.PostAsync(Url, new { agentId = agent.AgentId, name = "x", engine = "redis", mode = "local" }))
+        using (var unknown = await admin.PostAsync(Url, new { agentId = agent.AgentId, name = "x", engine = "sqlserver", mode = "local" }))
         {
-            redis.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
         using (var notDiscovered = await admin.PostAsync(Url, new { agentId = agent.AgentId, name = "x", engine = "postgresql", mode = "dockerContainer", containerId = ContainerId, credentialsFromContainer = true }))
@@ -179,8 +179,11 @@ public sealed class DatabaseInstanceTests(PostgresFixture postgres)
         json.GetProperty("composeProject").GetString().Should().Be("shop");
         json.GetProperty("credentialsFromContainer").GetBoolean().Should().BeTrue();
         json.GetProperty("hasStoredPassword").GetBoolean().Should().BeFalse();
-        redis.StatusCode.Should().Be(HttpStatusCode.Conflict);
-        (await CodeOf(redis)).Should().Be("engine_not_supported");
+        // 06d: Redis is backed up too; this one has no credentials in its environment.
+        redis.StatusCode.Should().Be(HttpStatusCode.Created);
+        var redisJson = await JsonOf(redis);
+        redisJson.GetProperty("engine").GetString().Should().Be("redis");
+        redisJson.GetProperty("credentialsFromContainer").GetBoolean().Should().BeFalse();
     }
 
     [Fact]
@@ -238,6 +241,66 @@ public sealed class DatabaseInstanceTests(PostgresFixture postgres)
 
         (await admin.SendAsync(HttpMethod.Delete, $"{Url}/{foreignInstance}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await AuditAsync(factory, AuditAction.DatabaseInstanceDeleted)).Should().ContainSingle();
+        factory.Logs.AllMessages.Should().NotContain(m => m.Contains(DbPassword, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 06d (F03): a SQLite instance is a file of the agent, sent as file_path; Redis and SQLite are saved whole, so a job
+    /// naming databases of them is refused, and their restore is done by hand (409 restore_not_supported).
+    /// </summary>
+    [Fact]
+    public async Task SqliteAndRedis_AreSavedWhole_AndTheAgentGetsTheSqliteFile()
+    {
+        await using var factory = await StartAsync(postgres);
+        var (admin, _) = await SignedInAsync(factory);
+        using var _admin = admin;
+        using var agent = await AgentAsync(factory, hostname: "owner");
+        var destination = await DestinationAsync(admin);
+        var sqlite = await CreateAsync(admin, new { agentId = agent.AgentId, name = "app", engine = "sqlite", mode = "local", filePath = "/srv/app/app.db" });
+        sqlite.GetProperty("engine").GetString().Should().Be("sqlite");
+        sqlite.GetProperty("filePath").GetString().Should().Be("/srv/app/app.db");
+        var sqliteId = sqlite.GetProperty("id").GetGuid();
+        var redisId = (await CreateAsync(admin, new { agentId = agent.AgentId, name = "cache", engine = "redis", mode = "local", password = DbPassword }))
+            .GetProperty("id").GetGuid();
+
+        using (var relative = await admin.PostAsync(Url, new { agentId = agent.AgentId, name = "bad", engine = "sqlite", mode = "local", filePath = "app.db" }))
+        {
+            relative.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await JsonOf(relative)).GetProperty("errors").TryGetProperty("filePath", out _).Should().BeTrue();
+        }
+
+        foreach (var whole in new[] { sqliteId, redisId })
+        {
+            using var listing = await PostDatabaseJobAsync(admin, agent.AgentId, destination, whole, ["main"]);
+            listing.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            (await JsonOf(listing)).GetProperty("errors").TryGetProperty("sources", out _).Should().BeTrue();
+        }
+
+        using var created = await PostDatabaseJobAsync(admin, agent.AgentId, destination, sqliteId, []);
+        created.StatusCode.Should().Be(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
+        var jobId = (await JsonOf(created)).GetProperty("job").GetProperty("id").GetGuid();
+        await using (var fake = await FakeAgent.ConnectAsync(factory, agent))
+        {
+            var call = admin.PostAsync($"/api/v1/jobs/{jobId}/run");
+            var request = await fake.NextRequestAsync(ServerMessage.PayloadOneofCase.RunJobNow);
+            await fake.AnswerAsync(new CommandResponse { CorrelationId = request.CorrelationId, Status = ResponseStatus.Ok, RunAccepted = new RunAccepted { RunId = Guid.CreateVersion7().ToString() } });
+            (await call).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+            var database = request.RunJobNow.Job.Sources[1].Database;
+            database.Engine.Should().Be(DbEngine.Sqlite);
+            database.Mode.Should().Be(DbAccessMode.Local);
+            database.FilePath.Should().Be("/srv/app/app.db");
+            database.Databases.Should().BeEmpty();
+            database.HasPassword.Should().BeFalse();
+        }
+
+        foreach (var (instance, database) in new[] { (sqliteId, "main"), (redisId, "_all") })
+        {
+            using var restore = await admin.PostAsync($"{Url}/{instance}/restore", new { jobId, database });
+            restore.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await CodeOf(restore)).Should().Be("restore_not_supported");
+        }
+
         factory.Logs.AllMessages.Should().NotContain(m => m.Contains(DbPassword, StringComparison.Ordinal));
     }
 

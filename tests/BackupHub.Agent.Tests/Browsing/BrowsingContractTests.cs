@@ -67,7 +67,7 @@ public sealed class BrowsingContractTests
         DockerConsistency.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("project", "max_stop_seconds");
         PathSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path");
         DatabaseSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal(
-            "instance_id", "engine", "mode", "container_id", "host", "port", "credentials_from_container", "databases", "username", "has_password");
+            "instance_id", "engine", "mode", "container_id", "host", "port", "credentials_from_container", "databases", "username", "has_password", "file_path");
     }
 
     /// <summary>05a-1: the retention is counts and a mode, so the server cannot pass a restic flag through it (S4).</summary>

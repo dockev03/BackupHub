@@ -31,11 +31,22 @@ public static partial class DatabaseNames
 
     public const int MaxPasswordLength = 1024;
 
-    /// <summary>The engines a database source can back up today; MongoDB and Redis come with 06d.</summary>
+    public const int MaxFilePathLength = 4096;
+
+    /// <summary>The engines a database source can back up (F01, F03 in 06d; SQL Server after the v1).</summary>
     public static IReadOnlySet<DatabaseEngine> SupportedEngines { get; } = new HashSet<DatabaseEngine>
     {
-        DatabaseEngine.MariaDb, DatabaseEngine.MySql, DatabaseEngine.PostgreSql,
+        DatabaseEngine.MariaDb, DatabaseEngine.MySql, DatabaseEngine.PostgreSql, DatabaseEngine.MongoDb, DatabaseEngine.Redis, DatabaseEngine.Sqlite,
     };
+
+    /// <summary>
+    /// The engines a restore can write into (F22). Redis cannot load a dump while it runs and a SQLite restore writes a
+    /// file on the host (phase 07, <c>RestoreFiles</c>): both are restored by hand (docs/DATABASES.md).
+    /// </summary>
+    public static bool CanRestore(DatabaseEngine engine) => engine is not (DatabaseEngine.Redis or DatabaseEngine.Sqlite);
+
+    /// <summary>The engines saved whole, as a single snapshot: a job source lists no database for them.</summary>
+    public static bool IsSavedWhole(DatabaseEngine engine) => engine is DatabaseEngine.Redis or DatabaseEngine.Sqlite;
 
     public static string EngineName(DatabaseEngine engine) => engine switch
     {
@@ -44,6 +55,7 @@ public static partial class DatabaseNames
         DatabaseEngine.PostgreSql => "postgresql",
         DatabaseEngine.MongoDb => "mongodb",
         DatabaseEngine.Redis => "redis",
+        DatabaseEngine.Sqlite => "sqlite",
         _ => throw new ArgumentOutOfRangeException(nameof(engine), engine, "Unknown engine."),
     };
 
@@ -54,6 +66,7 @@ public static partial class DatabaseNames
         "postgresql" => DatabaseEngine.PostgreSql,
         "mongodb" => DatabaseEngine.MongoDb,
         "redis" => DatabaseEngine.Redis,
+        "sqlite" => DatabaseEngine.Sqlite,
         _ => null,
     };
 
@@ -101,6 +114,32 @@ public static partial class DatabaseNames
     /// <summary>A password: 1 to 1 024 characters, no null character (it travels in an environment variable).</summary>
     public static bool IsPassword(string? password) =>
         password is { Length: > 0 and <= MaxPasswordLength } && !password.Contains('\0', StringComparison.Ordinal);
+
+    /// <summary>
+    /// The absolute path of a file on the agent's host (a SQLite database), Unix (<c>/srv/app.db</c>) or Windows
+    /// (<c>C:\data\app.db</c>): no control character, no <c>.</c> or <c>..</c> segment, no trailing separator. The agent
+    /// checks it again against its roots and exclusions (S4), links resolved.
+    /// </summary>
+    public static bool IsFilePath(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length > MaxFilePathLength || path.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var windows = WindowsAbsolute().IsMatch(path);
+        if (!windows && path[0] != '/')
+        {
+            return false;
+        }
+
+        var separators = windows ? new[] { '\\', '/' } : ['/'];
+        var segments = path[(windows ? 3 : 1)..].Split(separators);
+        return segments.All(s => s.Length > 0 && s is not "." and not "..");
+    }
+
+    [GeneratedRegex(@"\A[A-Za-z]:[\\/]", RegexOptions.CultureInvariant)]
+    private static partial Regex WindowsAbsolute();
 
     [GeneratedRegex(@"\A[A-Za-z0-9$][A-Za-z0-9_$-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex DatabaseName();

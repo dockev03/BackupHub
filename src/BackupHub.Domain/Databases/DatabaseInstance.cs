@@ -17,7 +17,8 @@ public sealed record DatabaseInstanceInput(
     string? Username = null,
     bool CredentialsFromContainer = false,
     string? Password = null,
-    bool RemovePassword = false);
+    bool RemovePassword = false,
+    string? FilePath = null);
 
 /// <summary>
 /// The editable part of an instance, validated (SECURITY.md S9): a trimmed name, a supported engine, the fields of its
@@ -49,6 +50,9 @@ public sealed partial record DatabaseInstanceSettings
 
     public bool CredentialsFromContainer { get; private init; }
 
+    /// <summary>For <see cref="DatabaseEngine.Sqlite"/>: the absolute path of the database file on the agent's host.</summary>
+    public string? FilePath { get; private init; }
+
     /// <param name="hasStoredPassword">The instance has a password now (false on creation).</param>
     /// <param name="errors">Field name to messages, empty when valid.</param>
     public static bool TryCreate(DatabaseInstanceInput? input, bool hasStoredPassword, out DatabaseInstanceSettings? settings, out Dictionary<string, string[]> errors)
@@ -70,11 +74,11 @@ public sealed partial record DatabaseInstanceSettings
         var engine = DatabaseNames.ParseEngine(input.Engine);
         if (engine is null)
         {
-            errors["engine"] = ["mariadb, mysql or postgresql."];
+            errors["engine"] = [EngineList];
         }
         else if (!DatabaseNames.SupportedEngines.Contains(engine.Value))
         {
-            errors["engine"] = [$"{input.Engine} is not supported yet: mariadb, mysql or postgresql."];
+            errors["engine"] = [$"{input.Engine} is not supported yet: {EngineList}"];
         }
 
         var mode = DatabaseNames.ParseMode(input.Mode);
@@ -137,10 +141,13 @@ public sealed partial record DatabaseInstanceSettings
         }
 
         var willHavePassword = input.Password is not null || (hasStoredPassword && !input.RemovePassword && !input.CredentialsFromContainer);
-        if (willHavePassword && input.Username is null && !errors.ContainsKey("password"))
+        // Redis has a password without a user (requirepass, the « default » user); the others need the user it belongs to.
+        if (willHavePassword && input.Username is null && engine != DatabaseEngine.Redis && !errors.ContainsKey("password"))
         {
             errors["username"] = ["A stored password needs the user it belongs to."];
         }
+
+        CheckSqlite(input, engine, mode, willHavePassword, errors);
 
         if (errors.Count > 0)
         {
@@ -158,8 +165,53 @@ public sealed partial record DatabaseInstanceSettings
             Port = input.Port,
             Username = input.Username,
             CredentialsFromContainer = input.CredentialsFromContainer,
+            FilePath = input.FilePath,
         };
         return true;
+    }
+
+    private const string EngineList = "mariadb, mysql, postgresql, mongodb, redis or sqlite.";
+
+    /// <summary>
+    /// A SQLite instance is a file on the agent's host (06d): local mode, an absolute path, and nothing a server
+    /// connection would need (no port, user nor password). The other engines have no file.
+    /// </summary>
+    private static void CheckSqlite(DatabaseInstanceInput input, DatabaseEngine? engine, DatabaseAccessMode? mode, bool willHavePassword, Dictionary<string, string[]> errors)
+    {
+        if (engine != DatabaseEngine.Sqlite)
+        {
+            if (input.FilePath is not null)
+            {
+                errors["filePath"] = ["Only for a SQLite instance."];
+            }
+
+            return;
+        }
+
+        if (mode is not null and not DatabaseAccessMode.Local)
+        {
+            errors["mode"] = ["A SQLite instance is a file on the agent's host: local mode only."];
+        }
+
+        if (!DatabaseNames.IsFilePath(input.FilePath))
+        {
+            errors["filePath"] = [$"The absolute path of the database file ({DatabaseNames.MaxFilePathLength} characters at most, no '.' or '..' segment)."];
+        }
+
+        if (input.Port is not null)
+        {
+            errors["port"] = ["Not for a SQLite instance."];
+        }
+
+        if (input.Username is not null)
+        {
+            errors["username"] = ["Not for a SQLite instance."];
+        }
+
+        if (willHavePassword && !errors.ContainsKey("password"))
+        {
+            errors["password"] = ["Not for a SQLite instance."];
+        }
     }
 
     [GeneratedRegex(@"\A[0-9a-f]{64}\z", RegexOptions.CultureInvariant)]
@@ -212,6 +264,9 @@ public sealed class DatabaseInstance
 
     public bool CredentialsFromContainer { get; private set; }
 
+    /// <summary>For <see cref="DatabaseEngine.Sqlite"/>: the absolute path of the database file on the agent's host.</summary>
+    public string? FilePath { get; private set; }
+
     public bool HasStoredPassword => EncryptedPassword is not null;
 
     /// <summary>Incremented by each change: the agent's schedule carries the instances its jobs use.</summary>
@@ -255,6 +310,7 @@ public sealed class DatabaseInstance
         Port = settings.Port;
         Username = settings.Username;
         CredentialsFromContainer = settings.CredentialsFromContainer;
+        FilePath = settings.FilePath;
         if (settings.CredentialsFromContainer || removePassword)
         {
             EncryptedPassword = null;
