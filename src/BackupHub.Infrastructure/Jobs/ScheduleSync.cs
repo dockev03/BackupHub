@@ -1,4 +1,5 @@
 using BackupHub.Application.Agents;
+using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Jobs;
@@ -99,7 +100,8 @@ internal sealed partial class ScheduleSync(
             scope.ServiceProvider.GetRequiredService<ITenantScope>().Enter(tenantId);
             var db = scope.ServiceProvider.GetRequiredService<BackupHubDbContext>();
             var jobs = await db.BackupJobs.AsNoTracking().Where(j => j.AgentId == agentId).OrderBy(j => j.Id).ToListAsync(cancellationToken);
-            var revision = JobMapping.ScheduleRevision(jobs.Select(j => (j.Id, j.Revision)));
+            var instances = await db.DatabaseInstances.AsNoTracking().Where(i => i.AgentId == agentId).OrderBy(i => i.Id).ToListAsync(cancellationToken);
+            var revision = JobMapping.ScheduleRevision(jobs.Select(j => (j.Id, j.Revision)), instances.Select(i => (i.Id, i.Revision)));
             if (string.Equals(revision, knownRevision, StringComparison.Ordinal))
             {
                 LogUpToDate(logger, agentId, revision);
@@ -107,7 +109,10 @@ internal sealed partial class ScheduleSync(
             }
 
             var now = timeProvider.GetUtcNow();
-            request = new SyncScheduleRequest(revision, [.. jobs.Select(j => JobMapping.ToDto(j, cron, now))]);
+            request = new SyncScheduleRequest(
+                revision,
+                [.. jobs.Select(j => JobMapping.ToDto(j, cron, now))],
+                [.. instances.Select(DatabaseInstanceDto.From)]);
         }
 
         var result = await commands.SyncScheduleAsync(tenantId, agentId, request, cancellationToken);

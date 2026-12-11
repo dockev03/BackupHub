@@ -24,8 +24,9 @@ public static partial class DockerEngines
     };
 
     /// <summary>
-    /// Each engine's ways of holding credentials: every variable of one set must be present (a <c>_FILE</c> variant
-    /// stands for its variable). Official images first, then Bitnami's.
+    /// Each engine's ways of holding credentials: every variable of one set must be present. A <c>_FILE</c> variant does
+    /// not count (06a-3): its value is inside the container, which the agent does not read (S10). Official images first,
+    /// then Bitnami's.
     /// </summary>
     private static readonly Dictionary<DbEngine, string[][]> CredentialSets = new()
     {
@@ -89,7 +90,7 @@ public static partial class DockerEngines
     {
         ArgumentNullException.ThrowIfNull(variableNames);
         return CredentialSets.TryGetValue(engine, out var sets)
-            && sets.Any(set => set.All(name => variableNames.Contains(name) || variableNames.Contains(name + "_FILE")));
+            && sets.Any(set => set.All(variableNames.Contains));
     }
 
     [GeneratedRegex(@"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z", RegexOptions.CultureInvariant)]

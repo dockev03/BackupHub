@@ -33,6 +33,32 @@ public sealed class JobSecretsTests
         secrets.ToString().Should().NotContain(Password);
     }
 
+    [Fact]
+    public void DatabasePasswords_AreKeptByInstance_AndMasked()
+    {
+        var instanceId = Guid.NewGuid();
+        var response = Valid();
+        response.DatabasePasswords[instanceId.ToString()] = "db-secret-value";
+
+        var secrets = JobSecrets.TryCreate(response);
+
+        secrets!.DatabasePasswords.Should().Equal(new Dictionary<Guid, string> { [instanceId] = "db-secret-value" });
+        secrets.Mask("access denied for db-secret-value").Should().Be("access denied for ***");
+    }
+
+    [Theory]
+    [InlineData("not-a-guid", "x")]
+    [InlineData("00000000-0000-0000-0000-000000000000", "x")]
+    [InlineData("0193c6a4-0000-7000-8000-0000000000db", "")]
+    [InlineData("0193c6a4-0000-7000-8000-0000000000db", "a\0b")]
+    public void AMalformedDatabasePassword_RefusesEverything(string instanceId, string password)
+    {
+        var response = Valid();
+        response.DatabasePasswords[instanceId] = password;
+
+        JobSecrets.TryCreate(response).Should().BeNull();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("bhgdrive:BackupHub/x")]

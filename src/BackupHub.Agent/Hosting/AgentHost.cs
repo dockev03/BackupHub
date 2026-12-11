@@ -122,6 +122,8 @@ public static class AgentHost
         services.AddSingleton(sp => new DiscoveredContainers(
             sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory, sp.GetRequiredService<ILogger<DiscoveredContainers>>()));
         services.AddSingleton<DockerDiscoverer>();
+        services.AddSingleton<BackupHub.Agent.Databases.DatabaseTools>();
+        services.AddSingleton<BackupHub.Agent.Databases.DatabaseDumper>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<ResticVersionCheck>();

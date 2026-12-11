@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 
+using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Databases;
 
@@ -38,13 +39,16 @@ public sealed record TestDestinationRequest(Guid DestinationId) : AgentRequest;
 /// Start a backup of a job now (<c>RunJobNow</c>). Carries the job's definition, never a secret (S5): the agent fetches
 /// them with <c>GetJobSecrets</c> and checks the sources against its own roots (S2). Answered by <c>RunAccepted</c>.
 /// </summary>
-public sealed record RunJobNowRequest(BackupJobDto Job) : AgentRequest;
+/// <param name="Instances">The agent's database instances: a database source carries its instance's parameters (06a-3).</param>
+public sealed record RunJobNowRequest(BackupJobDto Job, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest;
 
 /// <summary>
 /// The complete definition of the agent's jobs (<c>SyncSchedule</c>, PHASE-05): the agent keeps it and runs the
-/// scheduled jobs on its own clock. Never a secret (S5). <c>Revision</c> names this set of jobs; answered by <c>Ack</c>.
+/// scheduled jobs on its own clock. Never a secret (S5). <c>Revision</c> names this set of jobs and of the agent's
+/// database instances; answered by <c>Ack</c>.
 /// </summary>
-public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJobDto> Jobs) : AgentRequest;
+/// <param name="Instances">The agent's database instances, whose parameters go in the database sources (06a-3).</param>
+public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJobDto> Jobs, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest;
 
 /// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
 public sealed record CancelRunRequest(Guid RunId) : AgentRequest;

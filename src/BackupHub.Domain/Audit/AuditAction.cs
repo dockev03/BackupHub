@@ -140,4 +140,13 @@ public enum AuditAction
 
     /// <summary>A user asked an agent for its Docker discovery (F02); <c>Success</c> when the agent's answer was stored. <c>Details.result</c>, <c>Details.containers</c>, <c>Details.projects</c>.</summary>
     DockerDiscoveryRequested,
+
+    /// <summary>A database instance was created (F01). <c>Details.instanceId</c>, <c>Details.engine</c>, <c>Details.mode</c>, <c>Details.passwordStored</c>. Never the password.</summary>
+    DatabaseInstanceCreated,
+
+    /// <summary>A database instance was changed. <c>Details.instanceId</c>, <c>Details.revision</c>, <c>Details.passwordChanged</c>. Never the password.</summary>
+    DatabaseInstanceUpdated,
+
+    /// <summary>A database instance was deleted. <c>Details.instanceId</c>.</summary>
+    DatabaseInstanceDeleted,
 }

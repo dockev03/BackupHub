@@ -106,6 +106,9 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - L'agent construit la commande depuis des modèles internes et la lance **sans shell** (`ProcessStartInfo.ArgumentList`), pour empêcher toute injection.
 - Mots de passe par variable d'environnement du sous-processus (`MYSQL_PWD`, `PGPASSWORD`) ou fichier temporaire `0600` supprimé dans un `finally`, jamais en argument.
 - Mode « identifiants du conteneur » : l'agent lit lui-même les variables du conteneur ; la valeur ne quitte jamais la machine et n'est jamais remontée.
+- L'agent revérifie chaque paramètre reçu avant de lancer quoi que ce soit (moteur, mode, identifiant de conteneur, hôte, port, utilisateur, noms de bases) ; une source hors règle fait échouer l'exécution **avant** la demande des secrets. Un nom de base listé par le moteur hors règle est ignoré avec un avertissement.
+- Les clients des moteurs sur l'hôte (modes local et distant) viennent de `databases.tools` dans `agent.json` ou d'une liste fixe d'emplacements, jamais du `PATH`.
+- Le dump est lu par `restic --stdin-from-command` sans passer par le disque. restic transmet son propre environnement à la commande de dump : le mot de passe du dépôt et les jetons rclone y sont visibles, comme pour un hook. Le client de dump tourne sous le même compte que l'agent ; c'est un binaire choisi localement, jamais une commande du serveur.
 - Restauration en écrasement : confirmation par saisie du nom + ré-authentification 2FA + audit.
 
 ### S10. Intégration Docker de l'agent
@@ -114,8 +117,10 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Le serveur ne peut cibler qu'un conteneur **découvert** par l'agent, référencé par son identifiant ; jamais de commande `docker` libre.
 - Intégration désactivée : toute commande Docker du serveur est refusée (`ERROR_DISABLED`) sans qu'aucun processus ne soit lancé.
 - CLI `docker` lancée sans shell, environnement vide, chemin fixe (`docker.path` ou liste fixe, jamais le `PATH`) ; sous-commandes figées ; seul un identifiant complet de conteneur (`^[0-9a-f]{64}$`) venu de `docker ps` peut devenir un argument. Noms, images et projets remontés sont validés par l'agent puis par le serveur ; un conteneur hors règle est écarté.
-- La découverte ne lit que les **noms** des variables d'environnement des conteneurs (modèle d'`inspect` figé), jamais leur valeur.
-- `docker exec` limité aux binaires de dump des moteurs connus.
+- La découverte ne lit que les **noms** des variables d'environnement des conteneurs (modèle d'`inspect` figé), jamais leur valeur. Une variante `_FILE` ne compte pas comme identifiant : son contenu est dans le conteneur, que l'agent ne lit pas.
+- Au moment d'un dump en mode « identifiants du conteneur » seulement (06a-3), un second modèle d'`inspect` figé lit la **valeur** d'une liste fermée de variables du moteur (par exemple `MARIADB_USER`, `MARIADB_PASSWORD`, `POSTGRES_PASSWORD`). La valeur n'est ni journalisée ni envoyée au serveur ; elle passe à `docker exec --env MYSQL_PWD` (ou `PGPASSWORD`) **sans valeur** sur la ligne de commande, par l'environnement du processus `docker`. Les variantes `_FILE` sont refusées avec un message clair.
+- Un conteneur n'est ciblé que s'il figure dans le registre local de la dernière découverte, avec le même moteur, et seulement si `docker.enabled` et `docker.allowExec` sont activés.
+- `docker exec` limité aux binaires de dump des moteurs connus : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql`.
 - Arrêt de stack : redémarrage garanti dans un `finally`, durée d'arrêt maximale bornée.
 
 ### S11. Mise à jour des agents

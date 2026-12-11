@@ -118,6 +118,14 @@ internal static class JobEndpoints
                 ["code"] = JobErrorCodes.HookUnknown,
                 ["hooks"] = result.Errors?.GetValueOrDefault("hooks") ?? [],
             }),
+        JobOutcome.DatabaseInstanceUnknown => Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "A database source names no instance of this agent.",
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["code"] = JobErrorCodes.DatabaseInstanceUnknown,
+                ["instances"] = result.Errors?.GetValueOrDefault("sources") ?? [],
+            }),
         _ => Results.BadRequest(),
     };
 
@@ -172,4 +180,5 @@ internal static class JobErrorCodes
     public const string DestinationNotConnected = "destination_not_connected";
     public const string SourceOutsideRoots = "source_outside_roots";
     public const string HookUnknown = "hook_unknown";
+    public const string DatabaseInstanceUnknown = "database_instance_unknown";
 }

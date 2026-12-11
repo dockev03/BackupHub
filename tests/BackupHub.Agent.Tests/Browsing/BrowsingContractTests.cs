@@ -55,12 +55,14 @@ public sealed class BrowsingContractTests
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
     }
 
-    /// <summary>06a-1: the kinds of source are a closed set, a path is only a path.</summary>
+    /// <summary>06a-1 and 06a-3: the kinds of source are a closed set; a database source carries parameters, never a command.</summary>
     [Fact]
     public void JobSources_AreAClosedSetOfKinds()
     {
-        JobSource.Descriptor.Oneofs.Should().ContainSingle().Which.Fields.Select(f => f.Name).Should().Equal("path");
+        JobSource.Descriptor.Oneofs.Should().ContainSingle().Which.Fields.Select(f => f.Name).Should().Equal("path", "database");
         PathSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path");
+        DatabaseSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal(
+            "instance_id", "engine", "mode", "container_id", "host", "port", "credentials_from_container", "databases", "username", "has_password");
     }
 
     /// <summary>05a-1: the retention is counts and a mode, so the server cannot pass a restic flag through it (S4).</summary>

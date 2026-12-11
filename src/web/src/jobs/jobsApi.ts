@@ -31,18 +31,29 @@ export const defaultAlerts: JobAlerts = {
   lateAfterHours: null,
 }
 
-/** A typed source of a job (PHASE-06); only paths so far. */
+/** A typed source of a job (PHASE-06): a path on the agent. */
 export interface PathSource {
   type: 'path'
   path: string
 }
 
-export type JobSource = PathSource
+/** Databases of an instance of the agent (06a-3); an empty list means all of them. Edited from 06e. */
+export interface DatabaseSource {
+  type: 'database'
+  instanceId: string
+  databases: string[]
+}
+
+export type JobSource = PathSource | DatabaseSource
 
 /** The paths of a job's path sources, in order. */
 export function sourcePaths(sources: readonly JobSource[]): string[] {
-  // Only paths exist so far: the other kinds (PHASE-06) will be filtered out here.
-  return sources.map((s) => s.path)
+  return sources.flatMap((s) => (s.type === 'path' ? [s.path] : []))
+}
+
+/** The sources that are not paths: kept as they are when the paths are edited. */
+export function otherSources(sources: readonly JobSource[]): JobSource[] {
+  return sources.filter((s) => s.type !== 'path')
 }
 
 /** Path sources for a job request. */

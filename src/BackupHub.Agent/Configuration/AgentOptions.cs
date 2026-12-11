@@ -32,6 +32,20 @@ public sealed class AgentOptions
 
     /// <summary>Docker integration, disabled by default (SECURITY.md S10).</summary>
     public AgentDockerOptions Docker { get; } = new();
+
+    /// <summary>Clients of the database engines on the host, for the local and remote instances (06a-3).</summary>
+    public AgentDatabaseOptions Databases { get; } = new();
+}
+
+/// <summary>Local settings of the database dumps.</summary>
+public sealed class AgentDatabaseOptions
+{
+    /// <summary>
+    /// Absolute paths of the engines' clients, by name (<c>mariadb-dump</c>, <c>mariadb</c>, <c>mysqldump</c>,
+    /// <c>mysql</c>, <c>pg_dump</c>, <c>pg_dumpall</c>, <c>psql</c>). A client not listed is looked for in a fixed list
+    /// of usual places (<see cref="BackupHub.Agent.Databases.DatabaseTools"/>); never in PATH.
+    /// </summary>
+    public IDictionary<string, string> Tools { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
 }
 
 /// <summary>A hook declared locally.</summary>

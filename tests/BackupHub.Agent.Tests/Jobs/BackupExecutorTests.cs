@@ -194,7 +194,7 @@ public sealed class BackupExecutorTests : IDisposable
         var calls = await Calls();
         calls.Select(c => c[0]).Should().Equal("snapshots", "backup", "forget");
         calls[2][6..].Should().Equal(
-            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=", "--keep-last=3", "--keep-daily=7", "--keep-monthly=12", "--keep-within=7d");
+            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=tags", "--keep-last=3", "--keep-daily=7", "--keep-monthly=12", "--keep-within=7d");
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class BackupExecutorTests : IDisposable
 
         outcome.Pruned.Should().BeTrue();
         (await Calls())[2][6..].Should().Equal(
-            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=", "--keep-last=1", "--keep-within=7d", "--prune", "--limit-upload=512");
+            "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=tags", "--keep-last=1", "--keep-within=7d", "--prune", "--limit-upload=512");
     }
 
     [Fact]

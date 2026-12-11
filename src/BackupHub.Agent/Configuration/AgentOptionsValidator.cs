@@ -115,6 +115,18 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("docker.allowExec and docker.allowStopContainers require docker.enabled.");
         }
 
+        foreach (var (tool, path) in options.Databases.Tools)
+        {
+            if (BackupHub.Agent.Databases.DatabaseTools.Parse(tool) is null)
+            {
+                failures.Add($"databases.tools: '{tool}' is not a known client ({string.Join(", ", BackupHub.Agent.Databases.DatabaseTools.Names)}).");
+            }
+            else if (!IsAbsoluteNormalized(path))
+            {
+                failures.Add($"databases.tools.{tool} must be the absolute path of the executable.");
+            }
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 

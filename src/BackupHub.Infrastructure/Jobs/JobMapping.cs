@@ -41,15 +41,21 @@ internal static class JobMapping
     }
 
     /// <summary>
-    /// Names a set of jobs: SHA-256 of the sorted (id, revision) pairs, 32 hexadecimal characters. Any change of a job
-    /// raises its revision; a job added or deleted changes the set. Nothing is stored for it.
+    /// Names a set of jobs and of the agent's database instances: SHA-256 of the sorted (id, revision) pairs, 32
+    /// hexadecimal characters. Any change of a job or an instance raises its revision; one added or deleted changes the
+    /// set. Without instances the value is the one of the jobs alone (05a-1). Nothing is stored for it.
     /// </summary>
-    public static string ScheduleRevision(IEnumerable<(Guid Id, int Revision)> jobs)
+    public static string ScheduleRevision(IEnumerable<(Guid Id, int Revision)> jobs, IEnumerable<(Guid Id, int Revision)>? instances = null)
     {
         var text = new StringBuilder();
         foreach (var (id, revision) in jobs.OrderBy(j => j.Id))
         {
             text.Append(id.ToString("D")).Append(':').Append(revision.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        }
+
+        foreach (var (id, revision) in (instances ?? []).OrderBy(i => i.Id))
+        {
+            text.Append("db:").Append(id.ToString("D")).Append(':').Append(revision.ToString(CultureInfo.InvariantCulture)).Append('\n');
         }
 
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()));

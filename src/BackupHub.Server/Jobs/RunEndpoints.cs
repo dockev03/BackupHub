@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
+using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
@@ -77,6 +78,7 @@ internal static class RunEndpoints
         IAgentCommands commands,
         ITenantContext tenant,
         IAuditLog audit,
+        IDatabaseInstances databases,
         CancellationToken cancellationToken)
     {
         if (!TryUserId(context, out var userId))
@@ -94,7 +96,9 @@ internal static class RunEndpoints
             return Problem(StatusCodes.Status409Conflict, RunErrorCodes.JobDisabled, "The job is disabled.");
         }
 
-        var request = new RunJobNowRequest(job);
+        // A database source carries its instance's parameters (06a-3); a path-only job needs none.
+        var instances = job.Sources.Any(s => s.InstanceId is not null) ? await databases.ListAsync(job.AgentId, cancellationToken) : [];
+        var request = new RunJobNowRequest(job, instances);
         var result = await commands.RunJobNowAsync(tenant.TenantId, job.AgentId, request, cancellationToken);
         var runId = result.Reply?.Status == AgentReplyStatus.Ok ? result.Reply.RunId : null;
         if (runId is { } accepted)
