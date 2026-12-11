@@ -97,6 +97,8 @@ restic ls <identifiant du snapshot> /srv/documents
 restic mount /mnt/restic
 ```
 
+Depuis l'interface (07a-2), l'agent restaure toujours dans un sous-dossier neuf de son `restoreDirectory` (`agent.json`), nommé `<aaaaMMjj-HHmmss UTC>-<8 caractères de l'identifiant de la restauration>`, avec l'arborescence d'origine en dessous ; il n'écrase jamais rien. La commande manuelle équivalente est la deuxième ci-dessus.
+
 Les chemins sont ceux des sources du job (chemins absolus de la machine d'origine). Sous Windows, un chemin `D:\Données` apparaît sous la forme `/D/Données` dans le snapshot.
 
 ## 5. Vérifier
