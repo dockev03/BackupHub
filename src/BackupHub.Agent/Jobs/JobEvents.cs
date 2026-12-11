@@ -55,6 +55,25 @@ public static class JobEvents
         return succeeded;
     }
 
+    /// <summary>The end of a database restore (06b): SUCCEEDED with the bytes restored and the duration, or FAILED with its message.</summary>
+    public static JobEvent RestoreFinished(Guid restoreId, Guid jobId, DateTimeOffset at, Databases.DatabaseRestoreOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (!outcome.Succeeded)
+        {
+            return Failed(restoreId, jobId, RunTrigger.DatabaseRestore, at, outcome.Message ?? "The restore failed.");
+        }
+
+        var succeeded = Event(restoreId, jobId, JobEventType.Succeeded, RunTrigger.DatabaseRestore, at);
+        succeeded.Summary = new RunSummary
+        {
+            TotalBytesProcessed = outcome.Bytes,
+            DurationMs = (long)Math.Round(Math.Max(0, outcome.Duration.TotalMilliseconds)),
+        };
+        succeeded.ErrorMessage = outcome.Message ?? string.Empty;
+        return succeeded;
+    }
+
     public static JobEvent Failed(Guid runId, Guid jobId, RunTrigger trigger, DateTimeOffset at, string message)
     {
         var failed = Event(runId, jobId, JobEventType.Failed, trigger, at);

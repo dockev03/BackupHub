@@ -15,6 +15,7 @@ public static class JobsServiceCollectionExtensions
     {
         services.AddScoped<IBackupJobs, EfBackupJobs>();
         services.AddScoped<IDatabaseInstances, EfDatabaseInstances>();
+        services.AddScoped<IDatabaseRestores, EfDatabaseRestores>();
         services.AddScoped<IRepositories, EfRepositories>();
         services.AddScoped<IJobSecrets, EfJobSecrets>();
         services.AddScoped<IJobRuns, EfJobRuns>();

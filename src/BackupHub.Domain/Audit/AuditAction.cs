@@ -149,4 +149,17 @@ public enum AuditAction
 
     /// <summary>A database instance was deleted. <c>Details.instanceId</c>.</summary>
     DatabaseInstanceDeleted,
+
+    /// <summary>
+    /// A user asked for a database restore (F22); <c>Success</c> is the agent's acceptance, false for a refusal (wrong
+    /// TOTP code, typed name, agent busy or offline). <c>Details.restoreId</c>, <c>sourceInstanceId</c>, <c>database</c>,
+    /// <c>snapshot</c>, <c>targetInstanceId</c>, <c>targetDatabase</c>, <c>overwrite</c>, <c>result</c> or <c>reason</c>.
+    /// </summary>
+    DatabaseRestoreRequested,
+
+    /// <summary>A database restore ended on the agent. <c>Details.restoreId</c>, <c>status</c>; <c>Success</c> for a success.</summary>
+    DatabaseRestoreFinished,
+
+    /// <summary>An agent asked for a restore's secrets (granted, or refused with <c>Details.reason</c>). <c>Details.restoreId</c>.</summary>
+    RestoreSecretsIssued,
 }

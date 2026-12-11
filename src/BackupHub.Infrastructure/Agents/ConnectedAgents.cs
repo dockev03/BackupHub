@@ -113,6 +113,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> RestoreDatabaseAsync(Guid tenantId, Guid agentId, RestoreDatabaseRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
     {
         ArgumentNullException.ThrowIfNull(correlationId);

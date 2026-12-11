@@ -124,6 +124,7 @@ public static class AgentHost
         services.AddSingleton<DockerDiscoverer>();
         services.AddSingleton<BackupHub.Agent.Databases.DatabaseTools>();
         services.AddSingleton<BackupHub.Agent.Databases.DatabaseDumper>();
+        services.AddSingleton<BackupHub.Agent.Databases.DatabaseRestorer>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<ResticVersionCheck>();

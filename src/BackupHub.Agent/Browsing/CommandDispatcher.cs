@@ -1,3 +1,4 @@
+using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
@@ -8,7 +9,7 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>,
+/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>, <c>RestoreDatabase</c>,
 /// <c>CancelRun</c> and <c>SyncSchedule</c> gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
 /// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
@@ -21,7 +22,8 @@ public sealed partial class CommandDispatcher(
     ScheduleState schedule,
     RepositoryStatsProbe stats,
     DockerDiscoverer docker,
-    ILogger<CommandDispatcher> logger) : IDisposable
+    ILogger<CommandDispatcher> logger,
+    DatabaseRestorer? restorer = null) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -32,7 +34,16 @@ public sealed partial class CommandDispatcher(
     /// <param name="secrets">Fetches a destination's secrets on the channel of the stream the message came from.</param>
     /// <param name="jobSecrets">Fetches a job's secrets on that same channel, for a run started here.</param>
     /// <returns>The response to send, or null when the message calls for none (<c>Welcome</c>, no correlation id).</returns>
-    public async Task<CommandResponse?> HandleAsync(ServerMessage message, IDestinationSecretsClient secrets, IJobSecretsClient jobSecrets, CancellationToken cancellationToken)
+    public Task<CommandResponse?> HandleAsync(ServerMessage message, IDestinationSecretsClient secrets, IJobSecretsClient jobSecrets, CancellationToken cancellationToken) =>
+        HandleAsync(message, secrets, jobSecrets, restoreSecrets: null, cancellationToken);
+
+    /// <param name="restoreSecrets">Fetches a restore's secrets on that same channel (06b); null: restores are refused.</param>
+    public async Task<CommandResponse?> HandleAsync(
+        ServerMessage message,
+        IDestinationSecretsClient secrets,
+        IJobSecretsClient jobSecrets,
+        IRestoreSecretsClient? restoreSecrets,
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
         if (message.PayloadCase == ServerMessage.PayloadOneofCase.Welcome)
@@ -55,6 +66,8 @@ public sealed partial class CommandDispatcher(
                 return CancelRun(response, message.CancelRun);
             case ServerMessage.PayloadOneofCase.SyncSchedule:
                 return SyncSchedule(response, message.SyncSchedule);
+            case ServerMessage.PayloadOneofCase.RestoreDatabase:
+                return StartRestore(response, message.RestoreDatabase, restoreSecrets);
             case ServerMessage.PayloadOneofCase.DiscoverDocker when !docker.Enabled:
                 LogDockerDisabled(logger);
                 return Fail(response, ResponseStatus.ErrorDisabled, "The Docker integration is disabled in the agent's configuration.");
@@ -163,6 +176,35 @@ public sealed partial class CommandDispatcher(
         return response;
     }
 
+    /// <summary>
+    /// A database restore (06b) takes the run slot. The request is checked here (forms only: a refusal costs nothing);
+    /// what the local configuration allows is checked by the restorer, and a refusal there ends with FAILED, before
+    /// any secret is asked.
+    /// </summary>
+    private CommandResponse StartRestore(CommandResponse response, RestoreDatabase message, IRestoreSecretsClient? restoreSecrets)
+    {
+        if (restorer is null || restoreSecrets is null)
+        {
+            return Fail(response, ResponseStatus.ErrorUnsupported, "Database restores are not available on this agent.");
+        }
+
+        if (DatabaseRestoreRequest.TryCreate(message, out var error) is not { } request)
+        {
+            LogRestoreInvalid(logger, error);
+            return Fail(response, ResponseStatus.ErrorInvalid, error);
+        }
+
+        if (!runs.TryStartRestore(request.RestoreId, request.JobId, cancellation => restorer.RunAsync(request, restoreSecrets, cancellation)))
+        {
+            LogRestoreRefused(logger, request.RestoreId);
+            return Fail(response, ResponseStatus.ErrorBusy, "A run or a restore is already in progress on this agent.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.RunAccepted = new RunAccepted { RunId = request.RestoreId.ToString("D") };
+        return response;
+    }
+
     private CommandResponse CancelRun(CommandResponse response, CancelRun request)
     {
         if (!Guid.TryParseExact(request.RunId, "D", out var runId))
@@ -213,6 +255,12 @@ public sealed partial class CommandDispatcher(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run of job {JobId} refused: a run is already in progress")]
     private static partial void LogRunRefused(ILogger logger, Guid jobId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Restore request refused: {Reason}")]
+    private static partial void LogRestoreInvalid(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restore {RestoreId} refused: a run or a restore is already in progress")]
+    private static partial void LogRestoreRefused(ILogger logger, Guid restoreId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Schedule revision {Revision} received ({Jobs} jobs)")]
     private static partial void LogScheduleReceived(ILogger logger, string revision, int jobs);

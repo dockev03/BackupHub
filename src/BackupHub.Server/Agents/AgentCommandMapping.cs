@@ -54,6 +54,21 @@ internal static class AgentCommandMapping
             CorrelationId = outgoing.CorrelationId,
             CancelRun = new CancelRun { RunId = cancel.RunId.ToString() },
         },
+        RestoreDatabaseRequest restore => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            RestoreDatabase = new RestoreDatabase
+            {
+                RestoreId = restore.RestoreId.ToString("D"),
+                JobId = restore.JobId.ToString("D"),
+                SourceInstanceId = restore.SourceInstanceId.ToString("D"),
+                Database = restore.Database,
+                Snapshot = restore.Snapshot,
+                Target = ToParameters(restore.Target, new DatabaseSource { InstanceId = restore.Target.Id.ToString("D") }),
+                TargetDatabase = restore.TargetDatabase,
+                Overwrite = restore.Overwrite,
+            },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
 
@@ -119,11 +134,12 @@ internal static class AgentCommandMapping
         var instanceId = source.InstanceId ?? Guid.Empty;
         var message = new DatabaseSource { InstanceId = instanceId.ToString("D") };
         message.Databases.Add(source.Databases ?? []);
-        if (!instances.TryGetValue(instanceId, out var instance))
-        {
-            return message;
-        }
+        return instances.TryGetValue(instanceId, out var instance) ? ToParameters(instance, message) : message;
+    }
 
+    /// <summary>The instance's parameters in <paramref name="message"/>: never its password, only whether one is stored (S5, S9).</summary>
+    private static DatabaseSource ToParameters(DatabaseInstanceDto instance, DatabaseSource message)
+    {
         message.Engine = instance.Engine switch
         {
             Domain.Databases.DatabaseEngine.MariaDb => DbEngine.Mariadb,

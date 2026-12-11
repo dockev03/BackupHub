@@ -429,7 +429,10 @@
       "DockerDiscoveryRequested": "Agent Docker discovery requested",
       "DatabaseInstanceCreated": "Database instance created",
       "DatabaseInstanceUpdated": "Database instance changed",
-      "DatabaseInstanceDeleted": "Database instance deleted"
+      "DatabaseInstanceDeleted": "Database instance deleted",
+      "DatabaseRestoreRequested": "Database restore requested",
+      "DatabaseRestoreFinished": "Database restore finished",
+      "RestoreSecretsIssued": "Restore secrets issued to an agent"
     },
     "total_one": "{{count}} event"
   },

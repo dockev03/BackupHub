@@ -96,6 +96,71 @@ public sealed partial class RunCoordinator(
         }
     }
 
+    /// <summary>
+    /// Starts a database restore (06b) in the run slot unless a run or another restore is in progress: STARTED, then
+    /// SUCCEEDED, FAILED or CANCELLED, with the restore's id as run id and the trigger <c>DATABASE_RESTORE</c>. No hook,
+    /// nothing in the local history. <see cref="TryCancel"/> stops it like a run.
+    /// </summary>
+    /// <param name="restore">The restore itself; it throws <see cref="OperationCanceledException"/> when cancelled.</param>
+    /// <returns>False when the agent is busy or stopping.</returns>
+    public bool TryStartRestore(Guid restoreId, Guid jobId, Func<CancellationToken, Task<Databases.DatabaseRestoreOutcome>> restore)
+    {
+        ArgumentNullException.ThrowIfNull(restore);
+        lock (_gate)
+        {
+            if (_current is not null || _stopping)
+            {
+                return false;
+            }
+
+            var run = new ActiveRun(restoreId, new CancellationTokenSource());
+            _current = run;
+            run.Completion = Task.Run(() => RestoreAsync(run, jobId, restore), CancellationToken.None);
+            LogRestoreStarted(logger, restoreId, jobId);
+            return true;
+        }
+    }
+
+    private async Task RestoreAsync(ActiveRun run, Guid jobId, Func<CancellationToken, Task<Databases.DatabaseRestoreOutcome>> restore)
+    {
+        var cancellation = run.Cancellation.Token;
+        try
+        {
+            events.Publish(JobEvents.Started(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow()));
+            JobEvent final;
+            try
+            {
+                var outcome = await restore(cancellation);
+                final = JobEvents.RestoreFinished(run.RunId, jobId, timeProvider.GetUtcNow(), outcome);
+            }
+            catch (Exception e) when (cancellation.IsCancellationRequested
+                && e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
+            {
+                final = JobEvents.Cancelled(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow());
+            }
+#pragma warning disable CA1031 // A restore always ends with an event; the details stay in the agent's log.
+            catch (Exception e)
+#pragma warning restore CA1031
+            {
+                final = JobEvents.Failed(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow(), "The restore failed on the agent.");
+                LogCrashed(logger, jobId, run.RunId, e);
+            }
+
+            LogFinished(logger, jobId, run.RunId, final.Type);
+            events.Publish(final);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _current = null;
+                run.Cancellation.Dispose();
+            }
+
+            RunEnded?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
     /// <summary>Each run, or once a week per job (the default): a prune rewrites packs and costs a lot on Google Drive.</summary>
     private bool PruneDue(Guid jobId, RetentionPolicy? policy, DateTimeOffset now) =>
         policy?.PruneMode == PruneMode.EachRun
@@ -304,6 +369,9 @@ public sealed partial class RunCoordinator(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}: run {RunId} started ({Trigger})")]
     private static partial void LogStarted(ILogger logger, Guid jobId, Guid runId, RunTrigger trigger);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Database restore {RestoreId} from the repository of job {JobId} started")]
+    private static partial void LogRestoreStarted(ILogger logger, Guid restoreId, Guid jobId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run {RunId}: upload limited to {KiBPerSecond} KiB/s")]
     private static partial void LogUploadLimit(ILogger logger, Guid runId, int kiBPerSecond);

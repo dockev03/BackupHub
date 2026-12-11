@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
+using BackupHub.Application.Databases;
 using BackupHub.Application.Destinations;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
@@ -15,6 +16,7 @@ using BackupHub.Infrastructure.Destinations;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
+using DatabaseRestoreStatus = BackupHub.Domain.Databases.DatabaseRestoreStatus;
 using DiskUsage = BackupHub.Domain.Agents.DiskUsage;
 
 namespace BackupHub.Server.Agents;
@@ -41,6 +43,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IRunLiveEvents runEvents,
     IRepositoryStatsRequests statsRequests,
     IAuditLog audit,
+    IDatabaseRestores restores,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
@@ -138,8 +141,11 @@ internal sealed partial class AgentGatewayGrpcService(
 
                             if (Guid.TryParse(message.Heartbeat.RunningRunId, out var runningRunId))
                             {
-                                // News of the running run: it is not lost.
-                                await jobRuns.ReportRunningAsync(agentId, runningRunId, stream.Token);
+                                // News of the running run, or of the restore in the run slot (06b): it is not lost.
+                                if (!await restores.ReportRunningAsync(agentId, runningRunId, stream.Token))
+                                {
+                                    await jobRuns.ReportRunningAsync(agentId, runningRunId, stream.Token);
+                                }
                             }
 
                             break;
@@ -315,6 +321,64 @@ internal sealed partial class AgentGatewayGrpcService(
     }
 
     /// <summary>
+    /// The secrets of a database restore (06b): granted only for a pending or running restore of the calling agent, with
+    /// the repository of its job and the stored password of its target instance only. Every call is audited.
+    /// </summary>
+    public override async Task<GetJobSecretsResponse> GetRestoreSecrets(GetRestoreSecretsRequest request, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(context);
+        var (owner, _) = Authenticated(context);
+        tenantScope.Enter(owner.TenantId);
+
+        if (request.RestoreId.Length > RunIdMaxLength || !Guid.TryParse(request.RestoreId, out var restoreId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid restore id."));
+        }
+
+        var result = await restores.GetSecretsAsync(owner.AgentId, restoreId, context.CancellationToken);
+        var details = new Dictionary<string, string> { ["restoreId"] = restoreId.ToString() };
+        if (result.Reason is { } reason)
+        {
+            details["reason"] = reason;
+        }
+
+        await audit.WriteAsync(
+            new AuditEvent(AuditAction.RestoreSecretsIssued, result.Outcome == JobSecretsOutcome.Granted)
+            {
+                AgentId = owner.AgentId,
+                Target = restoreId.ToString(),
+                Details = details,
+            },
+            CancellationToken.None);
+        switch (result.Outcome)
+        {
+            case JobSecretsOutcome.Granted:
+                break;
+            case JobSecretsOutcome.Denied:
+                LogRestoreSecretsRefused(logger, owner.AgentId, restoreId);
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "No such restore waits for this agent."));
+            default:
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "The restore cannot run: its repository or target is not usable."));
+        }
+
+        var secrets = result.Secrets!;
+        LogRestoreSecretsIssued(logger, owner.AgentId, restoreId);
+        var response = new GetJobSecretsResponse { ResticPassword = secrets.ResticPassword, Repository = secrets.Repository };
+        foreach (var (name, value) in secrets.RcloneEnvironment)
+        {
+            response.RcloneEnv[name] = value;
+        }
+
+        foreach (var (instanceId, password) in secrets.DatabasePasswords ?? new Dictionary<Guid, string>())
+        {
+            response.DatabasePasswords[instanceId.ToString("D")] = password;
+        }
+
+        return response;
+    }
+
+    /// <summary>
     /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
     /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
     /// </summary>
@@ -453,6 +517,12 @@ internal sealed partial class AgentGatewayGrpcService(
             return;
         }
 
+        if (jobEvent.Trigger == Contracts.V1.RunTrigger.DatabaseRestore)
+        {
+            await HandleRestoreEventAsync(agentId, runId, jobId, jobEvent, cancellationToken);
+            return;
+        }
+
         if (jobEvent.Type == JobEventType.Progress)
         {
             LogJobProgress(logger, agentId, jobId, runId);
@@ -488,6 +558,45 @@ internal sealed partial class AgentGatewayGrpcService(
                 statsRequests.Request(tenantId, jobId);
             }
         }
+    }
+
+    /// <summary>
+    /// An event of a database restore (06b): the run id is the restore's. Recorded idempotently on the restore of this
+    /// agent and job only; progress is not stored. Neither the message nor the figures are logged.
+    /// </summary>
+    private async Task HandleRestoreEventAsync(Guid agentId, Guid restoreId, Guid jobId, JobEvent jobEvent, CancellationToken cancellationToken)
+    {
+        if (jobEvent.Type == JobEventType.Progress)
+        {
+            return;
+        }
+
+        var status = jobEvent.Type switch
+        {
+            JobEventType.Started => DatabaseRestoreStatus.Running,
+            JobEventType.Succeeded => DatabaseRestoreStatus.Succeeded,
+            JobEventType.Failed => DatabaseRestoreStatus.Failed,
+            _ => DatabaseRestoreStatus.Cancelled,
+        };
+        var summary = status == DatabaseRestoreStatus.Succeeded ? jobEvent.Summary : null;
+        var recorded = await restores.RecordEventAsync(
+            agentId,
+            new DatabaseRestoreEvent(
+                restoreId,
+                jobId,
+                status,
+                jobEvent.TimestampUnixMs,
+                summary?.TotalBytesProcessed,
+                summary?.DurationMs,
+                status is DatabaseRestoreStatus.Failed or DatabaseRestoreStatus.Succeeded ? jobEvent.ErrorMessage : null),
+            cancellationToken);
+        if (recorded == RunEventOutcome.Refused)
+        {
+            LogRefusedJobEvent(logger, agentId, jobId, restoreId);
+            return;
+        }
+
+        LogRestoreEvent(logger, agentId, restoreId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
     }
 
     private static JobRunEvent ToRunEvent(Guid runId, Guid jobId, JobEvent jobEvent)
@@ -550,6 +659,15 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of job {JobId}, which is not one of its jobs: refused")]
     private static partial void LogJobSecretsRefused(ILogger logger, Guid agentId, Guid jobId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} received the secrets of database restore {RestoreId}")]
+    private static partial void LogRestoreSecretsIssued(ILogger logger, Guid agentId, Guid restoreId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of database restore {RestoreId}, which does not wait for it: refused")]
+    private static partial void LogRestoreSecretsRefused(ILogger logger, Guid agentId, Guid restoreId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}: database restore {RestoreId} {Type} (already known: {Replayed})")]
+    private static partial void LogRestoreEvent(ILogger logger, Guid agentId, Guid restoreId, JobEventType type, bool replayed);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}, job {JobId}: run {RunId} {Type} (already known: {Replayed})")]
     private static partial void LogJobEvent(ILogger logger, Guid agentId, Guid jobId, Guid runId, JobEventType type, bool replayed);

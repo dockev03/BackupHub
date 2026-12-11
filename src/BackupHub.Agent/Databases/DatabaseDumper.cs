@@ -47,27 +47,10 @@ public sealed partial class DatabaseDumper(
         ArgumentNullException.ThrowIfNull(target);
         if (target.Mode == DbAccessMode.DockerContainer)
         {
-            var settings = options.Value.Docker;
-            if (!settings.Enabled || !settings.AllowExec)
-            {
-                return $"The database instance {target.InstanceId} is in a container, but docker.enabled and docker.allowExec are not both set in agent.json.";
-            }
-
-            var container = registry.Find(target.ContainerId!);
-            if (container is null)
-            {
-                return $"The container of database instance {target.InstanceId} is not in the agent's last Docker discovery: run a discovery.";
-            }
-
-            if (container.Engine != target.Engine)
-            {
-                return $"The container of database instance {target.InstanceId} runs another engine than the instance says.";
-            }
-
-            return docker.ExecutablePath() is null ? "The docker command line was not found: set docker.path in agent.json." : null;
+            return CheckContainer(target);
         }
 
-        var missing = DumpCommands.HostTools(target).Distinct().Where(tool => tools.PathOf(tool) is null).Select(DatabaseTools.Name).ToArray();
+        var missing = MissingTools(DumpCommands.HostTools(target));
         return missing.Length == 0
             ? null
             : $"The database instance {target.InstanceId} needs {string.Join(", ", missing)} on this host: install the client or set databases.tools in agent.json.";
@@ -78,25 +61,10 @@ public sealed partial class DatabaseDumper(
     public async Task<DumpPlanning> PlanAsync(DatabaseTarget target, string? storedPassword, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
-        DatabaseCredentials credentials;
-        if (target.CredentialsFromContainer)
+        var resolved = await ResolveCredentialsAsync(target, storedPassword, cancellationToken);
+        if (resolved.Credentials is not { } credentials)
         {
-            var read = await ReadContainerCredentialsAsync(target, cancellationToken);
-            if (read.Credentials is null)
-            {
-                return new DumpPlanning([], 0, [], read.Error);
-            }
-
-            credentials = read.Credentials;
-        }
-        else
-        {
-            if (target.HasPassword && storedPassword is null)
-            {
-                return new DumpPlanning([], 0, [], $"The server did not send the password of database instance {target.InstanceId}.");
-            }
-
-            credentials = new DatabaseCredentials(target.Username ?? DumpCommands.DefaultUser(target.Engine), target.HasPassword ? storedPassword : null);
+            return new DumpPlanning([], 0, [], resolved.Error);
         }
 
         IReadOnlyList<string> secrets = credentials.Password is { } password ? [password] : [];
@@ -140,9 +108,58 @@ public sealed partial class DatabaseDumper(
         return new DumpPlanning(plans, skipped, secrets);
     }
 
-    private string Executable(DatabaseTarget target, DatabaseTool tool) =>
+    /// <summary>
+    /// The user and password to connect with: read in the container, or the user typed on the instance (else the
+    /// engine's administrator) with the stored password. Null credentials with an error when they cannot be had.
+    /// </summary>
+    public async Task<(DatabaseCredentials? Credentials, string? Error)> ResolveCredentialsAsync(DatabaseTarget target, string? storedPassword, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.CredentialsFromContainer)
+        {
+            return await ReadContainerCredentialsAsync(target, cancellationToken);
+        }
+
+        if (target.HasPassword && storedPassword is null)
+        {
+            return (null, $"The server did not send the password of database instance {target.InstanceId}.");
+        }
+
+        return (new DatabaseCredentials(target.Username ?? DumpCommands.DefaultUser(target.Engine), target.HasPassword ? storedPassword : null), null);
+    }
+
+    /// <summary>What the local configuration refuses for a target in a container; null when docker exec may run there. Starts nothing.</summary>
+    public string? CheckContainer(DatabaseTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        var settings = options.Value.Docker;
+        if (!settings.Enabled || !settings.AllowExec)
+        {
+            return $"The database instance {target.InstanceId} is in a container, but docker.enabled and docker.allowExec are not both set in agent.json.";
+        }
+
+        var container = registry.Find(target.ContainerId!);
+        if (container is null)
+        {
+            return $"The container of database instance {target.InstanceId} is not in the agent's last Docker discovery: run a discovery.";
+        }
+
+        if (container.Engine != target.Engine)
+        {
+            return $"The container of database instance {target.InstanceId} runs another engine than the instance says.";
+        }
+
+        return docker.ExecutablePath() is null ? "The docker command line was not found: set docker.path in agent.json." : null;
+    }
+
+    /// <summary>The docker CLI in a container, the client on the host otherwise; both checked beforehand.</summary>
+    public string Executable(DatabaseTarget target, DatabaseTool tool) =>
         (target.Mode == DbAccessMode.DockerContainer ? docker.ExecutablePath() : tools.PathOf(tool))
         ?? throw new InvalidOperationException("A client checked by CheckLocally is gone.");
+
+    /// <summary>The clients missing on the host among <paramref name="needed"/>, by name.</summary>
+    public string[] MissingTools(IEnumerable<DatabaseTool> needed) =>
+        needed.Distinct().Where(tool => tools.PathOf(tool) is null).Select(DatabaseTools.Name).ToArray();
 
     private async Task<(DatabaseCredentials? Credentials, string? Error)> ReadContainerCredentialsAsync(DatabaseTarget target, CancellationToken cancellationToken)
     {

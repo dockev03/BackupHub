@@ -65,6 +65,22 @@ public sealed record GetRepositoryStatsRequest(Guid JobId) : AgentRequest;
 /// </summary>
 public sealed record DiscoverDockerRequest : AgentRequest;
 
+/// <summary>
+/// Restore one database snapshot into an instance of the agent (<c>RestoreDatabase</c>, 06b, F22). Parameters only,
+/// never a secret (S5, S9): the agent fetches them with <c>GetRestoreSecrets</c>. Answered by <c>RunAccepted</c> with
+/// <see cref="RestoreId"/>, then by the events of the run slot.
+/// </summary>
+/// <param name="Target">The target instance, whose parameters go in the request.</param>
+public sealed record RestoreDatabaseRequest(
+    Guid RestoreId,
+    Guid JobId,
+    Guid SourceInstanceId,
+    string Database,
+    string Snapshot,
+    DatabaseInstanceDto Target,
+    string TargetDatabase,
+    bool Overwrite) : AgentRequest;
+
 /// <summary>What the agent found; never a value of a container's environment variable (S9).</summary>
 public sealed record DockerDiscoveryReply(
     string DockerVersion,
@@ -159,7 +175,9 @@ public sealed record AgentReply(
 
         if (RunId is { } runId)
         {
-            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null && Docker is null;
+            // A restore runs under the id the server chose: the agent echoes it.
+            var expected = request is RunJobNowRequest || (request is RestoreDatabaseRequest restore && runId == restore.RestoreId);
+            return expected && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null && Docker is null;
         }
 
         if (Stats is not null)
@@ -244,6 +262,9 @@ public interface IAgentCommands
 
     /// <summary>Waits <c>DockerDiscoveryTimeout</c>: the agent runs a few docker commands, each bounded.</summary>
     Task<AgentCommandResult> DiscoverDockerAsync(Guid tenantId, Guid agentId, DiscoverDockerRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Answered at once by the agent (<c>RunAccepted</c> or a refusal): the restore goes on and reports by events.</summary>
+    Task<AgentCommandResult> RestoreDatabaseAsync(Guid tenantId, Guid agentId, RestoreDatabaseRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

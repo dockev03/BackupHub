@@ -145,7 +145,8 @@ public static class DumpCommands
     /// otherwise the client on the host. The password goes in <see cref="DatabaseCommand.Environment"/> only.
     /// </summary>
     /// <param name="executable">The docker CLI in a container, the client on the host otherwise.</param>
-    public static DatabaseCommand Command(DatabaseTarget target, DatabaseTool tool, IReadOnlyList<string> toolArguments, string? password, string executable)
+    /// <param name="readsInput">The client reads the standard input (a restore, 06b): <c>docker exec --interactive</c> passes it on.</param>
+    public static DatabaseCommand Command(DatabaseTarget target, DatabaseTool tool, IReadOnlyList<string> toolArguments, string? password, string executable, bool readsInput = false)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(toolArguments);
@@ -168,6 +169,11 @@ public static class DumpCommands
 
         // Without a value, --env takes the variable from docker's own environment: the password is never an argument.
         List<string> arguments = ["exec"];
+        if (readsInput)
+        {
+            arguments.Add("--interactive");
+        }
+
         if (password is not null)
         {
             arguments.AddRange(["--env", variable]);
@@ -190,7 +196,7 @@ public static class DumpCommands
     /// <summary>The tag naming the database of the snapshot: <c>bh-db:&lt;instance&gt;/&lt;base&gt;</c>.</summary>
     public static string DatabaseTag(Guid instanceId, string database) => $"bh-db:{instanceId:D}/{database}";
 
-    private static List<string> MySqlConnection(DatabaseTarget target, DatabaseCredentials credentials)
+    internal static List<string> MySqlConnection(DatabaseTarget target, DatabaseCredentials credentials)
     {
         List<string> arguments = [$"--user={credentials.User}"];
         switch (target.Mode)
@@ -209,7 +215,7 @@ public static class DumpCommands
         return arguments;
     }
 
-    private static List<string> PostgresConnection(DatabaseTarget target, DatabaseCredentials credentials)
+    internal static List<string> PostgresConnection(DatabaseTarget target, DatabaseCredentials credentials)
     {
         List<string> arguments = [$"--username={credentials.User}", "--no-password"];
         switch (target.Mode)
