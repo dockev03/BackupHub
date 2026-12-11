@@ -112,7 +112,7 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | AgentId / DestinationId | uuid | fixés à la création |
 | Name | text | 1 à 64 caractères, unique par agent (sans tenir compte de la casse) |
 | Enabled | bool | |
-| Sources | jsonb | 1 à 64 sources typées (06a-1) : `[{"type":"path","path":"/srv"}]`. `path` : chemin absolu canonique, dans `Agent.AllowedRoots`. Les types `database` (06a-3) et `composeProject` (06c) s'ajoutent au même tableau |
+| Sources | jsonb | 1 à 64 sources typées (06a-1) : `[{"type":"path","path":"/srv"}]`. `path` : chemin absolu canonique, dans `Agent.AllowedRoots`. Les types `database` (06a-3, `instanceId`, `databases`) et `compose` (06c, `project`, `includeEnvFiles`) s'ajoutent au même tableau |
 | Excludes | text[] | 0 à 128 motifs restic |
 | Bandwidth | jsonb? | limite d'envoi (F12, 04d-2), null = illimité : limite par défaut en Kio/s (null = illimitée), fuseau IANA (défaut `Europe/Paris`), 0 à 16 plages `{ début, fin, jours, limite? }` (voir ci-dessous) |
 | Cron | text? | 5 champs (Cronos, format standard), 128 caractères au plus, 5 minutes au moins entre deux exécutions ; null = job manuel (05a-1) |
@@ -122,6 +122,8 @@ Créé avec le premier job d'un couple (agent, destination), jamais supprimé pa
 | PruneMode | text | `Weekly` (défaut) ou `EachRun` : fréquence du `prune` après `forget` (05a-1) |
 | PreHook / PostHook | text? | nom d'un hook présent dans `Agent.AvailableHooks` (64 caractères au plus) ; 05b |
 | ContinueOnPreHookFailure | bool | sauvegarder malgré l'échec du pré-hook ; 05b |
+| ConsistencyProject | text? | projet Compose arrêté pendant la sauvegarde (F04, 06c), 128 caractères au plus ; null = aucun |
+| ConsistencyMaxStopSeconds | int | durée maximale d'arrêt, 60 à 21 600 s (défaut 1 800) ; 0 sans projet (06c) |
 | Revision | int | 1 à la création, incrémenté à chaque modification |
 | CreatedAt / UpdatedAt | timestamptz | |
 

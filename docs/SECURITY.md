@@ -122,7 +122,8 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Au moment d'un dump en mode « identifiants du conteneur » seulement (06a-3), un second modèle d'`inspect` figé lit la **valeur** d'une liste fermée de variables du moteur (par exemple `MARIADB_USER`, `MARIADB_PASSWORD`, `POSTGRES_PASSWORD`). La valeur n'est ni journalisée ni envoyée au serveur ; elle passe à `docker exec --env MYSQL_PWD` (ou `PGPASSWORD`) **sans valeur** sur la ligne de commande, par l'environnement du processus `docker`. Les variantes `_FILE` sont refusées avec un message clair.
 - Un conteneur n'est ciblé que s'il figure dans le registre local de la dernière découverte, avec le même moteur, et seulement si `docker.enabled` et `docker.allowExec` sont activés.
 - `docker exec` limité aux binaires de dump et de restauration des moteurs connus : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql`, `pg_restore` (06b). `--interactive` n'est ajouté que pour le client qui lit le flux d'une restauration.
-- Arrêt de stack : redémarrage garanti dans un `finally`, durée d'arrêt maximale bornée.
+- Arrêt de stack (06c) : seulement si `docker.enabled` et `docker.allowStopContainers` sont activés localement, pour un projet du registre de la dernière découverte, dont seuls les conteneurs en cours d'exécution portant son label sont arrêtés (`docker stop`) puis redémarrés (`docker start`) ; redémarrage garanti dans un `finally` (succès, échec, annulation, arrêt de l'agent), et au démarrage de l'agent s'il a été tué entre-temps (`docker-stopped.json`, relu avec les mêmes contrôles) ; durée d'arrêt maximale bornée (60 s à 6 h), au-delà redémarrage forcé et run en échec.
+- Source `ComposeProject` (06c) : le serveur n'envoie que le nom du projet ; le dossier vient du registre local de l'agent et reste soumis aux racines et exclusions (S4).
 
 ### S11. Mise à jour des agents
 

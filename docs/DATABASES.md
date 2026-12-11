@@ -25,7 +25,7 @@ Un job contient une liste de sources typées :
 | `Database` | Référence à une instance de base + liste de bases (ou « toutes ») |
 | `ComposeProject` | Configuration d'un projet Docker Compose (F05) |
 
-Les sources `Database` produisent un snapshot par base, tagué `bh-job:<jobId>`, `bh-db:<instance>/<base>`, ce qui simplifie la restauration ciblée.
+Les sources `Database` produisent un snapshot par base, tagué `bh-job:<jobId>`, `bh-db:<instance>/<base>`, ce qui simplifie la restauration ciblée. Les sources `ComposeProject` produisent un snapshot par projet, tagué `bh-job:<jobId>`, `bh-compose:<projet>` (06c).
 
 ## Instances de bases
 
@@ -109,9 +109,26 @@ Option d'un job portant sur les volumes d'un projet Compose : arrêter les conte
 - Durée maximale d'arrêt configurable ; au-delà, redémarrage forcé et run en échec.
 - Une sauvegarde de base en flux est toujours préférable quand elle suffit ; l'UI le rappelle.
 
+### Mise en oeuvre (06c)
+
+- **Réglage du job.** `dockerConsistency: { "project": "shop", "maxStopSeconds": 1800 }` (absent ou `null` : rien n'est arrêté). Le projet doit figurer dans la dernière découverte de l'agent (400 `compose_project_unknown`, `projects`) ; `maxStopSeconds` va de 60 à 21 600 (défaut 1 800). Le serveur n'envoie que le nom du projet (`JobDefinition.docker_consistency`).
+- **Contrôles de l'agent avant les secrets.** `docker.enabled` et `docker.allowStopContainers` dans `agent.json`, nom de projet valide, projet présent dans le registre local de la dernière découverte (`docker-containers.json`), durée dans les bornes. Tout refus fait échouer le run sans rien lancer.
+- **Arrêt.** `docker ps --quiet --no-trunc --filter label=com.docker.compose.project=<projet>` liste les conteneurs **en cours d'exécution** du projet, puis `docker stop -t 10 <ids>`. Pas de `docker compose stop` (décision 06c) : le plugin Compose peut manquer et il lirait les fichiers du projet ; seuls les conteneurs arrêtés par l'agent sont redémarrés. Un projet sans conteneur en cours d'exécution n'est ni arrêté ni redémarré.
+- **Ordre du run.** pré-hook, dumps des bases (les conteneurs tournent encore), arrêt, sauvegarde des chemins et des sources Compose, redémarrage, rétention, post-hook. Sans arrêt, l'ordre reste : chemins, sources Compose, bases.
+- **Redémarrage garanti.** `docker start <ids>` dans un `finally`, du plus ancien au plus récent (approximation de l'ordre `depends_on`, qui n'est pas respecté exactement), deux tentatives, sans dépendre de l'annulation du run : après un succès, un échec, une annulation ou l'arrêt de l'agent (qui annule le run). Un redémarrage qui échoue fait échouer le run, son message en tête, et est journalisé en erreur.
+- **Agent tué pendant l'arrêt.** Les identifiants sont écrits dans `docker-stopped.json` (dossier de données) **avant** l'arrêt et effacés après le redémarrage ; au démarrage suivant, l'agent redémarre les conteneurs listés avant tout run. Le fichier est relu avec les mêmes contrôles (identifiants complets, nom de projet) : il ne peut que redémarrer des conteneurs.
+- **Durée maximale.** Comptée depuis l'arrêt ; au-delà, restic est arrêté, les conteneurs redémarrent et le run échoue (« stayed stopped longer than N s »).
+
 ## Configuration des stacks (F05)
 
 Pour chaque projet Compose découvert : sauvegarde du dossier `working_dir` (compose, fichiers de config). Les fichiers `.env` sont **inclus par défaut** (les données sont chiffrées par Restic) avec une option pour les exclure.
+
+### Mise en oeuvre (06c)
+
+- **Source.** `{ "type": "compose", "project": "shop", "includeEnvFiles": true }` (`includeEnvFiles` absent : vrai), un projet par source. Le serveur exige le projet dans la dernière découverte de l'agent, avec un dossier connu, canonique et dans les racines de l'agent (400 `compose_project_unknown`) ; l'agent reçoit le **nom** seulement.
+- **Agent.** `docker.enabled` exigé (aucune commande Docker n'est lancée pour une source seule) ; le dossier vient du registre local de la dernière découverte, jamais du serveur, et passe par les mêmes contrôles qu'une source chemin (racines, exclusions, liens résolus). Tout refus a lieu avant les secrets.
+- **Snapshot.** Un par projet : `restic backup --tag bh-job:<job> --tag bh-compose:<projet> --exclude=<données de l'agent> [--limit-upload=N] [exclusions du job] [--exclude=<dossier>/**/.env --exclude=<dossier>/**/.env.*] -- <dossier>`. Les exclusions `.env` visent ce dossier seulement (fichiers `.env` et `.env.*` à toute profondeur ; `app.env` reste). Un dossier qui contient `*`, `?`, `[` (ou `\` hors Windows) ne peut pas exclure ses `.env` : le run est refusé plutôt que de produire un motif faux.
+- **Registre.** `docker-containers.json` garde aussi les projets (nom, dossier) depuis 06c ; un registre plus ancien n'en a pas : refaire une découverte.
 
 ## Restauration d'une base (F22)
 
