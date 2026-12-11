@@ -795,7 +795,11 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
     // Run now: the database is dumped first, the project stopped for the files, then started again.
     await card.getByRole('button', { name: 'Exécuter maintenant le job Bases E2E' }).click()
     await page.getByRole('link', { name: 'Exécutions' }).click()
-    await expect(page.getByTestId('run-row').first().getByText('Réussie')).toBeVisible({ timeout: 60_000 })
+    // The row of this job: the page may load before the run exists, the first row then being an older run.
+    const run = page
+      .getByTestId('run-row')
+      .filter({ has: page.getByRole('button', { name: 'Bases E2E', exact: true }) })
+    await expect(run.first().getByText('Réussie')).toBeVisible({ timeout: 60_000 })
     const calls = docker.calls()
     const stop = calls.findIndex((c) => c.startsWith('stop'))
     const start = calls.findIndex((c) => c.startsWith('start'))
