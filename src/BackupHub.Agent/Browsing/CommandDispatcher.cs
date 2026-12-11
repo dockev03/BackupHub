@@ -2,6 +2,7 @@ using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Snapshots;
 using BackupHub.Contracts.V1;
 using Microsoft.Extensions.Logging;
 
@@ -10,7 +11,8 @@ namespace BackupHub.Agent.Browsing;
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
 /// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>, <c>RestoreDatabase</c>,
-/// <c>CancelRun</c> and <c>SyncSchedule</c> gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
+/// <c>CancelRun</c>, <c>SyncSchedule</c> and the snapshot readings (<c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
+/// <c>DiffSnapshots</c>, 07a-1) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
 /// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
@@ -23,7 +25,8 @@ public sealed partial class CommandDispatcher(
     RepositoryStatsProbe stats,
     DockerDiscoverer docker,
     ILogger<CommandDispatcher> logger,
-    DatabaseRestorer? restorer = null) : IDisposable
+    DatabaseRestorer? restorer = null,
+    SnapshotReader? snapshots = null) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -74,7 +77,9 @@ public sealed partial class CommandDispatcher(
         }
 
         if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination
-            or ServerMessage.PayloadOneofCase.GetRepositoryStats or ServerMessage.PayloadOneofCase.DiscoverDocker))
+            or ServerMessage.PayloadOneofCase.GetRepositoryStats or ServerMessage.PayloadOneofCase.DiscoverDocker
+            or ServerMessage.PayloadOneofCase.ListSnapshots or ServerMessage.PayloadOneofCase.ListSnapshotDirectory
+            or ServerMessage.PayloadOneofCase.DiffSnapshots))
         {
             // An unknown oneof case reads as None: the server speaks a newer protocol, or something is wrong.
             LogUnsupported(logger, message.PayloadCase);
@@ -108,6 +113,13 @@ public sealed partial class CommandDispatcher(
                 }
 
                 await stats.GetAsync(response, jobId, jobSecrets, cancellationToken);
+                return response;
+            }
+
+            if (message.PayloadCase is ServerMessage.PayloadOneofCase.ListSnapshots or ServerMessage.PayloadOneofCase.ListSnapshotDirectory
+                or ServerMessage.PayloadOneofCase.DiffSnapshots)
+            {
+                await ReadSnapshotsAsync(response, message, jobSecrets, cancellationToken);
                 return response;
             }
 
@@ -147,6 +159,23 @@ public sealed partial class CommandDispatcher(
     }
 
     public void Dispose() => _slots.Dispose();
+
+    /// <summary>Read-only restic commands (07a-1): they take a slot, never the run slot, and run during a backup.</summary>
+    private Task ReadSnapshotsAsync(CommandResponse response, ServerMessage message, IJobSecretsClient jobSecrets, CancellationToken cancellationToken)
+    {
+        if (snapshots is null)
+        {
+            Fail(response, ResponseStatus.ErrorUnsupported, "Snapshots cannot be read on this agent.");
+            return Task.CompletedTask;
+        }
+
+        return message.PayloadCase switch
+        {
+            ServerMessage.PayloadOneofCase.ListSnapshots => snapshots.ListAsync(response, message.ListSnapshots, jobSecrets, cancellationToken),
+            ServerMessage.PayloadOneofCase.ListSnapshotDirectory => snapshots.ListDirectoryAsync(response, message.ListSnapshotDirectory, jobSecrets, cancellationToken),
+            _ => snapshots.DiffAsync(response, message.DiffSnapshots, jobSecrets, cancellationToken),
+        };
+    }
 
     /// <summary>
     /// Only what the agent needs to refuse at once; the sources and exclusions are checked by the executor, links

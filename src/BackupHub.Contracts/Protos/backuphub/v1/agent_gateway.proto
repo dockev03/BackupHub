@@ -108,6 +108,9 @@ message ServerMessage {
     DiscoverDocker discover_docker = 11; // database containers and Compose projects (F02), if docker.enabled locally
     RestoreDatabase restore_database = 12; // 06b: restic dump of a database snapshot into an instance (F22); answered with
                                            // RunAccepted (run_id = restore_id), then JobEvent messages (trigger DATABASE_RESTORE)
+    ListSnapshots list_snapshots = 13;  // 07a-1: restic snapshots of a job (F21), metadata only
+    ListSnapshotDirectory list_snapshot_directory = 14; // 07a-1: one level of a directory inside a snapshot (F21), metadata only
+    DiffSnapshots diff_snapshots = 15;  // 07a-1: restic diff between two snapshots of a job (F24), paths and figures only
   }
 }
 
@@ -392,6 +395,88 @@ message RestoreDatabase {
 // The agent derives the dump's file in the snapshot itself: <engine>/<source_instance_id>/<database>.sql (.dump for
 // PostgreSQL), the engine being the target's (the server only restores between instances of the same engine).
 
+// The snapshots of a job (07a-1, F21): restic snapshots --json --tag bh-job:<job_id>, newest first. Only ids, names
+// and parameters the agent checks itself: the tags it filters on are built by the agent, never received as text. The
+// secrets come from GetJobSecrets, like a run (S5). Read without a lock: a run in progress is never blocked.
+message ListSnapshots {
+  string job_id = 1;
+  SnapshotKind kind = 2;                // UNSPECIFIED: every snapshot of the job
+  string instance_id = 3;               // DATABASE: the instance (GUID) of the bh-db tag
+  string database = 4;                  // DATABASE: one database of that instance; empty: all of them
+  string project = 5;                   // COMPOSE: the project of the bh-compose tag; empty: every project
+}
+
+enum SnapshotKind {
+  SNAPSHOT_KIND_UNSPECIFIED = 0;
+  SNAPSHOT_KIND_PATHS = 1;              // neither bh-db nor bh-compose tag: the path sources of the job
+  SNAPSHOT_KIND_DATABASE = 2;           // tagged bh-db:<instance_id>/<database>
+  SNAPSHOT_KIND_COMPOSE = 3;            // tagged bh-compose:<project>
+}
+
+message SnapshotList {
+  repeated SnapshotInfo snapshots = 1;  // newest first, at most 1,000, the whole message under 3 MiB
+  bool truncated = 2;                   // older snapshots were left out
+}
+
+message SnapshotInfo {
+  string id = 1;                        // 64 lowercase hexadecimal digits
+  int64 time_unix_ms = 2;               // when the backup started
+  string hostname = 3;
+  repeated string paths = 4;            // the backed-up paths, at most 64
+  repeated string tags = 5;             // at most 16
+  string parent = 6;                    // empty when none
+  optional int64 total_files_processed = 7; // restic's summary, absent for a snapshot made before restic 0.17
+  optional int64 total_bytes_processed = 8;
+  optional int64 data_added_bytes = 9;
+}
+
+// One level of a directory inside a snapshot of the job (07a-1, F21): restic ls --json <snapshot> <path>, never
+// recursive, metadata only (S4). The snapshot must carry the job's tag. Paths are those of restic's tree: absolute,
+// with '/' separators on every system ("/C/Users/..." for a Windows backup).
+message ListSnapshotDirectory {
+  string job_id = 1;
+  string snapshot_id = 2;               // 8 to 64 lowercase hexadecimal digits
+  string path = 3;                      // "/" or an absolute path without '.', '..', empty segment nor trailing '/'
+  uint32 page_size = 4;                 // 0 = 200; capped at 500
+  string page_token = 5;
+}
+
+// The changes between two snapshots of the job (07a-1, F24): restic diff --json <from> <to>. Both must carry the
+// job's tag. Paths and figures only, never content.
+message DiffSnapshots {
+  string job_id = 1;
+  string from_snapshot_id = 2;          // 8 to 64 lowercase hexadecimal digits
+  string to_snapshot_id = 3;
+}
+
+message SnapshotDiff {
+  repeated SnapshotChange changes = 1;  // in restic's order, at most 10,000, the whole message under 3 MiB
+  bool truncated = 2;                   // more changes than listed; the statistics count them all
+  int64 changed_files = 3;
+  int64 added_files = 4;
+  int64 added_dirs = 5;
+  int64 added_others = 6;
+  int64 added_bytes = 7;
+  int64 removed_files = 8;
+  int64 removed_dirs = 9;
+  int64 removed_others = 10;
+  int64 removed_bytes = 11;
+}
+
+message SnapshotChange {
+  string path = 1;                      // a directory ends with '/'
+  SnapshotChangeKind kind = 2;
+}
+
+enum SnapshotChangeKind {
+  SNAPSHOT_CHANGE_KIND_UNSPECIFIED = 0;
+  SNAPSHOT_CHANGE_KIND_ADDED = 1;       // restic "+"
+  SNAPSHOT_CHANGE_KIND_REMOVED = 2;     // restic "-"
+  SNAPSHOT_CHANGE_KIND_MODIFIED = 3;    // restic "M": the content changed
+  SNAPSHOT_CHANGE_KIND_TYPE_CHANGED = 4; // restic "T": a file became a directory, a link...
+  SNAPSHOT_CHANGE_KIND_METADATA = 5;    // restic "U": only the metadata changed
+}
+
 // Success without data.
 message Ack {
 }
@@ -406,6 +491,9 @@ message CommandResponse {
     RunAccepted run_accepted = 6;
     RepositoryStatsResult repository_stats = 7;
     DockerDiscoveryResult docker_discovery = 8;
+    SnapshotList snapshots = 9;                  // 07a-1: answer to ListSnapshots
+    DirectoryListing snapshot_directory = 10;    // 07a-1: answer to ListSnapshotDirectory (readable is always true)
+    SnapshotDiff snapshot_diff = 11;             // 07a-1: answer to DiffSnapshots
   }
 }
 

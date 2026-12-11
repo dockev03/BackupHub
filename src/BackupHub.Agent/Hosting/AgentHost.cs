@@ -6,6 +6,7 @@ using BackupHub.Agent.Docker;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
 using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Snapshots;
 using BackupHub.Agent.Tools;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -104,6 +105,7 @@ public static class AgentHost
         services.AddSingleton<BackupExecutor>();
         services.AddSingleton<HookRunner>();
         services.AddSingleton<RepositoryStatsProbe>();
+        services.AddSingleton<SnapshotReader>();
         services.AddSingleton(sp => new JobEventOutbox(
             new JobEventStore(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory),
             sp.GetRequiredService<TimeProvider>(),
