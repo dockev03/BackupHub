@@ -14,7 +14,7 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "list_snapshots", "list_snapshot_directory", "diff_snapshots"]);
     }
 
     /// <summary>
@@ -29,6 +29,21 @@ public sealed class BrowsingContractTests
             .Should().Equal("container_id", "name", "image", "engine", "engine_version", "compose_project", "port", "has_credentials");
         DockerComposeProject.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("name", "working_dir", "running_containers");
         DockerDiscoveryResult.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("docker_version", "containers", "projects", "truncated");
+    }
+
+    /// <summary>
+    /// 07a-1: the snapshot readings name a job, snapshot ids, a tree path and filter parameters the agent checks; the
+    /// answers carry metadata and paths, never content (S4): no field of bytes, a listing made of FsEntry.
+    /// </summary>
+    [Fact]
+    public void TheSnapshotReadings_CarryIdsAndParameters_AndAreAnsweredWithMetadata()
+    {
+        ListSnapshots.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job_id", "kind", "instance_id", "database", "project");
+        ListSnapshotDirectory.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job_id", "snapshot_id", "path", "page_size", "page_token");
+        DiffSnapshots.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("job_id", "from_snapshot_id", "to_snapshot_id");
+        CommandResponse.Descriptor.FindFieldByName("snapshot_directory").MessageType.Should().Be(DirectoryListing.Descriptor);
+        SnapshotChange.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path", "kind");
+        SnapshotDiff.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.Name == "changes" || f.FieldType != FieldType.String);
     }
 
     /// <summary>05b: the statistics of a repository are asked for by job id only, and answered with numbers only (F13).</summary>

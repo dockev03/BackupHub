@@ -77,4 +77,11 @@ public sealed class AgentsOptions
     /// </summary>
     [Range(typeof(TimeSpan), "00:01:00", "00:30:00")]
     public TimeSpan DockerDiscoveryTimeout { get; set; } = TimeSpan.FromMinutes(7);
+
+    /// <summary>
+    /// How long the server waits for a snapshot reading (07a-1: <c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
+    /// <c>DiffSnapshots</c>): restic reads the repository's index on the destination; the agent stops it after 4 min 30 s.
+    /// </summary>
+    [Range(typeof(TimeSpan), "00:01:00", "00:30:00")]
+    public TimeSpan SnapshotCommandTimeout { get; set; } = TimeSpan.FromMinutes(5);
 }

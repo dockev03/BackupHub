@@ -4,6 +4,7 @@ using BackupHub.Application.Jobs;
 using BackupHub.Contracts.V1;
 using DirectoryListing = BackupHub.Application.Agents.DirectoryListing;
 using FsEntry = BackupHub.Application.Agents.FsEntry;
+using SnapshotInfo = BackupHub.Application.Agents.SnapshotInfo;
 
 namespace BackupHub.Server.Agents;
 
@@ -67,6 +68,46 @@ internal static class AgentCommandMapping
                 Target = ToParameters(restore.Target, new DatabaseSource { InstanceId = restore.Target.Id.ToString("D") }),
                 TargetDatabase = restore.TargetDatabase,
                 Overwrite = restore.Overwrite,
+            },
+        },
+        ListSnapshotsRequest list => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            ListSnapshots = new ListSnapshots
+            {
+                JobId = list.JobId.ToString("D"),
+                Kind = list.Kind switch
+                {
+                    SnapshotKindFilter.Paths => SnapshotKind.Paths,
+                    SnapshotKindFilter.Database => SnapshotKind.Database,
+                    SnapshotKindFilter.Compose => SnapshotKind.Compose,
+                    _ => SnapshotKind.Unspecified,
+                },
+                InstanceId = list.InstanceId?.ToString("D") ?? string.Empty,
+                Database = list.Database ?? string.Empty,
+                Project = list.Project ?? string.Empty,
+            },
+        },
+        ListSnapshotDirectoryRequest browse => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            // Page size 0: the agent's default (PROTOCOL.md).
+            ListSnapshotDirectory = new ListSnapshotDirectory
+            {
+                JobId = browse.JobId.ToString("D"),
+                SnapshotId = browse.SnapshotId,
+                Path = browse.Path,
+                PageToken = browse.PageToken,
+            },
+        },
+        DiffSnapshotsRequest diff => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            DiffSnapshots = new DiffSnapshots
+            {
+                JobId = diff.JobId.ToString("D"),
+                FromSnapshotId = diff.FromSnapshotId,
+                ToSnapshotId = diff.ToSnapshotId,
             },
         },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
@@ -274,14 +315,39 @@ internal static class AgentCommandMapping
             return ToDockerReply(response.DockerDiscovery) is { } docker ? new AgentReply(status.Value, Message: message, Docker: docker) : null;
         }
 
-        if (response.ResultCase != CommandResponse.ResultOneofCase.Directory
-            || response.Directory.Entries.Count > AgentReply.MaxEntries)
+        if (response.ResultCase == CommandResponse.ResultOneofCase.Snapshots)
+        {
+            return ToSnapshotList(response.Snapshots) is { } snapshots ? new AgentReply(status.Value, Message: message, Snapshots: snapshots) : null;
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.SnapshotDiff)
+        {
+            return ToDiff(response.SnapshotDiff) is { } diff ? new AgentReply(status.Value, Message: message, Diff: diff) : null;
+        }
+
+        if (response.ResultCase == CommandResponse.ResultOneofCase.SnapshotDirectory)
+        {
+            return ToListing(response.SnapshotDirectory) is { } inSnapshot ? new AgentReply(status.Value, Message: message, SnapshotDirectory: inSnapshot) : null;
+        }
+
+        if (response.ResultCase != CommandResponse.ResultOneofCase.Directory)
         {
             return null;
         }
 
-        var entries = new List<FsEntry>(response.Directory.Entries.Count);
-        foreach (var entry in response.Directory.Entries)
+        return ToListing(response.Directory) is { } listing ? new AgentReply(status.Value, listing, Message: message) : null;
+    }
+
+    /// <summary>A listing of the file browser or of a snapshot; null when an entry is out of range.</summary>
+    private static DirectoryListing? ToListing(Contracts.V1.DirectoryListing directory)
+    {
+        if (directory.Entries.Count > AgentReply.MaxEntries)
+        {
+            return null;
+        }
+
+        var entries = new List<FsEntry>(directory.Entries.Count);
+        foreach (var entry in directory.Entries)
         {
             FsEntryKind? kind = entry.Type switch
             {
@@ -300,8 +366,81 @@ internal static class AgentCommandMapping
             entries.Add(new FsEntry(entry.Name, kind.Value, entry.SizeBytes, modified, entry.Readable));
         }
 
-        var next = response.Directory.NextPageToken;
-        return new AgentReply(status.Value, new DirectoryListing(response.Directory.Path, entries, next.Length == 0 ? null : next), Message: message);
+        var next = directory.NextPageToken;
+        return new DirectoryListing(directory.Path, entries, next.Length == 0 ? null : next);
+    }
+
+    /// <summary>The snapshots of a job; null when there are too many or a date is out of range (forms: <c>AgentReply.Answers</c>).</summary>
+    private static SnapshotListReply? ToSnapshotList(SnapshotList list)
+    {
+        if (list.Snapshots.Count > SnapshotRequests.MaxSnapshots)
+        {
+            return null;
+        }
+
+        var snapshots = new List<SnapshotInfo>(list.Snapshots.Count);
+        foreach (var snapshot in list.Snapshots)
+        {
+            if (snapshot.TimeUnixMs < DateTimeOffset.MinValue.ToUnixTimeMilliseconds() || snapshot.TimeUnixMs > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+            {
+                return null;
+            }
+
+            snapshots.Add(new SnapshotInfo(
+                snapshot.Id,
+                DateTimeOffset.FromUnixTimeMilliseconds(snapshot.TimeUnixMs),
+                snapshot.Hostname,
+                [.. snapshot.Paths],
+                [.. snapshot.Tags],
+                snapshot.Parent.Length == 0 ? null : snapshot.Parent,
+                snapshot.HasTotalFilesProcessed ? snapshot.TotalFilesProcessed : null,
+                snapshot.HasTotalBytesProcessed ? snapshot.TotalBytesProcessed : null,
+                snapshot.HasDataAddedBytes ? snapshot.DataAddedBytes : null));
+        }
+
+        return new SnapshotListReply(snapshots, list.Truncated);
+    }
+
+    /// <summary>The comparison; null when there are too many changes or a kind is unknown.</summary>
+    private static SnapshotDiffReply? ToDiff(SnapshotDiff diff)
+    {
+        if (diff.Changes.Count > SnapshotRequests.MaxChanges)
+        {
+            return null;
+        }
+
+        var changes = new List<Application.Agents.SnapshotChange>(diff.Changes.Count);
+        foreach (var change in diff.Changes)
+        {
+            Application.Agents.SnapshotChangeKind? kind = change.Kind switch
+            {
+                Contracts.V1.SnapshotChangeKind.Added => Application.Agents.SnapshotChangeKind.Added,
+                Contracts.V1.SnapshotChangeKind.Removed => Application.Agents.SnapshotChangeKind.Removed,
+                Contracts.V1.SnapshotChangeKind.Modified => Application.Agents.SnapshotChangeKind.Modified,
+                Contracts.V1.SnapshotChangeKind.TypeChanged => Application.Agents.SnapshotChangeKind.TypeChanged,
+                Contracts.V1.SnapshotChangeKind.Metadata => Application.Agents.SnapshotChangeKind.Metadata,
+                _ => null,
+            };
+            if (kind is null)
+            {
+                return null;
+            }
+
+            changes.Add(new Application.Agents.SnapshotChange(change.Path, kind.Value));
+        }
+
+        return new SnapshotDiffReply(
+            changes,
+            diff.Truncated,
+            diff.ChangedFiles,
+            diff.AddedFiles,
+            diff.AddedDirs,
+            diff.AddedOthers,
+            diff.AddedBytes,
+            diff.RemovedFiles,
+            diff.RemovedDirs,
+            diff.RemovedOthers,
+            diff.RemovedBytes);
     }
 
     /// <summary>The agent's discovery; null when an engine is unknown or a figure out of range (the forms are checked by <c>AgentReply.Answers</c>).</summary>

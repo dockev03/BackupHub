@@ -177,6 +177,9 @@ message ServerMessage {
     GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
     DiscoverDocker    discover_docker = 11; // 06a-2 : conteneurs de bases et projets Compose (F02)
     RestoreDatabase   restore_database = 12; // 06b : restic dump d'une base vers une instance (F22) ; RunAccepted, puis JobEvent
+    ListSnapshots     list_snapshots = 13;  // 07a-1 : snapshots d'un job (F21), voir « Snapshots »
+    ListSnapshotDirectory list_snapshot_directory = 14; // 07a-1 : un niveau d'un dossier d'un snapshot
+    DiffSnapshots     diff_snapshots = 15;  // 07a-1 : comparaison de deux snapshots (F24)
   }
 }
 
@@ -259,6 +262,9 @@ message CommandResponse {
     RunAccepted run_accepted = 6;       // phase 04 : réponse à RunJobNow
     RepositoryStatsResult repository_stats = 7; // 05b : réponse à GetRepositoryStats
     DockerDiscoveryResult docker_discovery = 8; // 06a-2 : réponse à DiscoverDocker
+    SnapshotList snapshots = 9;         // 07a-1 : réponse à ListSnapshots
+    DirectoryListing snapshot_directory = 10; // 07a-1 : réponse à ListSnapshotDirectory
+    SnapshotDiff snapshot_diff = 11;    // 07a-1 : réponse à DiffSnapshots
   }
 }
 
@@ -456,6 +462,42 @@ message GetRestoreSecretsRequest { string restore_id = 1; }
 - **`GetRestoreSecrets`** : même réponse que `GetJobSecrets` pour le dépôt du job, `database_passwords` limité à l'instance cible (l'agent refuse la réponse entière sinon). Restauration inconnue, d'un autre agent ou terminée : `PERMISSION_DENIED` ; dépôt ou cible inutilisable : `FAILED_PRECONDITION`. Jamais mis en cache par l'agent. Chaque appel est audité (`RestoreSecretsIssued`).
 - **Serveur** : une restauration non prise par l'agent passe `failed` avec la raison ; sans nouvelles pendant le délai des runs, `lost` (le balayage des runs perdus la couvre). Fin auditée (`DatabaseRestoreFinished`). Détails dans `DATABASES.md`, « Mise en oeuvre (06b) ». Annulation (06e) : `POST /api/v1/databases/restores/{restoreId}/cancel` envoie `CancelRun` avec l'identifiant de la restauration (créneau unique de l'agent), audit `DatabaseRestoreCancelRequested`.
 
+### Snapshots (`ListSnapshots`, `ListSnapshotDirectory`, `DiffSnapshots`, 07a-1, F21, F24)
+
+```proto
+message ListSnapshots {
+  string job_id = 1;
+  SnapshotKind kind = 2;                // UNSPECIFIED (tous) | PATHS | DATABASE | COMPOSE
+  string instance_id = 3;               // DATABASE : l'instance du tag bh-db
+  string database = 4;                  // DATABASE : une base ; vide = toutes celles de l'instance
+  string project = 5;                   // COMPOSE : un projet ; vide = tous
+}
+message SnapshotList { repeated SnapshotInfo snapshots = 1; bool truncated = 2; }
+message SnapshotInfo {
+  string id = 1; int64 time_unix_ms = 2; string hostname = 3; repeated string paths = 4; repeated string tags = 5;
+  string parent = 6; optional int64 total_files_processed = 7; optional int64 total_bytes_processed = 8; optional int64 data_added_bytes = 9;
+}
+message ListSnapshotDirectory { string job_id = 1; string snapshot_id = 2; string path = 3; uint32 page_size = 4; string page_token = 5; }
+message DiffSnapshots { string job_id = 1; string from_snapshot_id = 2; string to_snapshot_id = 3; }
+message SnapshotDiff {
+  repeated SnapshotChange changes = 1; bool truncated = 2;
+  int64 changed_files = 3; int64 added_files = 4; int64 added_dirs = 5; int64 added_others = 6; int64 added_bytes = 7;
+  int64 removed_files = 8; int64 removed_dirs = 9; int64 removed_others = 10; int64 removed_bytes = 11;
+}
+message SnapshotChange { string path = 1; SnapshotChangeKind kind = 2; } // ADDED | REMOVED | MODIFIED | TYPE_CHANGED | METADATA
+```
+
+- **Lectures seules, sans verrou** : `restic --no-lock snapshots --tag ...`, `ls -- <snapshot> <dossier>` (un niveau : sans `--recursive`), `diff -- <de> <à>`. Ni un run ni un prune ne sont bloqués ; une lecture pendant un prune peut échouer (la relancer). Secrets par `GetJobSecrets` avec un identifiant neuf (pas un run), comme `GetRepositoryStats`. Chaque lecture prend un des 4 créneaux de commandes de l'agent, jamais celui des runs.
+- **Contrôles de l'agent avant les secrets** : `job_id` UUID ; snapshot de 8 à 64 chiffres hexadécimaux minuscules (pas `latest`) ; chemin `/` ou absolu en `/` (aussi pour un agent Windows : `/C/Users/...`), sans segment vide, `.` ou `..`, sans `/` final, NUL ni retour à la ligne, 4 096 caractères au plus ; jeton de page comme le navigateur de fichiers ; filtre cohérent avec son type (instance UUID pour `DATABASE`, base `[A-Za-z0-9_$][A-Za-z0-9_$-]{0,63}`, projet Compose validé comme en 06c). Sinon `ERROR_INVALID`.
+- **Tags construits par l'agent** : `--tag bh-job:<job>` (plus `,bh-db:<instance>/<base>` ou `,bh-compose:<projet>` quand ils sont nommés : la virgule est un « et » pour restic) ; `PATHS` (ni `bh-db:` ni `bh-compose:`), une instance sans base et `COMPOSE` sans projet sont filtrés par l'agent. Un snapshot sans le tag du job est « introuvable » (`ERROR_NOT_FOUND`) : lu dans la première ligne de `ls`, et par `restic snapshots -- <de> <à>` avant `diff` (restic refuse tag et identifiants ensemble).
+- **Réponses bornées** (sous 3 Mio, la taille max gRPC étant 4 Mo) : 1 000 snapshots au plus, les plus récents (`truncated`), 64 chemins et 16 tags par snapshot ; page de dossier de 200 entrées par défaut, 500 au plus, choisies au fil de la sortie de restic sans garder tout le dossier ; 10 000 modifications au plus (`truncated`), les statistiques comptant tout. Les entrées d'un dossier sont des `FsEntry` (`readable` toujours vrai), dossiers d'abord puis par nom.
+- **Erreurs** : dépôt absent (code 10) ou snapshot inconnu : `ERROR_NOT_FOUND` ; chemin qui n'est pas un dossier : `ERROR_INVALID` ; identifiant court ambigu : `ERROR_INVALID` ; délai (4 min 30 s par commande) ou autre échec : `ERROR_INTERNAL` avec le message de restic sans secret.
+- **API** (lecteurs et administrateurs ; job d'un autre tenant : 404) :
+  - `GET /api/v1/jobs/{id}/snapshots?kind=all|paths|database|compose&instanceId=&database=&project=` : `{ snapshots: [{ id, shortId, time, hostname, paths, tags, parent, totalFilesProcessed, totalBytesProcessed, dataAddedBytes }], truncated }`. Dépôt pas encore créé : liste vide.
+  - `GET /api/v1/jobs/{id}/snapshots/{snapshotId}/tree?path=&pageToken=` (chemin `/` par défaut) : même forme que le navigateur de fichiers. Audit `SnapshotBrowsed` agrégé par minute (utilisateur, job, snapshot, chemin, résultat).
+  - `GET /api/v1/jobs/{id}/snapshots/diff?from=&to=` : `{ from, to, changes: [{ path, kind }], truncated, statistics: { changedFiles, addedFiles, addedDirs, addedOthers, addedBytes, removedFiles, removedDirs, removedOthers, removedBytes } }`, `kind` = `added`, `removed`, `modified`, `typeChanged` ou `metadata`. Audit `SnapshotsCompared` à chaque réponse de l'agent.
+  - Codes : ceux du navigateur (`agent_offline` 409, `agent_timeout` 504, `agent_busy` 503, `agent_error` 502 avec le message de l'agent en `detail`), plus `snapshot_not_found` (404) et `invalid_request` (400). Forme refusée par le serveur avant l'agent : 400 (*validation problem*).
+
 ### Envoi et corrélation côté serveur
 
 Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGatewayGrpcService` (Server), depuis la sous-étape 03b.
@@ -648,6 +690,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Intervalle minimal d'un planning | 5 min entre deux exécutions |
 | `GetRepositoryStats` (`RepositoryStatsTimeout`) | 25 min (de 1 min à 1 h) |
 | `DiscoverDocker` (`DockerDiscoveryTimeout`) | 7 min (de 1 min à 30 min) ; 30 s par commande `docker` côté agent |
+| Lectures de snapshots (`SnapshotCommandTimeout`) | 5 min (de 1 min à 30 min) ; restic arrêté par l'agent après 4 min 30 s |
 | Message d'erreur d'un run (`error_message`) | 1 024 caractères, sortie de hook comprise |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
@@ -705,9 +748,9 @@ message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 | `RestoreDatabase` | 06 | Fait en 06b : voir « Restauration de base » |
 | `TestDestination` | 04 | `rclone lsd` sur la racine d'une destination |
 | `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13), fait en 05b : voir « Espace et quota » |
-| `ListSnapshots` | 07 | `restic snapshots --json` filtré par tags |
-| `ListSnapshotDirectory` | 07 | `restic ls --json` d'un niveau |
-| `DiffSnapshots` | 07 | `restic diff --json` (F24) |
+| `ListSnapshots` | 07 | Fait en 07a-1 : voir « Snapshots » |
+| `ListSnapshotDirectory` | 07 | Fait en 07a-1 : voir « Snapshots » |
+| `DiffSnapshots` | 07 | Fait en 07a-1 (F24) : voir « Snapshots » |
 | `RestoreFiles` | 07 | Restauration vers `restoreDirectory` (F21, F25) |
 | `CheckRepository` | 07 | `restic check --read-data-subset` (F20) |
 | `VerifyRestore` | 07 | Test de restauration automatique (F23) |

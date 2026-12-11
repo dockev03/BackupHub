@@ -175,6 +175,7 @@ internal static class ServerSetup
         app.MapDashboardEndpoints();
         app.MapScheduleEndpoints();
         app.MapRunEndpoints();
+        app.MapSnapshotEndpoints();
         app.MapRepositoryEndpoints();
         app.MapStorageEndpoints();
         app.MapServerEventsEndpoints();

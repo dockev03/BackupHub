@@ -81,6 +81,111 @@ public sealed record RestoreDatabaseRequest(
     string TargetDatabase,
     bool Overwrite) : AgentRequest;
 
+/// <summary>Which snapshots of a job <see cref="ListSnapshotsRequest"/> asks for (PROTOCOL.md, "Snapshots").</summary>
+public enum SnapshotKindFilter
+{
+    /// <summary>Every snapshot of the job.</summary>
+    All,
+
+    /// <summary>The snapshots of the path sources: neither a database nor a Compose tag.</summary>
+    Paths,
+
+    /// <summary>The snapshots of one instance, or of one of its databases.</summary>
+    Database,
+
+    /// <summary>The snapshots of the Compose sources, or of one project.</summary>
+    Compose,
+}
+
+/// <summary>
+/// The snapshots of a job (<c>ListSnapshots</c>, 07a-1, F21). Only ids and names the agent checks again: it builds the
+/// restic tags itself and fetches the secrets with <c>GetJobSecrets</c>.
+/// </summary>
+public sealed record ListSnapshotsRequest(
+    Guid JobId,
+    SnapshotKindFilter Kind = SnapshotKindFilter.All,
+    Guid? InstanceId = null,
+    string? Database = null,
+    string? Project = null) : AgentRequest;
+
+/// <summary>One level of a directory inside a snapshot of a job (<c>ListSnapshotDirectory</c>, 07a-1), metadata only (S4).</summary>
+public sealed record ListSnapshotDirectoryRequest(Guid JobId, string SnapshotId, string Path, string PageToken) : AgentRequest;
+
+/// <summary>The changes between two snapshots of a job (<c>DiffSnapshots</c>, 07a-1, F24): paths and figures only.</summary>
+public sealed record DiffSnapshotsRequest(Guid JobId, string FromSnapshotId, string ToSnapshotId) : AgentRequest;
+
+/// <summary>Forms of the snapshot requests the server checks before sending; the agent checks everything again.</summary>
+public static partial class SnapshotRequests
+{
+    /// <summary>Longest path inside a snapshot (PROTOCOL.md: 4,096 characters).</summary>
+    public const int PathMaxLength = ListDirectoryRequest.PathMaxLength;
+
+    public const int MaxSnapshots = 1000;
+
+    public const int MaxPathsPerSnapshot = 64;
+
+    public const int MaxTagsPerSnapshot = 16;
+
+    public const int MaxChanges = 10_000;
+
+    /// <summary>A snapshot id or its prefix: 8 to 64 lowercase hexadecimal digits.</summary>
+    public static bool IsSnapshotId(string? value) => value is not null && SnapshotId().IsMatch(value);
+
+    /// <summary>A full snapshot id, as the agent reports it.</summary>
+    public static bool IsFullSnapshotId(string? value) => value is not null && FullSnapshotId().IsMatch(value);
+
+    /// <summary>An absolute path of restic's tree, bounded, without NUL; the agent checks its segments.</summary>
+    public static bool IsTreePath(string? value) =>
+        value is { Length: > 0 and <= PathMaxLength } && value[0] == '/' && !value.Contains('\0', StringComparison.Ordinal);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[0-9a-f]{8,64}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex SnapshotId();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[0-9a-f]{64}\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex FullSnapshotId();
+}
+
+/// <summary>A snapshot as the agent reports it; the figures are restic's summary, absent before restic 0.17.</summary>
+public sealed record SnapshotInfo(
+    string Id,
+    DateTimeOffset Time,
+    string Hostname,
+    IReadOnlyList<string> Paths,
+    IReadOnlyList<string> Tags,
+    string? Parent,
+    long? TotalFilesProcessed,
+    long? TotalBytesProcessed,
+    long? DataAddedBytes);
+
+/// <summary>Newest first; <see cref="Truncated"/> when older snapshots were left out.</summary>
+public sealed record SnapshotListReply(IReadOnlyList<SnapshotInfo> Snapshots, bool Truncated);
+
+public enum SnapshotChangeKind
+{
+    Added,
+    Removed,
+    Modified,
+    TypeChanged,
+    Metadata,
+}
+
+/// <summary>A changed path; a directory ends with <c>/</c>.</summary>
+public sealed record SnapshotChange(string Path, SnapshotChangeKind Kind);
+
+/// <summary>restic diff: the changes listed (bounded) and the statistics of all of them.</summary>
+public sealed record SnapshotDiffReply(
+    IReadOnlyList<SnapshotChange> Changes,
+    bool Truncated,
+    long ChangedFiles,
+    long AddedFiles,
+    long AddedDirs,
+    long AddedOthers,
+    long AddedBytes,
+    long RemovedFiles,
+    long RemovedDirs,
+    long RemovedOthers,
+    long RemovedBytes);
+
 /// <summary>What the agent found; never a value of a container's environment variable (S9).</summary>
 public sealed record DockerDiscoveryReply(
     string DockerVersion,
@@ -136,6 +241,9 @@ public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entrie
 /// <param name="RunId">The answer carries a <c>RunAccepted</c>: the id the agent gave the run.</param>
 /// <param name="Stats">The answer carries a <c>RepositoryStatsResult</c>.</param>
 /// <param name="Docker">The answer carries a <c>DockerDiscoveryResult</c>.</param>
+/// <param name="Snapshots">The answer carries a <c>SnapshotList</c> (07a-1).</param>
+/// <param name="SnapshotDirectory">The answer carries a directory of a snapshot (07a-1).</param>
+/// <param name="Diff">The answer carries a <c>SnapshotDiff</c> (07a-1).</param>
 public sealed record AgentReply(
     AgentReplyStatus Status,
     DirectoryListing? Directory = null,
@@ -143,7 +251,10 @@ public sealed record AgentReply(
     string Message = "",
     Guid? RunId = null,
     RepositoryStatsReply? Stats = null,
-    DockerDiscoveryReply? Docker = null)
+    DockerDiscoveryReply? Docker = null,
+    SnapshotListReply? Snapshots = null,
+    DirectoryListing? SnapshotDirectory = null,
+    SnapshotDiffReply? Diff = null)
 {
     /// <summary>Longest message accepted from the agent; the agent sends 512 characters at most.</summary>
     public const int MessageMaxLength = 1024;
@@ -164,6 +275,14 @@ public sealed record AgentReply(
         if (Message.Length > MessageMaxLength || Message.Contains('\0', StringComparison.Ordinal))
         {
             return false;
+        }
+
+        if (Snapshots is not null || SnapshotDirectory is not null || Diff is not null)
+        {
+            // 07a-1: one result, for its own request, and only with OK.
+            return Status == AgentReplyStatus.Ok && !Acknowledged && Directory is null && RunId is null && Stats is null && Docker is null
+                && (Snapshots is null ? 0 : 1) + (SnapshotDirectory is null ? 0 : 1) + (Diff is null ? 0 : 1) == 1
+                && AnswersSnapshotRequest(request);
         }
 
         if (Status != AgentReplyStatus.Ok)
@@ -202,6 +321,39 @@ public sealed record AgentReply(
             _ => false,
         };
     }
+
+    private bool AnswersSnapshotRequest(AgentRequest request) => request switch
+    {
+        ListSnapshotsRequest => Snapshots is { } list
+            && list.Snapshots.Count <= SnapshotRequests.MaxSnapshots
+            && list.Snapshots.All(IsValid),
+        ListSnapshotDirectoryRequest browse => SnapshotDirectory is { } listing
+            && string.Equals(listing.Path, browse.Path, StringComparison.Ordinal)
+            && listing.Entries.Count <= MaxEntries
+            && (listing.NextPageToken is null || listing.NextPageToken.Length <= ListDirectoryRequest.PageTokenMaxLength)
+            && listing.Entries.All(IsValid),
+        DiffSnapshotsRequest => Diff is { } diff
+            && diff.Changes.Count <= SnapshotRequests.MaxChanges
+            && diff.Changes.All(c => IsTreeText(c.Path) && Enum.IsDefined(c.Kind))
+            && new[] { diff.ChangedFiles, diff.AddedFiles, diff.AddedDirs, diff.AddedOthers, diff.AddedBytes, diff.RemovedFiles, diff.RemovedDirs, diff.RemovedOthers, diff.RemovedBytes }.All(n => n >= 0),
+        _ => false,
+    };
+
+    private static bool IsValid(SnapshotInfo snapshot) =>
+        SnapshotRequests.IsFullSnapshotId(snapshot.Id)
+        && (snapshot.Parent is null || SnapshotRequests.IsFullSnapshotId(snapshot.Parent))
+        && IsShortText(snapshot.Hostname, allowEmpty: true)
+        && snapshot.Paths.Count <= SnapshotRequests.MaxPathsPerSnapshot && snapshot.Paths.All(IsTreeText)
+        && snapshot.Tags.Count <= SnapshotRequests.MaxTagsPerSnapshot && snapshot.Tags.All(t => IsShortText(t, allowEmpty: false))
+        && snapshot.TotalFilesProcessed is null or >= 0
+        && snapshot.TotalBytesProcessed is null or >= 0
+        && snapshot.DataAddedBytes is null or >= 0;
+
+    private static bool IsTreeText(string value) =>
+        value.Length is > 0 and <= SnapshotRequests.PathMaxLength && !value.Contains('\0', StringComparison.Ordinal);
+
+    private static bool IsShortText(string value, bool allowEmpty) =>
+        (allowEmpty || value.Length > 0) && value.Length <= 255 && !value.Contains('\0', StringComparison.Ordinal);
 
     private static bool IsValid(FsEntry entry) =>
         entry.Name.Length is > 0 and <= NameMaxLength
@@ -265,6 +417,12 @@ public interface IAgentCommands
 
     /// <summary>Answered at once by the agent (<c>RunAccepted</c> or a refusal): the restore goes on and reports by events.</summary>
     Task<AgentCommandResult> RestoreDatabaseAsync(Guid tenantId, Guid agentId, RestoreDatabaseRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sends one of the snapshot readings of 07a-1 (<see cref="ListSnapshotsRequest"/>, <see cref="ListSnapshotDirectoryRequest"/>,
+    /// <see cref="DiffSnapshotsRequest"/>) and waits <c>SnapshotCommandTimeout</c>: restic reads the repository's index.
+    /// </summary>
+    Task<AgentCommandResult> ReadSnapshotsAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -58,6 +58,8 @@ export const auditActions = [
   'DatabaseRestoreFinished',
   'RestoreSecretsIssued',
   'DatabaseRestoreCancelRequested',
+  'SnapshotBrowsed',
+  'SnapshotsCompared',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

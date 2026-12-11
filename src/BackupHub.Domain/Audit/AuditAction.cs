@@ -165,4 +165,18 @@ public enum AuditAction
 
     /// <summary>A user asked to cancel a database restore; <c>Success</c> is the agent's acknowledgement. <c>Details.restoreId</c>, <c>Details.result</c>.</summary>
     DatabaseRestoreCancelRequested,
+
+    /// <summary>
+    /// The agent answered a request for one directory of a snapshot (07a-1, F21), metadata only; <c>Success</c> false
+    /// for a refusal. <c>Target</c>: the path in the snapshot. <c>Details.jobId</c>, <c>Details.snapshotId</c>,
+    /// <c>Details.path</c>, <c>Details.status</c>. Aggregated like <see cref="AgentDirectoryBrowsed"/>: one entry per
+    /// minute for the same user, job, snapshot, path and outcome.
+    /// </summary>
+    SnapshotBrowsed,
+
+    /// <summary>
+    /// The agent answered a comparison of two snapshots (07a-1, F24); <c>Success</c> false for a refusal.
+    /// <c>Details.jobId</c>, <c>Details.from</c>, <c>Details.to</c>, <c>Details.status</c>.
+    /// </summary>
+    SnapshotsCompared,
 }

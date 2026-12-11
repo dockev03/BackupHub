@@ -146,11 +146,13 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         foreach (var endpoint in source.Endpoints.OfType<RouteEndpoint>())
         {
             // Route parameters get sample values that keep the endpoint reachable here: {slot} (brand images) and
-            // {id:guid} and {restoreId:guid} (an entity that does not exist: authorization is decided before the lookup).
+            // {id:guid} and {restoreId:guid} (an entity that does not exist: authorization is decided before the lookup),
+            // {snapshotId} (07a-1: a well-formed id, checked before the job is looked up).
             var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/')
                 .Replace("{slot}", "light", StringComparison.Ordinal)
                 .Replace("{id:guid}", "00000000-0000-0000-0000-000000000001", StringComparison.Ordinal)
-                .Replace("{restoreId:guid}", "00000000-0000-0000-0000-000000000002", StringComparison.Ordinal);
+                .Replace("{restoreId:guid}", "00000000-0000-0000-0000-000000000002", StringComparison.Ordinal)
+                .Replace("{snapshotId}", "aaaaaaaa", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

@@ -21,6 +21,10 @@ namespace BackupHub.Agent.Processes;
 /// Written first on the standard input, in UTF-8 (06d: the password the MongoDB tools read there); then the input
 /// is closed, or the stream of the run follows. Never logged.
 /// </param>
+/// <param name="KeptOutputLength">
+/// How much of the standard output is kept (07a-1: <c>restic snapshots --json</c> writes one long line); null keeps
+/// <see cref="ChildProcessRunner.MaxOutputLength"/>. The standard error always keeps that much.
+/// </param>
 public sealed record ChildProcessStart(
     string ExecutablePath,
     IReadOnlyList<string> Arguments,
@@ -28,7 +32,8 @@ public sealed record ChildProcessStart(
     TimeSpan Timeout,
     Action<string>? OnOutputLine = null,
     TimeSpan? GracefulStop = null,
-    string? Input = null)
+    string? Input = null,
+    int? KeptOutputLength = null)
 {
     /// <summary>Never shows the environment nor the input: they hold secrets.</summary>
     public sealed override string ToString() => $"ChildProcessStart {{ ExecutablePath = {ExecutablePath}, *** }}";
@@ -130,7 +135,7 @@ public static class ChildProcessRunner
         try
         {
             var error = ReadTailAsync(process.StandardError, onLine: null);
-            var outputReading = ReadTailAsync(process.StandardOutput, start.OnOutputLine);
+            var outputReading = ReadTailAsync(process.StandardOutput, start.OnOutputLine, start.KeptOutputLength ?? MaxOutputLength);
             try
             {
                 if (await WriteInputAsync(process.StandardInput.BaseStream, start.Input) && input is not null)
@@ -367,8 +372,8 @@ public static class ChildProcessRunner
         }
     }
 
-    /// <summary>Reads to the end, keeping the last <see cref="MaxOutputLength"/> characters, and hands over each line.</summary>
-    private static async Task<string> ReadTailAsync(StreamReader reader, Action<string>? onLine)
+    /// <summary>Reads to the end, keeping the last <paramref name="keep"/> characters, and hands over each line.</summary>
+    private static async Task<string> ReadTailAsync(StreamReader reader, Action<string>? onLine, int keep = MaxOutputLength)
     {
         var kept = new StringBuilder();
         var line = onLine is null ? null : new StringBuilder();
@@ -377,9 +382,9 @@ public static class ChildProcessRunner
         while ((read = await reader.ReadAsync(buffer.AsMemory())) > 0)
         {
             kept.Append(buffer, 0, read);
-            if (kept.Length > MaxOutputLength)
+            if (kept.Length > keep)
             {
-                kept.Remove(0, kept.Length - MaxOutputLength);
+                kept.Remove(0, kept.Length - keep);
             }
 
             if (line is not null)

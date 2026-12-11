@@ -106,6 +106,26 @@ public sealed class CommandDispatcherTests : IDisposable
         _schedule.Revision.Should().BeEmpty();
     }
 
+    /// <summary>07a-1: an agent built without the snapshot reader refuses the readings rather than failing.</summary>
+    [Fact]
+    public async Task TheSnapshotReadings_WithoutAReader_AreUnsupported()
+    {
+        var job = Guid.NewGuid().ToString();
+        ServerMessage[] messages =
+        [
+            new() { CorrelationId = "snap-1", ListSnapshots = new ListSnapshots { JobId = job } },
+            new() { CorrelationId = "snap-2", ListSnapshotDirectory = new ListSnapshotDirectory { JobId = job, SnapshotId = "d4e07ee9", Path = "/" } },
+            new() { CorrelationId = "snap-3", DiffSnapshots = new DiffSnapshots { JobId = job, FromSnapshotId = "d4e07ee9", ToSnapshotId = "95c47de6" } },
+        ];
+
+        foreach (var message in messages)
+        {
+            var response = await Handle(message);
+            response!.Status.Should().Be(ResponseStatus.ErrorUnsupported);
+            response.CorrelationId.Should().Be(message.CorrelationId);
+        }
+    }
+
     [Fact]
     public async Task AMessageWithoutCommand_IsUnsupported()
     {
