@@ -53,6 +53,11 @@ public sealed class DashboardTests(PostgresFixture postgres)
         var docs = await JobAsync(admin, linux.AgentId, destination, "Docs", hourly, "/srv/docs");
         var late = await JobAsync(admin, linux.AgentId, destination, "Late", hourly, "/srv/late");
         var onDemand = await JobAsync(admin, windows.AgentId, destination, "Backups", null, @"C:\Data\Files");
+        foreach (var (agentId, name) in new[] { (linux.AgentId, "shop"), (linux.AgentId, "crm"), (windows.AgentId, "erp") })
+        {
+            using var instance = await admin.PostAsync("/api/v1/databases", new { agentId, name, engine = "mariadb", mode = "local" });
+            instance.StatusCode.Should().Be(HttpStatusCode.Created, await instance.Content.ReadAsStringAsync(Ct));
+        }
 
         await using var scope = TestTenants.Scope(factory);
         var db = scope.ServiceProvider.GetRequiredService<BackupHubDbContext>();
@@ -113,6 +118,8 @@ public sealed class DashboardTests(PostgresFixture postgres)
         dashboard.Health.Platforms.Should().BeEquivalentTo(
             [new PlatformCountDto("linux", 1, 1), new PlatformCountDto("windows", 1, 0)],
             options => options.WithStrictOrdering());
+        // Three instances (two on the connected Linux agent, one on the Windows agent that is offline).
+        dashboard.Health.Databases.Should().Be(new DatabaseCountDto(3, 2));
         dashboard.Health.LastFailure.Should().NotBeNull();
         dashboard.Health.LastFailure!.JobName.Should().Be("Backups");
         dashboard.Health.LastFailure.AgentName.Should().Be("pc-02");

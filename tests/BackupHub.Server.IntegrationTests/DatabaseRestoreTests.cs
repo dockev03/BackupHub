@@ -271,4 +271,50 @@ public sealed class DatabaseRestoreTests(PostgresFixture postgres)
         await agent.ShouldHaveReceivedNothingAsync("every request was refused by the server");
         (await AuditAsync(setup.Factory, AuditAction.DatabaseRestoreRequested)).Should().HaveCount(6).And.OnlyContain(e => !e.Success);
     }
+
+    [Fact]
+    public async Task Cancel_SendsCancelRun_ForARunningRestoreOnly_AndIsAudited()
+    {
+        await using var setup = await ArrangeAsync(postgres);
+        await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        var (request, response) = await RestoreAsync(setup, agent, new { jobId = setup.JobId, database = "shop", targetInstanceId = setup.TargetId });
+        response.StatusCode.Should().Be(HttpStatusCode.Accepted);
+        var restoreId = request.RestoreDatabase.RestoreId;
+        var cancelUrl = $"{Url}/restores/{restoreId}/cancel";
+
+        (await setup.Admin.PostAsync($"{Url}/restores/{Guid.NewGuid()}/cancel")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        var (viewer, _) = await SignedInAsync(setup.Factory, Roles.Viewer);
+        using var _viewer = viewer;
+        (await viewer.PostAsync(cancelUrl)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        // The agent no longer runs it (ended meanwhile): 409.
+        var gone = setup.Admin.PostAsync(cancelUrl);
+        var first = await agent.NextRequestAsync(ServerMessage.PayloadOneofCase.CancelRun);
+        first.CancelRun.RunId.Should().Be(restoreId);
+        await agent.AnswerAsync(new CommandResponse { CorrelationId = first.CorrelationId, Status = ResponseStatus.ErrorNotFound });
+        using (var notRunning = await gone)
+        {
+            notRunning.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await CodeOf(notRunning)).Should().Be("restore_not_running");
+        }
+
+        var cancel = setup.Admin.PostAsync(cancelUrl);
+        var second = await agent.NextRequestAsync(ServerMessage.PayloadOneofCase.CancelRun);
+        await agent.AnswerAsync(new CommandResponse { CorrelationId = second.CorrelationId, Status = ResponseStatus.Ok, Ack = new Ack() });
+        (await cancel).StatusCode.Should().Be(HttpStatusCode.Accepted);
+
+        await agent.SendAsync(new AgentMessage { JobEvent = Event(request, JobEventType.Cancelled) });
+        await EventuallyAsync(async () => (await RestoreOf(setup, restoreId)).GetProperty("status").GetString() == "cancelled");
+
+        using (var ended = await setup.Admin.PostAsync(cancelUrl))
+        {
+            ended.StatusCode.Should().Be(HttpStatusCode.Conflict);
+            (await CodeOf(ended)).Should().Be("restore_not_running");
+        }
+
+        var audit = await AuditAsync(setup.Factory, AuditAction.DatabaseRestoreCancelRequested);
+        audit.Select(e => e.Success).Should().Equal(false, true);
+        audit[1].GetDetails()["restoreId"].Should().Be(restoreId);
+        await agent.ShouldHaveReceivedNothingAsync("an ended restore is not cancelled");
+    }
 }

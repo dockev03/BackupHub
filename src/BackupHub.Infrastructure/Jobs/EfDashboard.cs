@@ -49,7 +49,8 @@ internal sealed class EfDashboard(
         var recent = await db.JobRuns.AsNoTracking().Where(r => r.StartedAt >= runsFrom || r.Status == RunStatus.Running).ToListAsync(cancellationToken);
 
         var kpis = await KpisAsync(agents, recent, overview, now, cancellationToken);
-        var health = Health(agents, recent, jobs, agentNames, now);
+        var databaseAgents = await db.DatabaseInstances.AsNoTracking().Select(i => i.AgentId).ToListAsync(cancellationToken);
+        var health = Health(agents, recent, jobs, agentNames, databaseAgents, now);
         var attention = await AttentionAsync(agents, jobs, overview, lateFactor, now, cancellationToken);
         return new DashboardDto(
             now,
@@ -94,7 +95,7 @@ internal sealed class EfDashboard(
             protectedBefore);
     }
 
-    private DashboardHealthDto Health(List<Agent> agents, List<JobRun> runs, List<BackupJob> jobs, Dictionary<Guid, string> agentNames, DateTimeOffset now)
+    private DashboardHealthDto Health(List<Agent> agents, List<JobRun> runs, List<BackupJob> jobs, Dictionary<Guid, string> agentNames, List<Guid> databaseAgents, DateTimeOffset now)
     {
         var since7d = now.AddDays(-7);
         var week = runs.Where(r => r.StartedAt >= since7d && r.StartedAt <= now).ToList();
@@ -105,6 +106,9 @@ internal sealed class EfDashboard(
         var platforms = agents.GroupBy(a => a.Os).OrderBy(g => g.Key, StringComparer.Ordinal)
             .Select(g => new PlatformCountDto(g.Key, g.Count(), g.Count(a => connected.IsConnected(a.Id)))).ToList();
 
+        var databases = new DatabaseCountDto(
+            databaseAgents.Count(agentNames.ContainsKey),
+            databaseAgents.Count(id => agentNames.ContainsKey(id) && connected.IsConnected(id)));
         var jobNames = jobs.ToDictionary(j => j.Id, j => j.Name);
         var last = runs.Where(r => r.Status == RunStatus.Failed && r.FinishedAt is not null).MaxBy(r => r.FinishedAt);
         var lastFailure = last is null
@@ -116,7 +120,7 @@ internal sealed class EfDashboard(
                 agentNames.GetValueOrDefault(last.AgentId, string.Empty),
                 last.FinishedAt!.Value,
                 last.ErrorMessage);
-        return new DashboardHealthDto(succeeded, failed, rate, platforms, lastFailure);
+        return new DashboardHealthDto(succeeded, failed, rate, platforms, databases, lastFailure);
     }
 
     private async Task<IReadOnlyList<AttentionDto>> AttentionAsync(

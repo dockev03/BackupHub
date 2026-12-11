@@ -20,6 +20,9 @@ public sealed record DashboardKpisDto(
 /// <summary>Active agents of one platform (<c>linux</c>, <c>windows</c>, <c>macos</c>...).</summary>
 public sealed record PlatformCountDto(string Os, int Total, int Online);
 
+/// <summary>Database instances of the active agents (06e); <c>Online</c> counts those whose agent is connected.</summary>
+public sealed record DatabaseCountDto(int Total, int Online);
+
 public sealed record LastFailureDto(Guid RunId, Guid JobId, string JobName, string AgentName, DateTimeOffset At, string? Message);
 
 /// <summary>Success rate of the last 7 days: succeeded over succeeded, failed and lost runs (cancelled ones do not count).</summary>
@@ -29,6 +32,7 @@ public sealed record DashboardHealthDto(
     int Failed7d,
     double? SuccessRate7d,
     IReadOnlyList<PlatformCountDto> Platforms,
+    DatabaseCountDto Databases,
     LastFailureDto? LastFailure);
 
 /// <summary>

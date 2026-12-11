@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Databases;
@@ -28,6 +29,7 @@ internal static class DatabaseRestoreEndpoints
         var group = endpoints.MapGroup(Prefix);
         group.MapGet("/restores", ListAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         group.MapGet("/restores/{restoreId:guid}", GetAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
+        group.MapPost("/restores/{restoreId:guid}/cancel", CancelAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPost("/{id:guid}/restore", RestoreAsync).RequireAuthorization(AuthSetup.AdminPolicy).RequireRateLimiting(AuthSetup.RateLimitPolicy);
         return endpoints;
     }
@@ -167,6 +169,69 @@ internal static class DatabaseRestoreEndpoints
                     ["code"] = BrowseErrorCodes.AgentError,
                     ["message"] = result.Reply!.Message.Length == 0 ? null : result.Reply.Message,
                 }),
+        };
+    }
+
+    /// <summary>
+    /// 202 once the agent acknowledged: the restore ends with a <c>CANCELLED</c> event. The agent takes the restore's id
+    /// for a run's (it holds one slot for both).
+    /// </summary>
+    private static async Task<IResult> CancelAsync(
+        Guid restoreId,
+        HttpContext context,
+        IDatabaseRestores restores,
+        IAgentCommands commands,
+        ITenantContext tenant,
+        IAuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(context.User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        if (await restores.GetAsync(restoreId, cancellationToken) is not { } restore)
+        {
+            return Results.NotFound();
+        }
+
+        if (restore.Status is not (DatabaseRestoreStatus.Pending or DatabaseRestoreStatus.Running))
+        {
+            return Problem(StatusCodes.Status409Conflict, "restore_not_running", "The restore is not running.");
+        }
+
+        var result = await commands.CancelRunAsync(tenant.TenantId, restore.AgentId, new CancelRunRequest(restore.Id), cancellationToken);
+        var acknowledged = result.Reply is { Status: AgentReplyStatus.Ok, Acknowledged: true };
+        var outcome = result.Reply is { } answered ? answered.Status.ToString() : result.Failure.ToString();
+        if (result.Failure is not AgentCommandFailure.Offline)
+        {
+            await audit.WriteAsync(
+                new AuditEvent(AuditAction.DatabaseRestoreCancelRequested, acknowledged)
+                {
+                    UserId = userId,
+                    AgentId = restore.AgentId,
+                    Target = restore.TargetDatabase,
+                    Details = new Dictionary<string, string>(StringComparer.Ordinal) { ["restoreId"] = restore.Id.ToString(), ["result"] = outcome },
+                },
+                CancellationToken.None);
+        }
+
+        if (acknowledged)
+        {
+            return Results.Accepted($"{Prefix}/restores/{restore.Id}");
+        }
+
+        return result.Reply?.Status switch
+        {
+            // The agent runs something else, or nothing: the restore ended meanwhile, its last event is on its way.
+            AgentReplyStatus.NotFound => Problem(StatusCodes.Status409Conflict, "restore_not_running", "The agent is not running this restore."),
+            null => result.Failure switch
+            {
+                AgentCommandFailure.Offline or AgentCommandFailure.Disconnected => Problem(StatusCodes.Status409Conflict, BrowseErrorCodes.AgentOffline, "The agent is offline."),
+                AgentCommandFailure.TimedOut => Problem(StatusCodes.Status504GatewayTimeout, BrowseErrorCodes.AgentTimeout, "The agent did not answer in time."),
+                _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent's answer could not be used."),
+            },
+            _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent refused the request."),
         };
     }
 
