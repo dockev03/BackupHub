@@ -15,12 +15,18 @@ export type JobIssue =
 /** Absolute POSIX path or drive path; the agent and the server check the rest (roots, canonical form). */
 const absolutePath = /^(\/|[A-Za-z]:[\\/])/
 
-export function validateJob(name: string, sources: string[], excludes: string[]): JobIssue[] {
+/** @param otherSources Sources of another kind kept with the paths (databases): they count in the limits. */
+export function validateJob(
+  name: string,
+  sources: string[],
+  excludes: string[],
+  otherSources = 0,
+): JobIssue[] {
   const issues: JobIssue[] = []
   const trimmed = name.trim()
   if (trimmed === '' || trimmed.length > jobLimits.name) issues.push('name')
-  if (sources.length === 0) issues.push('sources')
-  if (sources.length > jobLimits.sources) issues.push('tooManySources')
+  if (sources.length + otherSources === 0) issues.push('sources')
+  if (sources.length + otherSources > jobLimits.sources) issues.push('tooManySources')
   if (sources.some((source) => !absolutePath.test(source))) issues.push('sourceRelative')
   if (excludes.length > jobLimits.excludes) issues.push('tooManyExcludes')
   if (excludes.some((pattern) => pattern.length > jobLimits.pattern)) issues.push('patternLength')

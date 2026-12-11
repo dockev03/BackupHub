@@ -43,6 +43,8 @@ message GetJobSecretsResponse {
   string restic_password = 1;           // passed to restic as RESTIC_PASSWORD, never in a command line
   map<string, string> rclone_env = 2;   // RCLONE_CONFIG_<NAME>_* only, as for GetDestinationSecrets
   string repository = 3;                // "rclone:<name>:<path>", e.g. "rclone:bhgdrive:BackupHub/<agentId>"
+  map<string, string> database_passwords = 4; // 06a-3: stored password of each database instance the job uses, by instance id;
+                                              // passed to the dump in MYSQL_PWD / PGPASSWORD, never in a command line
 }
 
 message GetDestinationSecretsRequest {
@@ -123,12 +125,36 @@ message JobDefinition {
 message JobSource {
   oneof kind {
     PathSource path = 1;
+    DatabaseSource database = 2;        // 06a-3
   }
 }
 
 // An absolute path, canonical, inside the agent's roots (checked again with links resolved).
 message PathSource {
   string path = 1;
+}
+
+enum DbAccessMode {
+  DB_ACCESS_MODE_UNSPECIFIED = 0;
+  DB_ACCESS_MODE_DOCKER_CONTAINER = 1;  // docker exec in a container of the agent's local registry (S10)
+  DB_ACCESS_MODE_LOCAL = 2;             // client on the host: socket, or 127.0.0.1 when port is set
+  DB_ACCESS_MODE_REMOTE = 3;            // client on the host, to host:port
+}
+
+// Databases of an instance (06a-3): parameters only, never a command (SECURITY.md S9). The agent builds the dump
+// command from its own templates and runs it without a shell; each database becomes its own snapshot, tagged
+// bh-db:<instance_id>/<database>. Never a secret: a stored password comes with GetJobSecrets.
+message DatabaseSource {
+  string instance_id = 1;               // the DatabaseInstance, a GUID
+  DbEngine engine = 2;                  // MARIADB | MYSQL | POSTGRESQL so far
+  DbAccessMode mode = 3;
+  string container_id = 4;              // DOCKER_CONTAINER: full id, must be in the agent's registry
+  string host = 5;                      // REMOTE: host name or IP address
+  uint32 port = 6;                      // 0: the engine's default (or the local socket)
+  bool credentials_from_container = 7;  // DOCKER_CONTAINER: the agent reads the password in the container
+  repeated string databases = 8;        // empty: every database the agent lists, system ones excepted
+  string username = 9;                  // empty: read in the container, or the engine's administrator
+  bool has_password = 10;               // the server stores a password: GetJobSecrets carries it
 }
 
 // restic forget --tag bh-job:<job_id> --keep-*: only the counts above 0 are passed.

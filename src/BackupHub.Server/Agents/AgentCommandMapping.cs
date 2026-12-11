@@ -1,4 +1,5 @@
 using BackupHub.Application.Agents;
+using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
 using BackupHub.Contracts.V1;
 using DirectoryListing = BackupHub.Application.Agents.DirectoryListing;
@@ -31,7 +32,7 @@ internal static class AgentCommandMapping
         RunJobNowRequest run => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
-            RunJobNow = new RunJobNow { Job = ToDefinition(run.Job) },
+            RunJobNow = new RunJobNow { Job = ToDefinition(run.Job, Index(run.Instances)) },
         },
         SyncScheduleRequest sync => new ServerMessage
         {
@@ -59,12 +60,16 @@ internal static class AgentCommandMapping
     private static SyncSchedule ToSchedule(SyncScheduleRequest sync)
     {
         var schedule = new SyncSchedule { Revision = sync.Revision };
-        schedule.Jobs.Add(sync.Jobs.Select(ToDefinition));
+        var instances = Index(sync.Instances);
+        schedule.Jobs.Add(sync.Jobs.Select(job => ToDefinition(job, instances)));
         return schedule;
     }
 
+    private static Dictionary<Guid, DatabaseInstanceDto> Index(IReadOnlyList<DatabaseInstanceDto>? instances) =>
+        (instances ?? []).ToDictionary(i => i.Id);
+
     /// <summary>What the agent needs to run the job, on demand or on its schedule. Never a secret (S5).</summary>
-    private static JobDefinition ToDefinition(BackupJobDto job)
+    private static JobDefinition ToDefinition(BackupJobDto job, Dictionary<Guid, DatabaseInstanceDto> instances)
     {
         var definition = new JobDefinition
         {
@@ -88,7 +93,7 @@ internal static class AgentCommandMapping
                 PruneMode = string.Equals(job.Retention.PruneMode, "eachRun", StringComparison.Ordinal) ? PruneMode.EachRun : PruneMode.Weekly,
             },
         };
-        definition.Sources.Add(job.Sources.Select(ToSource));
+        definition.Sources.Add(job.Sources.Select(source => ToSource(source, instances)));
         definition.Excludes.Add(job.Excludes);
         if (job.Bandwidth is { } bandwidth)
         {
@@ -98,11 +103,51 @@ internal static class AgentCommandMapping
         return definition;
     }
 
-    private static JobSource ToSource(JobSourceDto source) => source.Type switch
+    private static JobSource ToSource(JobSourceDto source, Dictionary<Guid, DatabaseInstanceDto> instances) => source.Type switch
     {
         Domain.Jobs.JobSource.PathType => new JobSource { Path = new PathSource { Path = source.Path } },
+        Domain.Jobs.JobSource.DatabaseType => new JobSource { Database = ToDatabase(source, instances) },
         _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
     };
+
+    /// <summary>
+    /// The instance's parameters, never its password (S5, S9). An instance missing from the set (deleted meanwhile)
+    /// goes with its id only: the agent fails the run with a clear message.
+    /// </summary>
+    private static DatabaseSource ToDatabase(JobSourceDto source, Dictionary<Guid, DatabaseInstanceDto> instances)
+    {
+        var instanceId = source.InstanceId ?? Guid.Empty;
+        var message = new DatabaseSource { InstanceId = instanceId.ToString("D") };
+        message.Databases.Add(source.Databases ?? []);
+        if (!instances.TryGetValue(instanceId, out var instance))
+        {
+            return message;
+        }
+
+        message.Engine = instance.Engine switch
+        {
+            Domain.Databases.DatabaseEngine.MariaDb => DbEngine.Mariadb,
+            Domain.Databases.DatabaseEngine.MySql => DbEngine.Mysql,
+            Domain.Databases.DatabaseEngine.PostgreSql => DbEngine.Postgresql,
+            Domain.Databases.DatabaseEngine.MongoDb => DbEngine.Mongodb,
+            Domain.Databases.DatabaseEngine.Redis => DbEngine.Redis,
+            _ => DbEngine.Unspecified,
+        };
+        message.Mode = instance.Mode switch
+        {
+            Domain.Databases.DatabaseAccessMode.DockerContainer => DbAccessMode.DockerContainer,
+            Domain.Databases.DatabaseAccessMode.Local => DbAccessMode.Local,
+            Domain.Databases.DatabaseAccessMode.Remote => DbAccessMode.Remote,
+            _ => DbAccessMode.Unspecified,
+        };
+        message.ContainerId = instance.ContainerId ?? string.Empty;
+        message.Host = instance.Host ?? string.Empty;
+        message.Port = (uint)(instance.Port ?? 0);
+        message.CredentialsFromContainer = instance.CredentialsFromContainer;
+        message.Username = instance.Username ?? string.Empty;
+        message.HasPassword = instance.HasStoredPassword;
+        return message;
+    }
 
     /// <summary>The job's upload limit: 0 means unlimited, the times are minutes since midnight, the days a mask (Monday is bit 0).</summary>
     private static BandwidthLimit ToBandwidth(BandwidthLimitDto limit)

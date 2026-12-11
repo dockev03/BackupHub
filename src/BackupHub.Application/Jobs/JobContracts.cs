@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BackupHub.Application.Alerts;
 using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Jobs;
@@ -10,12 +11,20 @@ public sealed record BandwidthWindowDto(string Start, string End, IReadOnlyList<
 /// <summary>The upload limit of a job (F12): a default (null = unlimited) and windows read in <c>TimeZone</c>.</summary>
 public sealed record BandwidthLimitDto(int? DefaultKiBPerSecond, string TimeZone, IReadOnlyList<BandwidthWindowDto> Windows);
 
-/// <summary>A typed source of a job as the API shows it: <c>Type</c> is <c>path</c>, with <c>Path</c> set.</summary>
-public sealed record JobSourceDto(string Type, string? Path)
+/// <summary>
+/// A typed source of a job as the API shows it: <c>path</c> with <c>Path</c> set, or <c>database</c> with
+/// <c>InstanceId</c> and <c>Databases</c> (empty: all of them). The fields of the other type are null and not written.
+/// </summary>
+public sealed record JobSourceDto(
+    string Type,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? InstanceId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Databases = null)
 {
     public static JobSourceDto From(JobSource source) => source switch
     {
         PathSource path => new JobSourceDto(JobSource.PathType, path.Path),
+        DatabaseSource database => new JobSourceDto(JobSource.DatabaseType, null, database.InstanceId, database.Databases),
         _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
     };
 }
@@ -89,6 +98,9 @@ public enum JobOutcome
 
     /// <summary>A hook is not declared in the agent's <c>agent.json</c> (<see cref="JobResult.Errors"/> lists them under <c>hooks</c>).</summary>
     HookUnknown,
+
+    /// <summary>A database source names no instance of the job's agent (<see cref="JobResult.Errors"/> lists them under <c>sources</c>).</summary>
+    DatabaseInstanceUnknown,
 }
 
 /// <summary>A repository created with a job: the only time its password is returned without a TOTP check.</summary>
@@ -166,7 +178,12 @@ public enum JobSecretsOutcome
 /// <summary>What restic needs to run a job, decrypted. Never returned by a REST API nor logged.</summary>
 /// <param name="RcloneEnvironment"><c>RCLONE_CONFIG_&lt;NAME&gt;_*</c> variables of the destination's remote.</param>
 /// <param name="Repository">The restic repository string, <c>rclone:&lt;remote&gt;:&lt;path&gt;</c>.</param>
-public sealed record JobSecrets(string ResticPassword, IReadOnlyDictionary<string, string> RcloneEnvironment, string Repository)
+/// <param name="DatabasePasswords">The stored passwords of the database instances the job's sources use, by instance id (06a-3).</param>
+public sealed record JobSecrets(
+    string ResticPassword,
+    IReadOnlyDictionary<string, string> RcloneEnvironment,
+    string Repository,
+    IReadOnlyDictionary<Guid, string>? DatabasePasswords = null)
 {
     public sealed override string ToString() => $"JobSecrets {{ Repository = {Repository}, *** }}";
 }

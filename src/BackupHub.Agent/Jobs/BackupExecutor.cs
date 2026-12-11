@@ -1,5 +1,6 @@
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Processes;
 using BackupHub.Agent.Tools;
@@ -22,6 +23,9 @@ public sealed record BackupRequest(
 {
     /// <summary>Sources of a kind this agent does not know (sent by a newer server): the run is refused.</summary>
     public int UnsupportedSources { get; init; }
+
+    /// <summary>The database sources as received (06a-3): checked by <see cref="DatabaseTarget.TryCreate"/> before anything runs.</summary>
+    public IReadOnlyList<Contracts.V1.DatabaseSource> DatabaseSources { get; init; } = [];
 }
 
 /// <summary>
@@ -74,6 +78,12 @@ public enum BackupFailure
 
     /// <summary>The pre-hook failed and the job does not continue on that failure: restic never ran.</summary>
     PreHook,
+
+    /// <summary>A database source is malformed, or the agent's configuration refuses it (Docker, registry, clients).</summary>
+    DatabaseRefused,
+
+    /// <summary>A database dump failed (credentials, listing, client error): the other snapshots of the run stay.</summary>
+    Dump,
 }
 
 /// <param name="Summary">The restic summary of a successful backup.</param>
@@ -94,13 +104,16 @@ public sealed record BackupOutcome(
 /// resolved (SECURITY.md S4), fetches the secrets of the job (<c>GetJobSecrets</c>, S5), then
 /// <c>restic snapshots</c> -> <c>restic init</c> when the repository does not exist -> <c>restic backup --json</c>
 /// -> <c>restic forget</c> (and <c>--prune</c>) when the job has a retention policy (05a-2). Secrets go to restic's environment only, never to its arguments; rclone is the transport and keeps its
-/// configuration in memory.
+/// configuration in memory. Database sources (06a-3): after the paths, each database becomes its own snapshot,
+/// streamed by <c>restic backup --stdin-from-command</c> from the dump client (<see cref="DatabaseDumper"/>), nothing
+/// written to disk.
 /// </summary>
 public sealed partial class BackupExecutor(
     IOptions<AgentOptions> options,
     ToolVersionDetector tools,
     PathGuard guard,
-    ILogger<BackupExecutor> logger)
+    ILogger<BackupExecutor> logger,
+    DatabaseDumper? databases = null)
 {
     public const int MaxSources = 64;
 
@@ -158,6 +171,22 @@ public sealed partial class BackupExecutor(
             return Failed(BackupFailure.SourceRefused, refused);
         }
 
+        var targets = new List<DatabaseTarget>(request.DatabaseSources.Count);
+        foreach (var source in request.DatabaseSources)
+        {
+            var target = DatabaseTarget.TryCreate(source, out var error);
+            var local = target is null ? error
+                : databases is null ? "Database backups are not available on this agent."
+                : databases.CheckLocally(target);
+            if (local is not null)
+            {
+                LogRefused(logger, request.JobId, request.RunId, BackupFailure.DatabaseRefused);
+                return Failed(BackupFailure.DatabaseRefused, Bound(local));
+            }
+
+            targets.Add(target!);
+        }
+
         var restic = tools.PathOf(AgentTool.Restic);
         var rclone = tools.PathOf(AgentTool.Rclone);
         if (!File.Exists(restic) || !File.Exists(rclone))
@@ -194,7 +223,7 @@ public sealed partial class BackupExecutor(
         var environment = BuildEnvironment(secrets, options.Value.DataDirectory);
         try
         {
-            return await RunResticAsync(request, secrets, restic, rclone, environment, progress, cancellationToken);
+            return await RunResticAsync(request, targets, secrets, restic, rclone, environment, progress, cancellationToken);
         }
         catch (ChildProcessStartException e)
         {
@@ -256,15 +285,16 @@ public sealed partial class BackupExecutor(
     }
 
     /// <summary>
-    /// <c>forget</c>: the job's snapshots only (its tag), in a single group whatever their host or paths (a job whose
-    /// sources changed keeps its count), the <c>--keep-*</c> above 0, snapshots younger than
+    /// <c>forget</c>: the job's snapshots only (its tag), grouped by tags whatever their host or paths: the snapshots of
+    /// the paths (job tag alone) form one group, as before 06a-3 (a job whose sources changed keeps its count), and each
+    /// database (job tag + <c>bh-db:</c> tag) its own, so every database keeps its own history. The <c>--keep-*</c> above 0, snapshots younger than
     /// <see cref="RetentionPlan.MinimumAge"/> always kept (S15), and <c>--prune</c> with the job's upload limit when due.
     /// Only numbers we produced: nothing here is text from the server.
     /// </summary>
     public static List<string> ForgetArguments(Guid jobId, RetentionPlan retention, int? uploadLimitKiBPerSecond)
     {
         ArgumentNullException.ThrowIfNull(retention);
-        List<string> arguments = ["forget", "--tag", JobTag(jobId), "--group-by="];
+        List<string> arguments = ["forget", "--tag", JobTag(jobId), "--group-by=tags"];
         void Keep(string option, uint count)
         {
             if (count > 0)
@@ -308,7 +338,8 @@ public sealed partial class BackupExecutor(
             return "The job has a source of a type this agent does not support: update the agent.";
         }
 
-        if (request.Sources.Count is 0 or > MaxSources)
+        var count = request.Sources.Count + request.DatabaseSources.Count;
+        if (count is 0 or > MaxSources)
         {
             return $"A job has 1 to {MaxSources} sources.";
         }
@@ -344,6 +375,7 @@ public sealed partial class BackupExecutor(
 
     private async Task<BackupOutcome> RunResticAsync(
         BackupRequest request,
+        List<DatabaseTarget> targets,
         JobSecrets secrets,
         string restic,
         string rclone,
@@ -383,47 +415,69 @@ public sealed partial class BackupExecutor(
             return RepositoryFailed(request, secrets, snapshots, "snapshots");
         }
 
-        ResticSummary? summary = null;
+        var totals = new RunTotals();
         long errorCount = 0;
-        var start = new ChildProcessStart(
-            restic,
-            [.. global, .. BackupArguments(request, dataDirectory)],
-            environment,
-            Timeout.InfiniteTimeSpan,
-            line =>
-            {
-                switch (ResticOutput.Parse(line))
-                {
-                    case ResticStatus status:
-                        errorCount = Math.Max(errorCount, status.ErrorCount);
-                        progress?.Report(status);
-                        break;
-                    case ResticSummary last:
-                        summary = last;
-                        break;
-                }
-            },
-            StopGracePeriod);
-        var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
-        if (backup.ExitCode is 0 or ExitIncomplete && summary is not null)
+        var incomplete = false;
+        if (request.Sources.Count > 0)
         {
-            var incomplete = backup.ExitCode == ExitIncomplete;
+            ResticSummary? summary = null;
+            var start = new ChildProcessStart(
+                restic,
+                [.. global, .. BackupArguments(request, dataDirectory)],
+                environment,
+                Timeout.InfiniteTimeSpan,
+                line =>
+                {
+                    switch (ResticOutput.Parse(line))
+                    {
+                        case ResticStatus status:
+                            errorCount = Math.Max(errorCount, status.ErrorCount);
+                            progress?.Report(status);
+                            break;
+                        case ResticSummary last:
+                            summary = last;
+                            break;
+                    }
+                },
+                StopGracePeriod);
+            var backup = await ChildProcessRunner.RunAsync(start, cancellationToken);
+            if (backup.ExitCode is not (0 or ExitIncomplete) || summary is null)
+            {
+                LogResticFailed(logger, request.JobId, request.RunId, "backup", backup.ExitCode);
+                var failure = backup.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Restic;
+                return Failed(failure, Summarize(backup.StandardError, secrets) ?? $"restic backup failed with exit code {backup.ExitCode}.") with
+                {
+                    RepositoryInitialized = initialized,
+                };
+            }
+
+            incomplete = backup.ExitCode == ExitIncomplete;
             LogBackedUp(logger, request.JobId, request.RunId, incomplete, summary.FilesNew, summary.FilesChanged, summary.DataAddedBytes);
-            var warning = !incomplete ? null
-                : errorCount > 0 ? $"Snapshot created, but {errorCount} file(s) could not be read."
-                : "Snapshot created, but some files could not be read.";
-            var outcome = new BackupOutcome(true, null, summary, warning, incomplete, errorCount, initialized);
-            return request.Retention is { } retention
-                ? await ForgetAsync(request, retention, secrets, restic, global, environment, outcome, cancellationToken)
-                : outcome;
+            totals.Paths = summary;
+            totals.Add(summary);
         }
 
-        LogResticFailed(logger, request.JobId, request.RunId, "backup", backup.ExitCode);
-        var failure = backup.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Restic;
-        return Failed(failure, Summarize(backup.StandardError, secrets) ?? $"restic backup failed with exit code {backup.ExitCode}.") with
+        foreach (var target in targets)
         {
-            RepositoryInitialized = initialized,
-        };
+            if (await DumpAsync(request, target, secrets, restic, global, environment, totals, cancellationToken) is { } dumpFailed)
+            {
+                // The snapshots made before stay; the retention waits for a complete run.
+                return dumpFailed with { RepositoryInitialized = initialized };
+            }
+        }
+
+        if (incomplete)
+        {
+            totals.Warnings.Insert(0, errorCount > 0
+                ? $"Snapshot created, but {errorCount} file(s) could not be read."
+                : "Snapshot created, but some files could not be read.");
+        }
+
+        var warning = totals.Warnings.Count == 0 ? null : Bound(string.Join(' ', totals.Warnings));
+        var outcome = new BackupOutcome(true, null, totals.Summary(), warning, incomplete, errorCount, initialized);
+        return request.Retention is { } retention
+            ? await ForgetAsync(request, retention, secrets, restic, global, environment, outcome, cancellationToken)
+            : outcome;
     }
 
     /// <summary>
@@ -467,6 +521,168 @@ public sealed partial class BackupExecutor(
         var message = outcome.ErrorMessage is { } earlier ? $"{earlier} The retention failed: {problem}" : RetentionFailedPrefix + problem;
         return outcome with { ErrorMessage = message.Length <= MaxMessageLength ? message : message[..(MaxMessageLength - 1)] + "…" };
     }
+
+    /// <summary>
+    /// <c>backup</c> of one database: the job tag and the database tag, the upload limit, the file name in the snapshot,
+    /// then <c>--stdin-from-command --</c> and the dump command. restic runs it without a shell and stores what it prints;
+    /// a non-zero exit of the dump makes restic fail without a snapshot.
+    /// </summary>
+    public static List<string> DumpBackupArguments(BackupRequest request, DumpPlan plan, DatabaseCommand command)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(command);
+        List<string> arguments = ["backup", "--tag", JobTag(request.JobId), "--tag", plan.Tag, "--stdin-filename", plan.FileName];
+        if (request.UploadLimitKiBPerSecond is > 0 and var limit)
+        {
+            arguments.Add($"--limit-upload={limit.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+
+        arguments.Add("--stdin-from-command");
+        arguments.Add("--");
+        arguments.Add(command.Executable);
+        arguments.AddRange(command.Arguments);
+        return arguments;
+    }
+
+    /// <summary>What the backups of one run add up to: the paths first, then each database.</summary>
+    private sealed class RunTotals
+    {
+        public ResticSummary? Paths { get; set; }
+
+        public ResticSummary? LastDump { get; set; }
+
+        public long FilesNew { get; set; }
+
+        public long FilesChanged { get; set; }
+
+        public long FilesUnmodified { get; set; }
+
+        public long DataAdded { get; set; }
+
+        public long FilesProcessed { get; set; }
+
+        public long BytesProcessed { get; set; }
+
+        public double Seconds { get; set; }
+
+        public int Dumps { get; set; }
+
+        public List<string> Warnings { get; } = [];
+
+        public void Add(ResticSummary summary)
+        {
+            FilesNew += summary.FilesNew;
+            FilesChanged += summary.FilesChanged;
+            FilesUnmodified += summary.FilesUnmodified;
+            DataAdded += summary.DataAddedBytes;
+            FilesProcessed += summary.TotalFilesProcessed;
+            BytesProcessed += summary.TotalBytesProcessed;
+            Seconds += summary.TotalDurationSeconds;
+        }
+
+        /// <summary>The snapshot id of the paths when there are any, otherwise the last database's; counts summed.</summary>
+        public ResticSummary? Summary() => (Paths ?? LastDump) is { } reference
+            ? new ResticSummary(reference.SnapshotId, FilesNew, FilesChanged, FilesUnmodified, DataAdded, FilesProcessed, BytesProcessed, Seconds)
+            : null;
+    }
+
+    /// <summary>
+    /// One snapshot per database (06a-3). The dump's password goes to restic's environment, which restic hands to the
+    /// dump command; restic's own secrets are in that environment too, as for a hook (docs/DATABASES.md).
+    /// </summary>
+    /// <returns>Null on success; otherwise the failure of the run (the snapshots already made stay).</returns>
+    private async Task<BackupOutcome?> DumpAsync(
+        BackupRequest request,
+        DatabaseTarget target,
+        JobSecrets secrets,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        RunTotals totals,
+        CancellationToken cancellationToken)
+    {
+        secrets.DatabasePasswords.TryGetValue(target.InstanceId, out var storedPassword);
+        var planning = await databases!.PlanAsync(target, storedPassword, cancellationToken);
+        string Mask(string text) => planning.Secrets.Aggregate(text, (masked, secret) => DatabaseDumper.Mask(masked, secret));
+        if (planning.Error is { } error)
+        {
+            LogDumpFailed(logger, request.JobId, request.RunId, target.InstanceId);
+            return Failed(BackupFailure.Dump, Bound(Mask(secrets.Mask(error))));
+        }
+
+        if (planning.Skipped > 0)
+        {
+            totals.Warnings.Add($"Instance {target.InstanceId}: {planning.Skipped} database(s) skipped, their name is not supported.");
+        }
+
+        foreach (var plan in planning.Plans)
+        {
+            var result = await RunDumpAsync(request, plan, plan.Command, restic, global, environment, cancellationToken);
+            if (result.Summary is null && plan.Fallback is { } fallback)
+            {
+                // The roles' passwords need a superuser: without them the roles are still worth keeping.
+                result = await RunDumpAsync(request, plan, fallback, restic, global, environment, cancellationToken);
+                if (result.Summary is not null)
+                {
+                    totals.Warnings.Add($"Instance {target.InstanceId}: the roles were saved without their passwords.");
+                }
+            }
+
+            if (result.Summary is not { } summary)
+            {
+                LogResticFailed(logger, request.JobId, request.RunId, "backup --stdin-from-command", result.Process.ExitCode);
+                var detail = Summarize(Mask(result.Process.StandardError), secrets);
+                var failure = result.Process.ExitCode is ExitWrongPassword or ExitLockFailed ? BackupFailure.Repository : BackupFailure.Dump;
+                return Failed(failure, Bound(Mask(
+                    $"The dump of {plan.Database} (instance {target.InstanceId}) failed{(detail is null ? "." : $": {detail}")}")));
+            }
+
+            totals.Add(summary);
+            totals.LastDump = summary;
+            totals.Dumps++;
+            LogDumped(logger, request.JobId, request.RunId, target.InstanceId, summary.DataAddedBytes);
+        }
+
+        return null;
+    }
+
+    private async Task<(ResticSummary? Summary, ChildProcessResult Process)> RunDumpAsync(
+        BackupRequest request,
+        DumpPlan plan,
+        DatabaseCommand command,
+        string restic,
+        List<string> global,
+        Dictionary<string, string> environment,
+        CancellationToken cancellationToken)
+    {
+        var dumpEnvironment = new Dictionary<string, string>(environment, StringComparer.Ordinal);
+        foreach (var (name, value) in command.Environment)
+        {
+            dumpEnvironment[name] = value;
+        }
+
+        ResticSummary? summary = null;
+        var process = await ChildProcessRunner.RunAsync(
+            new ChildProcessStart(
+                restic,
+                [.. global, .. DumpBackupArguments(request, plan, command)],
+                dumpEnvironment,
+                Timeout.InfiniteTimeSpan,
+                line =>
+                {
+                    if (ResticOutput.Parse(line) is ResticSummary last)
+                    {
+                        summary = last;
+                    }
+                },
+                StopGracePeriod),
+            cancellationToken);
+        return (process.ExitCode == 0 ? summary : null, process);
+    }
+
+    private static string Bound(string message) =>
+        message.Length <= MaxMessageLength ? message : message[..(MaxMessageLength - 1)] + "…";
 
     private BackupOutcome RepositoryFailed(BackupRequest request, JobSecrets secrets, ChildProcessResult result, string command)
     {
@@ -514,6 +730,12 @@ public sealed partial class BackupExecutor(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: retention cancelled, the snapshot is kept")]
     private static partial void LogForgetCancelled(ILogger logger, Guid jobId, Guid runId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId}, run {RunId}: the dumps of database instance {InstanceId} could not be prepared")]
+    private static partial void LogDumpFailed(ILogger logger, Guid jobId, Guid runId, Guid instanceId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId}: a database of instance {InstanceId} backed up, {DataAdded} bytes added")]
+    private static partial void LogDumped(ILogger logger, Guid jobId, Guid runId, Guid instanceId, long dataAdded);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}, run {RunId} backed up (incomplete: {Incomplete}): {FilesNew} new, {FilesChanged} changed, {DataAdded} bytes added")]
     private static partial void LogBackedUp(ILogger logger, Guid jobId, Guid runId, bool incomplete, long filesNew, long filesChanged, long dataAdded);

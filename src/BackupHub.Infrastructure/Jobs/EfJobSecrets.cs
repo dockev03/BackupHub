@@ -2,6 +2,8 @@ using System.Security.Cryptography;
 using BackupHub.Application.Destinations;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
+using BackupHub.Domain.Jobs;
+using BackupHub.Infrastructure.Databases;
 using BackupHub.Infrastructure.Destinations;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -39,9 +41,25 @@ internal sealed class EfJobSecrets(BackupHubDbContext db, ITenantDataProtector p
             }
 
             var password = protector.Unprotect(RepositoryPasswords.Purpose, repository.EncryptedPassword);
+
+            // Only the instances the job's sources use, of this agent (06a-3): never another job's password.
+            var instanceIds = job.Sources.OfType<DatabaseSource>().Select(s => s.InstanceId).ToArray();
+            var databasePasswords = new Dictionary<Guid, string>();
+            if (instanceIds.Length > 0)
+            {
+                var stored = await db.DatabaseInstances.AsNoTracking()
+                    .Where(i => i.AgentId == agentId && instanceIds.Contains(i.Id) && i.EncryptedPassword != null)
+                    .Select(i => new { i.Id, i.EncryptedPassword })
+                    .ToListAsync(cancellationToken);
+                foreach (var instance in stored)
+                {
+                    databasePasswords[instance.Id] = protector.Unprotect(DatabasePasswords.Purpose, instance.EncryptedPassword!);
+                }
+            }
+
             return new JobSecretsResult(
                 JobSecretsOutcome.Granted,
-                new JobSecrets(password, remote.Environment, $"rclone:{remote.Root}{repository.Path}"));
+                new JobSecrets(password, remote.Environment, $"rclone:{remote.Root}{repository.Path}", databasePasswords));
         }
         catch (CryptographicException)
         {

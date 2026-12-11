@@ -306,6 +306,11 @@ internal sealed partial class AgentGatewayGrpcService(
             response.RcloneEnv[name] = value;
         }
 
+        foreach (var (instanceId, password) in secrets.DatabasePasswords ?? new Dictionary<Guid, string>())
+        {
+            response.DatabasePasswords[instanceId.ToString("D")] = password;
+        }
+
         return response;
     }
 

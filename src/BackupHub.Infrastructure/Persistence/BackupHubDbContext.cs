@@ -68,6 +68,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<DockerDiscovery> DockerDiscoveries => Set<DockerDiscovery>();
 
+    public DbSet<DatabaseInstance> DatabaseInstances => Set<DatabaseInstance>();
+
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
     public DbSet<MailMessage> MailMessages => Set<MailMessage>();
@@ -314,6 +316,29 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
                 .HasColumnType("jsonb");
             discovery.HasIndex(d => d.TenantId);
             discovery.HasQueryFilter(d => d.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<DatabaseInstance>(instance =>
+        {
+            instance.ToTable("DatabaseInstances");
+            instance.HasKey(i => i.Id);
+            instance.Property(i => i.Id).ValueGeneratedNever();
+            instance.Property(i => i.Name).HasMaxLength(DatabaseInstanceSettings.NameMaxLength);
+            instance.Property(i => i.Engine).HasConversion<string>().HasMaxLength(16);
+            instance.Property(i => i.Mode).HasConversion<string>().HasMaxLength(16);
+            instance.Property(i => i.ContainerId).HasMaxLength(64);
+            instance.Property(i => i.ComposeProject).HasMaxLength(128);
+            instance.Property(i => i.Host).HasMaxLength(DatabaseNames.MaxHostLength);
+            instance.Property(i => i.Username).HasMaxLength(DatabaseNames.MaxUsernameLength);
+            instance.Property(i => i.EncryptedPassword).HasColumnType("text");
+            instance.Ignore(i => i.HasStoredPassword);
+            // Agents are revoked, not deleted; the cascade only keeps the database consistent if one ever is.
+            instance.HasOne<Agent>().WithMany().HasForeignKey(i => i.AgentId).OnDelete(DeleteBehavior.Cascade);
+            instance.HasOne<Tenant>().WithMany().HasForeignKey(i => i.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // Exact-name backstop: the case-insensitive rule is checked by the use case.
+            instance.HasIndex(i => new { i.TenantId, i.AgentId, i.Name }).IsUnique();
+            instance.HasIndex(i => i.AgentId);
+            instance.HasQueryFilter(i => i.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EmailSettings>(email =>

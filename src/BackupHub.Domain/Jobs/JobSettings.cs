@@ -30,6 +30,9 @@ public sealed record JobSettings
     /// <summary>The paths of the <see cref="PathSource"/> sources, in order.</summary>
     public IEnumerable<string> Paths => Sources.OfType<PathSource>().Select(s => s.Path);
 
+    /// <summary>The instances of the <see cref="DatabaseSource"/> sources, in order.</summary>
+    public IEnumerable<Guid> DatabaseInstanceIds => Sources.OfType<DatabaseSource>().Select(s => s.InstanceId);
+
     public IReadOnlyList<string> Excludes { get; }
 
     /// <summary>The upload limit (F12); null means unlimited. Validated apart by <see cref="BandwidthLimit.TryCreate"/>.</summary>
@@ -86,6 +89,12 @@ public sealed record JobSettings
                 {
                     invalid.Add(input?.Path is { } path ? $"{path}: {error}" : error);
                 }
+            }
+
+            // One source per instance: its databases are listed once (or all of them).
+            if (valid.OfType<DatabaseSource>().GroupBy(s => s.InstanceId).Any(g => g.Count() > 1))
+            {
+                invalid.Add("A database instance appears in two sources: list its databases in one.");
             }
 
             if (invalid.Count > 0)

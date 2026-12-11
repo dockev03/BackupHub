@@ -7,4 +7,10 @@
     <ProjectReference Include="..\..\src\BackupHub.Agent\BackupHub.Agent.csproj" />
     <ProjectReference Include="..\..\src\BackupHub.Contracts\BackupHub.Contracts.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- 06a-3: real engines for the dump tests (MIT). -->
+    <PackageReference Include="Testcontainers.MariaDb" />
+    <PackageReference Include="Testcontainers.MySql" />
+    <PackageReference Include="Testcontainers.PostgreSql" />
+  </ItemGroup>
 </Project>

@@ -535,8 +535,11 @@ message GetJobSecretsResponse {
   string restic_password = 1;
   map<string, string> rclone_env = 2;   // RCLONE_CONFIG_<NAME>_TYPE, _TOKEN, _CLIENT_ID, ...
   string repository = 3;                // ex. "rclone:bhgdrive:BackupHub/<agentId>"
+  map<string, string> database_passwords = 4; // 06a-3 : instance_id -> mot de passe stocké, pour les sources DatabaseSource du job
 }
 ```
+
+- **`database_passwords`** (06a-3) : seulement les instances des sources `DatabaseSource` du job, du même agent, qui ont un mot de passe stocké ; déchiffrées avec la clé du tenant au moment de l'appel. L'agent refuse toute la réponse si une clé n'est pas un UUID ou si un mot de passe est vide, trop long (1 024) ou contient un caractère nul ; il masque ces mots de passe dans tout message. Le cache local chiffré garde la réponse entière.
 
 Implémentation de référence : `AgentGatewayGrpcService.GetJobSecrets` et `EfJobSecrets` (serveur), depuis la sous-étape 04b.
 
@@ -627,9 +630,12 @@ Les messages ci-dessous complètent le `oneof` de `ServerMessage` / `AgentMessag
 
 ### Sources typées (phase 06)
 
-`JobDefinition.sources` (chaînes, champ 4) est remplacé par une liste typée (champ 16), sans compatibilité avec les agents antérieurs (avant la 1.0, agents et serveur sont mis à jour ensemble ; le champ 4 est réservé). Fait en 06a-1 pour `PathSource` seul ; `DatabaseSource` arrive en 06a-3, `ComposeProjectSource` en 06c, chacun avec ses règles de validation.
+`JobDefinition.sources` (chaînes, champ 4) est remplacé par une liste typée (champ 16), sans compatibilité avec les agents antérieurs (avant la 1.0, agents et serveur sont mis à jour ensemble ; le champ 4 est réservé). Fait en 06a-1 pour `PathSource` seul ; `DatabaseSource` fait en 06a-3 (MariaDB, MySQL, PostgreSQL), `ComposeProjectSource` en 06c, chacun avec ses règles de validation.
 
 - **Agent** : une source d'un type qu'il ne connaît pas (`oneof` vide, envoyé par un serveur plus récent) fait échouer le run (`FAILED`, « The job has a source of a type this agent does not support: update the agent. »), avant toute demande de secrets.
+- **`DatabaseSource`** (06a-3) : porte les **paramètres** de l'instance, jamais une commande ni un mot de passe (`has_password` dit seulement que `GetJobSecrets` en donnera un). Le serveur les recopie de la `DatabaseInstance` à chaque `RunJobNow` et `SyncSchedule` ; la révision du planning inclut celle des instances de l'agent, si bien qu'une instance modifiée renvoie le planning. Une instance supprimée entre-temps part avec son seul `instance_id` : l'agent fait échouer le run (« ... no longer exists on the server. »). Un job ne peut viser qu'une instance de son agent, une seule fois (400, `code` `database_instance_unknown`, `instances` : les identifiants refusés).
+- **Contrôles de l'agent avant les secrets** : moteur MariaDB, MySQL ou PostgreSQL (sinon « update the agent ») ; mode et champs cohérents (`container_id` de 64 caractères hexadécimaux en mode conteneur seulement, `host` en mode distant seulement) ; port 1 à 65 535 ; utilisateur `[A-Za-z0-9_][A-Za-z0-9_.@-]{0,62}` ; 64 bases au plus, chacune `[A-Za-z0-9$][A-Za-z0-9_$-]{0,63}` ; `credentials_from_container` exclusif de `has_password`. En mode conteneur : `docker.enabled` et `docker.allowExec`, conteneur présent dans le registre local avec le même moteur. En modes local et distant : clients présents (`databases.tools` ou emplacements fixes). Tout refus fait échouer le run avant `GetJobSecrets`.
+- **Exécution** : un `restic backup --tag bh-job:<job> --tag bh-db:<instance>/<base> --stdin-filename <moteur>/<instance>/<base>.sql [--limit-upload=N] --stdin-from-command -- <client> <arguments>` par base, après la sauvegarde des chemins du job ; voir `DATABASES.md`, « Mise en oeuvre (06a-3) ». La rétention groupe par tags (`forget --group-by=tags`).
 - **restic ≥ 0.17** (`--stdin-from-command`, code 10 « dépôt absent ») : l'agent détecte la version au démarrage (erreur dans le journal si elle est plus ancienne) puis à chaque connexion. Un run est refusé (`FAILED`, « restic X is too old: version 0.17.0 or later is required. ») si la dernière version détectée est connue et plus ancienne ; une version illisible n'est pas une preuve et ne bloque pas.
 
 Forme cible :
@@ -651,7 +657,9 @@ message DatabaseSource {
   string host = 5;                   // si REMOTE
   uint32 port = 6;
   bool credentials_from_container = 7;
-  repeated string databases = 8;     // vide = toutes
+  repeated string databases = 8;     // vide = toutes, bases système exceptées
+  string username = 9;               // 06a-3 : vide = lu dans le conteneur, ou administrateur du moteur
+  bool has_password = 10;            // 06a-3 : un mot de passe stocké arrive par GetJobSecrets.database_passwords
 }
 message ComposeProjectSource { string project = 1; bool include_env_files = 2; }
 

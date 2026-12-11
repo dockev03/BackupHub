@@ -165,6 +165,11 @@ Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wg
     "allowExec": false,
     "allowStopContainers": false
   },
+  "databases": {
+    "tools": {
+      "pg_dump": "/usr/lib/postgresql/17/bin/pg_dump"
+    }
+  },
   "tray": {
     "allowRunNow": "admins"
   },
@@ -177,7 +182,9 @@ Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wg
 
 Les racines ci-dessus sont des exemples ; adapter à chaque machine (64 racines et 64 hooks au plus). Un hook est lancé tel que déclaré (`command` : un exécutable, sans argument ni shell ajouté), avec un `PATH` fixe (`/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` sous Linux et macOS, dossiers système sous Windows) et les variables `BACKUPHUB_JOB_ID`, `BACKUPHUB_RUN_ID` et, pour un post-hook, `BACKUPHUB_RUN_STATUS` (`succeeded`, `failed`, `cancelled`) ; aucun secret ne lui est transmis. Un code de sortie non nul ou un dépassement de `timeoutSeconds` est un échec : la fin de sa sortie d'erreur apparaît dans le message du run. `resticPath` et `rclonePath` sont optionnels : par défaut, l'agent prend les binaires posés à côté de son exécutable, jamais ceux du `PATH`. Le jeton d'enrôlement est passé à l'installation et n'est jamais écrit dans `agent.json`. Les bases de données se sauvegardent nativement (voir `DATABASES.md`) : un hook de dump n'est plus nécessaire dans la plupart des cas.
 
-L'intégration Docker (`docker`) est **désactivée par défaut** : tant que `enabled` est faux, l'agent refuse toute commande Docker du serveur (`ERROR_DISABLED`) sans rien lancer. Activée, elle passe par la CLI `docker` (pas de bibliothèque cliente) : `path` est optionnel et, par défaut, l'agent essaie `/usr/bin/docker` puis `/usr/local/bin/docker` sous Linux, `/usr/local/bin/docker`, `/opt/homebrew/bin/docker` puis `/Applications/Docker.app/Contents/Resources/bin/docker` sous macOS, `C:\Program Files\Docker\Docker\resources\bin\docker.exe` sous Windows, jamais le `PATH`. La CLI est lancée avec un environnement vide : elle parle au démon local par défaut (socket `/var/run/docker.sock` ou tube nommé sous Windows) ; un démon distant ou rootless (`DOCKER_HOST`) n'est pas pris en charge. L'utilisateur du service doit pouvoir joindre le démon (root, ou membre du groupe `docker`, ce qui équivaut à des droits root sur l'hôte). `allowExec` et `allowStopContainers` servent aux dumps en conteneur (06a-3) et à l'arrêt de projet (06c).
+L'intégration Docker (`docker`) est **désactivée par défaut** : tant que `enabled` est faux, l'agent refuse toute commande Docker du serveur (`ERROR_DISABLED`) sans rien lancer. Activée, elle passe par la CLI `docker` (pas de bibliothèque cliente) : `path` est optionnel et, par défaut, l'agent essaie `/usr/bin/docker` puis `/usr/local/bin/docker` sous Linux, `/usr/local/bin/docker`, `/opt/homebrew/bin/docker` puis `/Applications/Docker.app/Contents/Resources/bin/docker` sous macOS, `C:\Program Files\Docker\Docker\resources\bin\docker.exe` sous Windows, jamais le `PATH`. La CLI est lancée avec un environnement vide : elle parle au démon local par défaut (socket `/var/run/docker.sock` ou tube nommé sous Windows) ; un démon distant ou rootless (`DOCKER_HOST`) n'est pas pris en charge. L'utilisateur du service doit pouvoir joindre le démon (root, ou membre du groupe `docker`, ce qui équivaut à des droits root sur l'hôte). `allowExec` et `allowStopContainers` servent aux dumps en conteneur (06a-3) et à l'arrêt de projet (06c). Un dump en conteneur exige `enabled` et `allowExec` : sans eux, le run échoue avant toute demande de secrets.
+
+Les clients des moteurs de bases (`databases.tools`, optionnel) ne servent qu'aux instances locales et distantes : en conteneur, ce sont ceux de l'image. Clés acceptées : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql` ; valeur : chemin absolu de l'exécutable. Un client non listé est cherché dans une liste fixe d'emplacements (`DATABASES.md`, « Mise en oeuvre (06a-3) »), jamais dans le `PATH`. Utile quand plusieurs versions coexistent : `pg_dump` doit être au moins de la version du serveur PostgreSQL.
 
 ### Enrôlement et démarrage de l'agent
 

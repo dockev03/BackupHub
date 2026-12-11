@@ -78,16 +78,8 @@ internal static class DockerEndpoints
             c.ContainerId, c.Name, c.Image, EngineName(c.Engine), c.EngineVersion, c.ComposeProject, c.Port, c.HasCredentials))],
         [.. discovery.Projects.Select(p => new DockerProjectResponse(p.Name, p.WorkingDir, p.RunningContainers))]);
 
-    /// <summary>The API's names of the engines, the ones the later database instances use.</summary>
-    internal static string EngineName(DatabaseEngine engine) => engine switch
-    {
-        DatabaseEngine.MariaDb => "mariadb",
-        DatabaseEngine.MySql => "mysql",
-        DatabaseEngine.PostgreSql => "postgresql",
-        DatabaseEngine.MongoDb => "mongodb",
-        DatabaseEngine.Redis => "redis",
-        _ => throw new ArgumentOutOfRangeException(nameof(engine), engine, "Unknown engine."),
-    };
+    /// <summary>The API's names of the engines, the ones the database instances use too.</summary>
+    internal static string EngineName(DatabaseEngine engine) => DatabaseNames.EngineName(engine);
 }
 
 internal static class DockerErrorCodes

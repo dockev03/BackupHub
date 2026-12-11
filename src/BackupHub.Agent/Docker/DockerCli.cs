@@ -107,6 +107,30 @@ public sealed class DockerCli(IOptions<AgentOptions> options)
         return lines;
     }
 
+    /// <summary>
+    /// <c>docker inspect --type container --format &lt;template&gt; &lt;id&gt;</c> with a template built by the agent from a
+    /// closed list of variable names (<see cref="Databases.ContainerCredentials.InspectFormat"/>), at the time of a dump
+    /// only. The lines hold values: they are never logged and never leave the agent (SECURITY.md S9).
+    /// </summary>
+    public async Task<IReadOnlyList<string>> InspectVariablesAsync(string containerId, string format, CancellationToken cancellationToken)
+    {
+        if (!DockerNames.IsContainerId(containerId))
+        {
+            throw new ArgumentException("Only a full container id is inspected.", nameof(containerId));
+        }
+
+        var lines = new List<string>();
+        var result = await RunAsync(["inspect", "--type", "container", "--format", format, containerId], lines, cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            throw new DockerException(result.StandardError.Contains("No such container", StringComparison.Ordinal)
+                ? "The container is not running any more: run a discovery."
+                : "The Docker daemon did not describe the container.");
+        }
+
+        return lines;
+    }
+
     private async Task<ChildProcessResult> RunAsync(IReadOnlyList<string> arguments, List<string>? lines, CancellationToken cancellationToken)
     {
         var path = ExecutablePath() ?? throw new DockerException("The docker command line was not found: set docker.path in agent.json.");

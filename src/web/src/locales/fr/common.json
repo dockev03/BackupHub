@@ -426,7 +426,10 @@
       "EmailSettingsUpdated": "Réglages e-mail modifiés",
       "EmailTestSent": "E-mail de test envoyé",
       "AlertThresholdsUpdated": "Seuils d’alerte modifiés",
-      "DockerDiscoveryRequested": "Découverte Docker d'un agent demandée"
+      "DockerDiscoveryRequested": "Découverte Docker d'un agent demandée",
+      "DatabaseInstanceCreated": "Instance de base de données créée",
+      "DatabaseInstanceUpdated": "Instance de base de données modifiée",
+      "DatabaseInstanceDeleted": "Instance de base de données supprimée"
     },
     "total_one": "{{count}} événement"
   },

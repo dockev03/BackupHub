@@ -41,8 +41,16 @@ Une `DatabaseInstance` appartient à un agent et décrit **comment joindre** le 
 
 Deux options, au choix par instance :
 
-1. **Depuis le conteneur** (mode Docker, recommandé) : l'agent lit lui-même les variables d'environnement du conteneur (`MARIADB_ROOT_PASSWORD`, `MYSQL_ROOT_PASSWORD`, `POSTGRES_USER`, `POSTGRES_PASSWORD`...). **Le secret ne quitte jamais la machine** et n'est jamais stocké côté serveur.
-2. **Stockés côté serveur** : utilisateur/mot de passe chiffrés comme les autres secrets, transmis via `GetJobSecrets`, passés au processus de dump par variable d'environnement (`MYSQL_PWD`, `PGPASSWORD`) ou fichier temporaire `0600` supprimé après usage, **jamais en argument**.
+1. **Depuis le conteneur** (mode Docker, recommandé) : au moment du dump, l'agent lit lui-même la valeur d'une liste fermée de variables du conteneur (modèle d'`inspect` figé), choisit un jeu complet et passe le mot de passe à `docker exec --env MYSQL_PWD` (ou `PGPASSWORD`) sans valeur sur la ligne de commande. **Le secret ne quitte jamais la machine** et n'est jamais stocké côté serveur. Ordre des jeux : utilisateur et mot de passe d'abord, administrateur ensuite :
+
+   | Moteur | Jeux, dans l'ordre |
+   |---|---|
+   | MariaDB | `MARIADB_USER` + `MARIADB_PASSWORD` ; `MYSQL_USER` + `MYSQL_PASSWORD` ; `root` + `MARIADB_ROOT_PASSWORD` ; `root` + `MYSQL_ROOT_PASSWORD` |
+   | MySQL | `MYSQL_USER` + `MYSQL_PASSWORD` ; `root` + `MYSQL_ROOT_PASSWORD` |
+   | PostgreSQL | `POSTGRES_USER` (défaut `postgres`) + `POSTGRES_PASSWORD` ; `POSTGRESQL_USERNAME` + `POSTGRESQL_PASSWORD` ; `postgres` + `POSTGRESQL_POSTGRES_PASSWORD` |
+
+   Un utilisateur saisi sur l'instance est prioritaire : il désigne le jeu de cet utilisateur, et l'exécution échoue s'il n'y en a pas. Les variantes `_FILE` (secret Docker monté dans le conteneur) ne sont pas lues : le run échoue avec un message qui invite à stocker les identifiants côté serveur.
+2. **Stockés côté serveur** : utilisateur/mot de passe chiffrés comme les autres secrets (clé du tenant), transmis via `GetJobSecrets` (`database_passwords`, par instance), passés au processus de dump par variable d'environnement (`MYSQL_PWD`, `PGPASSWORD`), **jamais en argument**. Un mot de passe stocké exige son utilisateur. Sans mot de passe ni identifiants du conteneur, l'agent se connecte avec l'utilisateur saisi ou l'administrateur du moteur (`root`, `postgres`), sans mot de passe (authentification par socket par exemple).
 
 Recommandation affichée dans l'UI : utiliser un compte dédié en lecture seule pour les dumps.
 
@@ -52,8 +60,8 @@ Le serveur n'envoie que des **paramètres validés** (moteur, mode, hôte, port,
 
 | Moteur | Dump | Options clés |
 |---|---|---|
-| MariaDB | `mariadb-dump` | `--single-transaction --routines --triggers --events` |
-| MySQL | `mysqldump` | `--single-transaction --routines --triggers --events` |
+| MariaDB | `mariadb-dump` | `--single-transaction --routines --triggers --events --no-tablespaces` |
+| MySQL | `mysqldump` | `--single-transaction --routines --triggers --events --no-tablespaces --set-gtid-purged=OFF` |
 | PostgreSQL | `pg_dump` (une base) / `pg_dumpall --globals-only` (rôles) | format custom `-Fc` pour restauration sélective |
 | MongoDB (F03) | `mongodump --archive` | `--gzip` désactivé (déduplication Restic) |
 | Redis (F03) | `redis-cli --rdb -` | |
@@ -61,6 +69,28 @@ Le serveur n'envoie que des **paramètres validés** (moteur, mode, hôte, port,
 | SQL Server | `sqlcmd` + `BACKUP DATABASE ... TO URL`/fichier puis flux | **reporté après la v1** (décision du 2026-12-11, `FEATURES.md`) : fichier temporaire obligatoire |
 
 L'ordre d'implémentation : MariaDB, MySQL, PostgreSQL d'abord ; F03 (MongoDB, Redis, SQLite) en fin de phase 06.
+
+### Mise en oeuvre (06a-3)
+
+- **Une base par snapshot.** Chaque base devient un `restic backup --stdin-from-command` tagué `bh-job:<job>` et `bh-db:<instance>/<base>`, fichier `<moteur>/<instance>/<base>.sql` (`.dump` pour le format custom de PostgreSQL). Les chemins d'un job passent en premier, puis chaque base ; le résumé du run additionne les compteurs et garde l'identifiant du snapshot des chemins (sinon celui de la dernière base).
+- **« Toutes les bases ».** L'agent liste les bases avec une requête figée (`SHOW DATABASES`, ou `pg_database` sans les modèles ni les bases fermées aux connexions). MariaDB et MySQL excluent `information_schema`, `performance_schema`, `sys` et `mysql`. Un nom hors règle est ignoré avec un avertissement dans le run.
+- **Rôles PostgreSQL.** Un snapshot à part, tagué `bh-db:<instance>/_globals`, fichier `postgresql/<instance>/_globals.sql` (`pg_dumpall --globals-only`). Si l'utilisateur ne peut pas lire les mots de passe des rôles, l'agent recommence avec `--no-role-passwords` et le run porte un avertissement. Un nom de base ne peut pas commencer par `_`.
+- **Échec.** Un dump en échec fait échouer le run, avec un message sans secret ; les snapshots déjà faits restent, la rétention attend un run complet.
+- **Rétention.** `restic forget` regroupe par tags (`--group-by=tags`) : les snapshots des chemins forment un groupe, chaque base le sien, et chacun garde ses `--keep-*`.
+- **Clients sur l'hôte** (modes local et distant) : chemin absolu dans `databases.tools` d'`agent.json`, sinon liste fixe d'emplacements par système (`/usr/bin`, `/usr/local/bin` ; Homebrew et `libpq` sous macOS ; `C:\Program Files\PostgreSQL\<version>\bin`, `MariaDB <version>\bin`, `MySQL\MySQL Server <version>\bin` sous Windows), jamais le `PATH`. Un client absent fait échouer le run avant la demande des secrets.
+- **Connexion.** En conteneur : socket du serveur (`--port` ajouté pour PostgreSQL si le port n'est pas 5432). Local : socket, ou `127.0.0.1` et le port s'il est saisi. Distant : hôte et port (défaut du moteur).
+- **Environnement.** restic transmet son environnement à la commande de dump : le mot de passe du dépôt et les jetons rclone y sont visibles, comme pour un hook (`SECURITY.md` S9).
+
+### Mise en oeuvre (06a-3)
+
+- **Une base par snapshot.** Chaque base devient un `restic backup --stdin-from-command` tagué `bh-job:<job>` et `bh-db:<instance>/<base>`, fichier `<moteur>/<instance>/<base>.sql` (`.dump` pour le format custom de PostgreSQL). Les chemins d'un job passent en premier, puis chaque base ; le résumé du run additionne les compteurs et garde l'identifiant du snapshot des chemins (sinon celui de la dernière base).
+- **« Toutes les bases ».** L'agent liste les bases avec une requête figée (`SHOW DATABASES`, ou `pg_database` sans les modèles ni les bases fermées aux connexions). MariaDB et MySQL excluent `information_schema`, `performance_schema`, `sys` et `mysql`. Un nom hors règle est ignoré avec un avertissement dans le run.
+- **Rôles PostgreSQL.** Un snapshot à part, tagué `bh-db:<instance>/_globals`, fichier `postgresql/<instance>/_globals.sql` (`pg_dumpall --globals-only`). Si l'utilisateur ne peut pas lire les mots de passe des rôles, l'agent recommence avec `--no-role-passwords` et le run porte un avertissement. Un nom de base ne peut pas commencer par `_`.
+- **Échec.** Un dump en échec fait échouer le run, avec un message sans secret ; les snapshots déjà faits restent, la rétention attend un run complet.
+- **Rétention.** `restic forget` regroupe par tags (`--group-by=tags`) : les snapshots des chemins forment un groupe, chaque base le sien, et chacun garde ses `--keep-*`.
+- **Clients sur l'hôte** (modes local et distant) : chemin absolu dans `databases.tools` d'`agent.json`, sinon liste fixe d'emplacements par système (`/usr/bin`, `/usr/local/bin` ; Homebrew et `libpq` sous macOS ; `C:\Program Files\PostgreSQL\<version>\bin`, `MariaDB <version>\bin`, `MySQL\MySQL Server <version>\bin` sous Windows), jamais le `PATH`. Un client absent fait échouer le run avant la demande des secrets.
+- **Connexion.** En conteneur : socket du serveur (`--port` ajouté pour PostgreSQL si le port n'est pas 5432). Local : socket, ou `127.0.0.1` et le port s'il est saisi. Distant : hôte et port (défaut du moteur).
+- **Environnement.** restic transmet son environnement à la commande de dump : le mot de passe du dépôt et les jetons rclone y sont visibles, comme pour un hook (`SECURITY.md` S9).
 
 ## Découverte automatique (F02)
 
@@ -70,7 +100,7 @@ Si `docker.enabled = true` dans `agent.json`, l'agent, à la demande d'un admini
 2. identifie les moteurs par l'image (dernier segment du dépôt : `mariadb` ; `mysql`, `mysql-server` ; `postgres`, `postgresql`, `postgis` ; `mongo`, `mongodb` ; `redis`), la version par le tag, et le port interne (celui du moteur s'il est exposé ou si rien ne l'est, sinon le plus petit port TCP exposé) ;
 3. remonte au serveur : identifiant et nom du conteneur, image, projet Compose (label `com.docker.compose.project`), moteur, version, port, présence de variables d'identifiants exploitables (oui/non, jamais leur valeur), et la liste des projets Compose avec leur dossier (`com.docker.compose.project.working_dir`).
 
-Seuls les **noms** des variables d'environnement sortent du processus `docker` (fonction `split` du modèle d'`inspect`) ; l'agent coupe en plus tout ce qui suit un `=`. « Identifiants exploitables » veut dire qu'un jeu complet est présent (une variante `_FILE` vaut la variable) :
+Seuls les **noms** des variables d'environnement sortent du processus `docker` (fonction `split` du modèle d'`inspect`) ; l'agent coupe en plus tout ce qui suit un `=`. « Identifiants exploitables » veut dire qu'un jeu complet est présent. Une variante `_FILE` ne compte pas (06a-3) : l'agent ne lit pas les fichiers du conteneur.
 
 | Moteur | Jeux reconnus |
 |---|---|

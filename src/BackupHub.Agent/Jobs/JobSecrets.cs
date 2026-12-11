@@ -151,13 +151,20 @@ public sealed class JobSecrets
 
     public const int MaxPasswordLength = 1024;
 
-    private JobSecrets(string password, RcloneSecrets rclone)
+    /// <summary>At most one stored password per database source of a job.</summary>
+    public const int MaxDatabasePasswords = 64;
+
+    private JobSecrets(string password, RcloneSecrets rclone, IReadOnlyDictionary<Guid, string> databasePasswords)
     {
         Password = password;
         Rclone = rclone;
+        DatabasePasswords = databasePasswords;
     }
 
     public string Password { get; }
+
+    /// <summary>The stored passwords of the job's database instances, by instance id (06a-3).</summary>
+    public IReadOnlyDictionary<Guid, string> DatabasePasswords { get; }
 
     /// <summary>The rclone variables, and the remote the repository lives on.</summary>
     public RcloneSecrets Rclone { get; }
@@ -178,14 +185,36 @@ public sealed class JobSecrets
 
         // The remote rules (name, then a path that cannot read as an option) apply to what follows "rclone:".
         var rclone = RcloneSecrets.TryCreate(response.RcloneEnv, response.Repository[RepositoryPrefix.Length..]);
-        return rclone is null ? null : new JobSecrets(password, rclone);
+        if (rclone is null || response.DatabasePasswords.Count > MaxDatabasePasswords)
+        {
+            return null;
+        }
+
+        var databasePasswords = new Dictionary<Guid, string>();
+        foreach (var (instanceId, databasePassword) in response.DatabasePasswords)
+        {
+            if (!Guid.TryParse(instanceId, out var id) || id == Guid.Empty || !Databases.DatabaseTarget.IsPassword(databasePassword))
+            {
+                return null;
+            }
+
+            databasePasswords[id] = databasePassword;
+        }
+
+        return new JobSecrets(password, rclone, databasePasswords);
     }
 
-    /// <summary>Replaces the password and every rclone secret found in <paramref name="text"/> by <c>***</c>.</summary>
+    /// <summary>Replaces the passwords and every rclone secret found in <paramref name="text"/> by <c>***</c>.</summary>
     public string Mask(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return Rclone.Mask(text.Replace(Password, "***", StringComparison.Ordinal));
+        var masked = text.Replace(Password, "***", StringComparison.Ordinal);
+        foreach (var databasePassword in DatabasePasswords.Values)
+        {
+            masked = masked.Replace(databasePassword, "***", StringComparison.Ordinal);
+        }
+
+        return Rclone.Mask(masked);
     }
 
     public override string ToString() => "JobSecrets { *** }";

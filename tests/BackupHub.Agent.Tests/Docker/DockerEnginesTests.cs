@@ -39,12 +39,12 @@ public sealed class DockerEnginesTests
 
     [Theory]
     [InlineData(DbEngine.Postgresql, "POSTGRES_PASSWORD", true)]
-    [InlineData(DbEngine.Postgresql, "POSTGRES_PASSWORD_FILE", true)]
+    [InlineData(DbEngine.Postgresql, "POSTGRES_PASSWORD_FILE", false)]
     [InlineData(DbEngine.Postgresql, "POSTGRES_USER", false)]
     [InlineData(DbEngine.Postgresql, "POSTGRESQL_USERNAME,POSTGRESQL_PASSWORD", true)]
     [InlineData(DbEngine.Mariadb, "MARIADB_ROOT_PASSWORD", true)]
     [InlineData(DbEngine.Mariadb, "MARIADB_USER", false)]
-    [InlineData(DbEngine.Mariadb, "MARIADB_USER,MARIADB_PASSWORD_FILE", true)]
+    [InlineData(DbEngine.Mariadb, "MARIADB_USER,MARIADB_PASSWORD_FILE", false)]
     [InlineData(DbEngine.Mysql, "MARIADB_ROOT_PASSWORD", false)]
     [InlineData(DbEngine.Mysql, "MYSQL_ROOT_PASSWORD", true)]
     [InlineData(DbEngine.Mongodb, "MONGO_INITDB_ROOT_PASSWORD", false)]
@@ -52,7 +52,7 @@ public sealed class DockerEnginesTests
     [InlineData(DbEngine.Redis, "PATH", false)]
     [InlineData(DbEngine.Redis, "REDIS_PASSWORD", true)]
     [InlineData(DbEngine.Unspecified, "POSTGRES_PASSWORD", false)]
-    public void HasCredentials_NeedsAWholeSet(DbEngine engine, string names, bool expected)
+    public void HasCredentials_NeedsAWholeSet_WithoutFileVariants(DbEngine engine, string names, bool expected)
     {
         DockerEngines.HasCredentials(engine, names.Split(',').ToHashSet(StringComparer.Ordinal)).Should().Be(expected);
     }

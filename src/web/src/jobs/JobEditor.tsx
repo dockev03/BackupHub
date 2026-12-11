@@ -14,6 +14,7 @@ import { toAlertsDraft, toAlertsRequest, validateAlerts, type AlertsDraft } from
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
 import {
+  otherSources,
   pathSources,
   sourcePaths,
   useCreateJob,
@@ -121,7 +122,9 @@ export function JobEditor({
 
   const sourceList = useMemo(() => lines(sources), [sources])
   const excludeList = useMemo(() => lines(excludes), [excludes])
-  const jobIssues = validateJob(name, sourceList, excludeList)
+  // Database sources are not edited here yet (06e): they are sent back as they are.
+  const kept = useMemo(() => (job === undefined ? [] : otherSources(job.sources)), [job])
+  const jobIssues = validateJob(name, sourceList, excludeList, kept.length)
   const bandwidthIssues = validateBandwidth(bandwidth)
   const scheduleIssues = validateSchedule(schedule)
   const retentionIssues = validateRetention(retention)
@@ -149,7 +152,7 @@ export function JobEditor({
     const fields = {
       name: name.trim(),
       enabled,
-      sources: pathSources(sourceList),
+      sources: [...pathSources(sourceList), ...kept],
       excludes: excludeList,
       bandwidth: toRequest(bandwidth),
       schedule: toScheduleRequest(schedule),

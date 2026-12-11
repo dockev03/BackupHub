@@ -72,6 +72,11 @@ internal sealed class EfBackupJobs(
         }
 
         var settings = validation.Settings!;
+        if (await UnknownInstancesAsync(agentId, settings, cancellationToken) is { } unknown)
+        {
+            return unknown;
+        }
+
         if (await NameTakenAsync(agentId, settings.Name, null, cancellationToken))
         {
             return JobResult.Of(JobOutcome.DuplicateName);
@@ -156,6 +161,11 @@ internal sealed class EfBackupJobs(
         }
 
         var settings = validation.Settings!;
+        if (await UnknownInstancesAsync(job.AgentId, settings, cancellationToken) is { } unknown)
+        {
+            return unknown;
+        }
+
         if (await NameTakenAsync(job.AgentId, settings.Name, job.Id, cancellationToken))
         {
             return JobResult.Of(JobOutcome.DuplicateName);
@@ -224,6 +234,25 @@ internal sealed class EfBackupJobs(
         return undeclared.Count > 0
             ? new Validation(new JobResult(JobOutcome.HookUnknown, Errors: new Dictionary<string, string[]> { ["hooks"] = [.. undeclared] }), null)
             : new Validation(null, settings);
+    }
+
+    /// <summary>Every database source names an instance of this agent in the tenant (S19); otherwise the refusal to return.</summary>
+    private async Task<JobResult?> UnknownInstancesAsync(Guid agentId, JobSettings settings, CancellationToken cancellationToken)
+    {
+        var wanted = settings.DatabaseInstanceIds.ToArray();
+        if (wanted.Length == 0)
+        {
+            return null;
+        }
+
+        var known = await db.DatabaseInstances.AsNoTracking()
+            .Where(i => i.AgentId == agentId && wanted.Contains(i.Id))
+            .Select(i => i.Id)
+            .ToListAsync(cancellationToken);
+        var unknown = wanted.Except(known).Select(id => id.ToString()).ToArray();
+        return unknown.Length == 0
+            ? null
+            : new JobResult(JobOutcome.DatabaseInstanceUnknown, Errors: new Dictionary<string, string[]> { ["sources"] = unknown });
     }
 
     private Task<bool> NameTakenAsync(Guid agentId, string name, Guid? exceptId, CancellationToken cancellationToken)
