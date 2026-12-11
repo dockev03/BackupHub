@@ -48,6 +48,16 @@ jobs:
           bunzip2 -c "$RUNNER_TEMP/restic.bz2" | sudo tee /usr/local/bin/restic > /dev/null
           sudo chmod 755 /usr/local/bin/restic
           restic version
+      - name: Install sqlite3 (SQLite backup tests)
+        # 06d: the SQLite backup test copies a real database with the sqlite3 command line (public domain).
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          if [ ! -x /usr/bin/sqlite3 ]; then
+            sudo apt-get update -q
+            sudo apt-get install -y -q sqlite3
+          fi
+          /usr/bin/sqlite3 --version
       - name: Test
         if: runner.os == 'Linux'
         run: dotnet test --solution BackupHub.sln --configuration Release --no-build
