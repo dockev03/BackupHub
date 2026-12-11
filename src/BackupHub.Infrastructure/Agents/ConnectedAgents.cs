@@ -119,6 +119,17 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> ReadSnapshotsAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request is not (ListSnapshotsRequest or ListSnapshotDirectoryRequest or DiffSnapshotsRequest))
+        {
+            throw new ArgumentException("Not a snapshot reading.", nameof(request));
+        }
+
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
     {
         ArgumentNullException.ThrowIfNull(correlationId);
@@ -145,6 +156,7 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
             TestDestinationRequest => options.Value.DestinationTestTimeout,
             GetRepositoryStatsRequest => options.Value.RepositoryStatsTimeout,
             DiscoverDockerRequest => options.Value.DockerDiscoveryTimeout,
+            ListSnapshotsRequest or ListSnapshotDirectoryRequest or DiffSnapshotsRequest => options.Value.SnapshotCommandTimeout,
             _ => options.Value.CommandTimeout,
         };
         // Another tenant's agent is not reachable, even by id (S19).

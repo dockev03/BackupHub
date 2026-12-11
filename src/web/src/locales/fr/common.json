@@ -434,7 +434,9 @@
       "DatabaseRestoreRequested": "Restauration de base demandée",
       "DatabaseRestoreFinished": "Restauration de base terminée",
       "RestoreSecretsIssued": "Secrets de restauration remis à un agent",
-      "DatabaseRestoreCancelRequested": "Annulation de restauration de base demandée"
+      "DatabaseRestoreCancelRequested": "Annulation de restauration de base demandée",
+      "SnapshotBrowsed": "Snapshot consulté",
+      "SnapshotsCompared": "Snapshots comparés"
     },
     "total_one": "{{count}} événement"
   },
