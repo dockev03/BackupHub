@@ -45,10 +45,20 @@ public sealed class AgentOptionsTests
         Validate(options).Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public void ARestoreDirectory_InADedicatedSubfolderOfDataDirectory_IsAccepted()
+    {
+        // As the install scripts lay it out: <dataDirectory>/restore.
+        var options = Valid();
+        options.RestoreDirectory = Path.Combine(options.DataDirectory, "restore");
+
+        Validate(options).Succeeded.Should().BeTrue();
+    }
+
     public static TheoryData<string> InvalidCases => new()
     {
         "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",
-        "dotted-root", "relative-hook", "hook-timeout", "hook-name", "docker-exec-without-docker", "relative-restore",
+        "dotted-root", "relative-hook", "hook-timeout", "hook-name", "docker-exec-without-docker", "relative-restore", "data-in-restore", "restore-is-data",
         "relative-restic", "relative-rclone", "relative-docker", "too-many-roots", "too-long-root", "too-many-hooks",
     };
 
@@ -72,6 +82,8 @@ public sealed class AgentOptionsTests
             case "hook-name": options.Hooks["bad name"] = new AgentHookOptions { Command = Abs("bin", "true") }; break;
             case "docker-exec-without-docker": options.Docker.AllowExec = true; break;
             case "relative-restore": options.RestoreDirectory = "restore"; break;
+            case "data-in-restore": options.RestoreDirectory = Path.GetDirectoryName(options.DataDirectory); break;
+            case "restore-is-data": options.RestoreDirectory = options.DataDirectory; break;
             case "relative-restic": options.ResticPath = "restic"; break;
             case "relative-rclone": options.RclonePath = Abs("opt", "..", "rclone"); break;
             case "relative-docker": options.Docker.Path = "docker"; break;

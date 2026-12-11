@@ -70,6 +70,11 @@ internal static class AgentCommandMapping
                 Overwrite = restore.Overwrite,
             },
         },
+        RestoreFilesRequest files => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            RestoreFiles = ToRestoreFiles(files),
+        },
         ListSnapshotsRequest list => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
@@ -112,6 +117,18 @@ internal static class AgentCommandMapping
         },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
+
+    private static RestoreFiles ToRestoreFiles(RestoreFilesRequest files)
+    {
+        var message = new RestoreFiles
+        {
+            RestoreId = files.RestoreId.ToString("D"),
+            JobId = files.JobId.ToString("D"),
+            SnapshotId = files.SnapshotId,
+        };
+        message.Paths.Add(files.Paths);
+        return message;
+    }
 
     private static SyncSchedule ToSchedule(SyncScheduleRequest sync)
     {

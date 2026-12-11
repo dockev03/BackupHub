@@ -29,9 +29,9 @@ Restaurer finement depuis l'UI, vérifier régulièrement que les sauvegardes so
 
 ## Critères d'acceptation
 
-- [ ] Restauration d'un fichier unitaire et d'un dossier sur Linux et Windows, contenu identique (sommes).
-- [ ] Restauration hors `restoreDirectory` impossible (tests).
-- [ ] Restauration vers un autre agent fonctionnelle ; les secrets du dépôt source ne restent pas dans le cache de l'agent cible (test).
+- [ ] Restauration d'un fichier unitaire et d'un dossier sur Linux et Windows, contenu identique (sommes). Linux fait en 07a-2 (`FileRestorerTests.ARealFileAndARealFolder_AreRestored_Identical`, vrai restic, SHA-256) ; Windows à valider à la main.
+- [x] Restauration hors `restoreDirectory` impossible (tests). 07a-2 : le serveur n'envoie aucun dossier (`BrowsingContractTests.RestoreFiles_CarriesIdsAndSnapshotPaths_NeverATarget`) ; l'agent écrit dans un sous-dossier neuf qu'il nomme (`FileRestorerTests`, `FileRestoreCommandsTests`), refuse motifs et chemins hors arbre (`FileRestoreTests` domaine et serveur), et `restoreDirectory` ne peut contenir `dataDirectory` (`AgentOptionsTests`).
+- [x] Restauration vers un autre agent fonctionnelle ; les secrets du dépôt source ne restent pas dans le cache de l'agent cible (test). 07a-2 : `FileRestoreTests.OnAnotherAgent_TheCodeIsRequired_AndOnlyThatAgentGetsTheSourceRepository_EvenFromARevokedSource` (serveur) et `FileRestorerTests.TheSourceSecrets_AreNeverWrittenOnTheAgent` (rien écrit dans le dossier de données de l'agent, cache `job-secrets.bin` inchangé). L'interface arrive en 07a-3.
 - [x] Comparaison de deux snapshots cohérente avec `restic diff` en ligne de commande (07a-1 : `SnapshotReaderTests.TheComparison_MatchesResticDiffOnTheCommandLine`, vrai restic dans la CI Linux).
 - [ ] Un dépôt volontairement corrompu est détecté par `CheckRepository`.
 - [ ] Un test de restauration automatique produit un rapport et ne laisse aucun fichier temporaire.
@@ -50,3 +50,13 @@ Validé le 2026-12-11 : 07a est redécoupée en 07a-1 (lecture des snapshots, F2
 - Serveur : `IAgentCommands.ReadSnapshotsAsync`, `BackupHub:Agents:SnapshotCommandTimeout` (5 min, de 1 à 30 min), `Server/Jobs/SnapshotEndpoints` ; audits `SnapshotBrowsed` (agrégé par minute avec `DirectoryBrowseAuditThrottle`) et `SnapshotsCompared`. Un dépôt pas encore créé donne une liste vide.
 - Tests : agent (`SnapshotCommandsTests`, `SnapshotReaderTests` avec faux restic et vrai restic : liste par type, navigation paginée, comparaison égale à `restic diff`), contrat (`BrowsingContractTests`), dispatcher, serveur (`SnapshotTests` : filtres, lecteurs, refus, réponses hors forme, audit, tenant).
 - À valider à la main : lecture sur un vrai Google Drive (durée de chargement de l'index d'un gros dépôt), snapshot d'un agent Windows (chemins `/C/...`).
+
+### Notes de la sous-étape 7a-2
+
+- Décisions validées le 2026-12-11 (D1 à D8) : modèle de `RestoreDatabase` (`RunAccepted { run_id = restore_id }`, `JobEvent` de déclencheur `FILE_RESTORE`, créneau unique des runs, `CancelRun`, `Lost`, pas de `PROGRESS`) ; entité dédiée `FileRestore` à la place de `RestoreOperation` ; `ServerMessage.restore_files` (7, ancien emplacement réservé `RestoreRequest`) et `JobEvent.restore_directory` (9) ; secrets par `GetRestoreSecrets` étendu.
+- Dossier : l'agent seul le nomme, `<restoreDirectory>/<aaaaMMjj-HHmmss UTC>-<8 premiers chiffres hexadécimaux de restore_id>`, neuf, `0700` sous Unix ; jamais `--overwrite`. Écart avec D4 constaté en cours de route : les scripts d'installation placent `restoreDirectory` dans `<dataDirectory>/restore` ; refuser tout `restoreDirectory` sous `dataDirectory` aurait empêché les agents installés de démarrer. La règle retenue refuse seulement `restoreDirectory` égal à `dataDirectory` ou le contenant.
+- Constats sur restic 0.20 : `--include /chemin/absolu` restaure le chemin, ses enfants et ses dossiers parents ; le résumé `summary` compte aussi les dossiers dans `files_restored` ; sans correspondance, résumé vide et code 0 (l'agent supprime le dossier vide et échoue avec ce motif) ; snapshot inconnu : `exit_error` sur stderr, code 1.
+- Autre agent : agent actif du même tenant, administrateur avec code TOTP (faux code compté pour le verrouillage, audité) ; secrets du dépôt source remis une seule fois à l'agent cible (mise à jour conditionnelle de `SecretsIssuedAt`), sans mots de passe de base, jamais mis en cache par l'agent. Une source révoquée reste restaurable.
+- Serveur : `Restores/FileRestoreEndpoints`, `EfFileRestores`, migration `AddFileRestores`, balayage des restaurations perdues dans `LostRunSweeper` ; audits `FileRestoreRequested`, `RestoreSecretsIssued` (`kind=file`), `FileRestoreFinished`, `FileRestoreCancelRequested` (libellés ajoutés au front pour le journal d'audit).
+- Tests : agent (`FileRestoreCommandsTests`, `FileRestorerTests` avec faux restic et vrai restic, `RunCoordinatorTests`, `BrowsingContractTests`, `AgentOptionsTests`), domaine (`FileRestoreTests`), serveur (`FileRestoreTests` : même agent, autre agent, refus avant l'agent, agent sans `restoreDirectory`, annulation).
+- À valider à la main : restauration sur un agent Windows (chemins `/C/...`, droits du dossier), sur un vrai Google Drive.

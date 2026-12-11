@@ -103,6 +103,9 @@ message ServerMessage {
     SyncSchedule sync_schedule = 4;     // complete definition of the agent's jobs; answered with Ack
     RunJobNow run_job_now = 5;          // start a run now; answered with RunAccepted, then JobEvent messages
     CancelRun cancel_run = 6;           // stop the run in progress; answered with Ack, then a CANCELLED JobEvent
+    RestoreFiles restore_files = 7;     // 07a-2: restic restore of a snapshot (or a selection) into a new timestamped folder of the
+                                        // agent's local restoreDirectory (F21, F25); answered with RunAccepted (run_id = restore_id),
+                                        // then JobEvent messages (trigger FILE_RESTORE)
     TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
     GetRepositoryStats get_repository_stats = 10; // restic stats + rclone about of a job's repository (F13)
     DiscoverDocker discover_docker = 11; // database containers and Compose projects (F02), if docker.enabled locally
@@ -247,6 +250,7 @@ message JobEvent {
   ProgressInfo progress = 6;            // PROGRESS only, at most one per second
   RunSummary summary = 7;               // SUCCEEDED only
   string error_message = 8;             // FAILED, or a warning on SUCCEEDED; never a secret
+  string restore_directory = 9;         // 07a-2, FILE_RESTORE only: the folder the agent restores into (under its restoreDirectory)
 }
 
 enum JobEventType {
@@ -263,6 +267,7 @@ enum RunTrigger {
   RUN_TRIGGER_SCHEDULED = 1;
   RUN_TRIGGER_MANUAL = 2;
   RUN_TRIGGER_DATABASE_RESTORE = 3;     // 06b: run_id is the restore's id, job_id the job whose repository holds the snapshot
+  RUN_TRIGGER_FILE_RESTORE = 4;         // 07a-2: same, for RestoreFiles
 }
 
 // Where a backup stands (restic "status" message); never a file name.
@@ -394,6 +399,19 @@ message RestoreDatabase {
 }
 // The agent derives the dump's file in the snapshot itself: <engine>/<source_instance_id>/<database>.sql (.dump for
 // PostgreSQL), the engine being the target's (the server only restores between instances of the same engine).
+
+// The restore of files from a snapshot of a job (07a-2, F21, F25): restic restore into a folder the agent creates
+// itself, <restoreDirectory>/<yyyyMMdd-HHmmss UTC>-<first 8 hex digits of restore_id>, never in place and never over
+// an existing folder. The server sends no target path: restoreDirectory is local (agent.json), and without it the agent
+// answers ERROR_DISABLED. The target agent may be another agent than the job's (F25): the secrets of the source
+// repository come from GetRestoreSecrets, once, and are never cached. It takes the agent's single run slot.
+message RestoreFiles {
+  string restore_id = 1;                // GUID chosen by the server; the agent answers RunAccepted with it
+  string job_id = 2;                    // the job whose repository holds the snapshot (its bh-job tag)
+  string snapshot_id = 3;               // 8 to 64 lowercase hex digits; the snapshot must carry the job's tag
+  repeated string paths = 4;            // 0 to 100 paths of the snapshot's tree; empty: the whole snapshot. Never a pattern:
+                                        // the characters * ? [ ] \ are refused
+}
 
 // The snapshots of a job (07a-1, F21): restic snapshots --json --tag bh-job:<job_id>, newest first. Only ids, names
 // and parameters the agent checks itself: the tags it filters on are built by the agent, never received as text. The

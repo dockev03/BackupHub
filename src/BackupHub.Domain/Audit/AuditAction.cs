@@ -179,4 +179,21 @@ public enum AuditAction
     /// <c>Details.jobId</c>, <c>Details.from</c>, <c>Details.to</c>, <c>Details.status</c>.
     /// </summary>
     SnapshotsCompared,
+
+    /// <summary>
+    /// A user asked for a file restore (07a-2, F21, F25); <c>Success</c> is the target agent's acceptance, false for a
+    /// refusal (wrong TOTP code, agent busy, offline or without restoreDirectory). <c>Details.restoreId</c>,
+    /// <c>jobId</c>, <c>snapshot</c>, <c>sourceAgentId</c>, <c>targetAgentId</c>, <c>crossAgent</c>, <c>pathCount</c>,
+    /// <c>result</c> or <c>reason</c>. The paths themselves are not copied: they stay with the restore.
+    /// </summary>
+    FileRestoreRequested,
+
+    /// <summary>
+    /// A file restore ended on the target agent. <c>Details.restoreId</c>, <c>jobId</c>, <c>sourceAgentId</c>,
+    /// <c>crossAgent</c>, <c>status</c>; <c>Target</c>: the restore folder. <c>Success</c> for a success.
+    /// </summary>
+    FileRestoreFinished,
+
+    /// <summary>A user asked to cancel a file restore; <c>Success</c> is the agent's acknowledgement. <c>Details.restoreId</c>, <c>Details.result</c>.</summary>
+    FileRestoreCancelRequested,
 }

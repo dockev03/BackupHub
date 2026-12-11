@@ -2,6 +2,7 @@ using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Restores;
 using BackupHub.Agent.Snapshots;
 using BackupHub.Contracts.V1;
 using Microsoft.Extensions.Logging;
@@ -11,7 +12,7 @@ namespace BackupHub.Agent.Browsing;
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
 /// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>, <c>RestoreDatabase</c>,
-/// <c>CancelRun</c>, <c>SyncSchedule</c> and the snapshot readings (<c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
+/// <c>RestoreFiles</c> (07a-2), <c>CancelRun</c>, <c>SyncSchedule</c> and the snapshot readings (<c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
 /// <c>DiffSnapshots</c>, 07a-1) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
 /// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
@@ -26,7 +27,8 @@ public sealed partial class CommandDispatcher(
     DockerDiscoverer docker,
     ILogger<CommandDispatcher> logger,
     DatabaseRestorer? restorer = null,
-    SnapshotReader? snapshots = null) : IDisposable
+    SnapshotReader? snapshots = null,
+    FileRestorer? fileRestorer = null) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -71,6 +73,8 @@ public sealed partial class CommandDispatcher(
                 return SyncSchedule(response, message.SyncSchedule);
             case ServerMessage.PayloadOneofCase.RestoreDatabase:
                 return StartRestore(response, message.RestoreDatabase, restoreSecrets);
+            case ServerMessage.PayloadOneofCase.RestoreFiles:
+                return StartFileRestore(response, message.RestoreFiles, restoreSecrets);
             case ServerMessage.PayloadOneofCase.DiscoverDocker when !docker.Enabled:
                 LogDockerDisabled(logger);
                 return Fail(response, ResponseStatus.ErrorDisabled, "The Docker integration is disabled in the agent's configuration.");
@@ -234,6 +238,40 @@ public sealed partial class CommandDispatcher(
         return response;
     }
 
+    /// <summary>
+    /// A file restore (07a-2) takes the run slot. The request is checked here (forms only), and refused with
+    /// <c>ERROR_DISABLED</c> when the agent has no local <c>restoreDirectory</c>; the folder is named now by the agent.
+    /// </summary>
+    private CommandResponse StartFileRestore(CommandResponse response, RestoreFiles message, IRestoreSecretsClient? restoreSecrets)
+    {
+        if (fileRestorer is null || restoreSecrets is null)
+        {
+            return Fail(response, ResponseStatus.ErrorUnsupported, "File restores are not available on this agent.");
+        }
+
+        if (FileRestoreCommands.TryCreate(message, out var error) is not { } request)
+        {
+            LogRestoreInvalid(logger, error);
+            return Fail(response, ResponseStatus.ErrorInvalid, error);
+        }
+
+        if (fileRestorer.PlanDirectory(request) is not { } directory)
+        {
+            LogFileRestoreDisabled(logger, request.RestoreId);
+            return Fail(response, ResponseStatus.ErrorDisabled, "Restores are disabled on this agent: set restoreDirectory in agent.json.");
+        }
+
+        if (!runs.TryStartFileRestore(request.RestoreId, request.JobId, directory, cancellation => fileRestorer.RunAsync(request, directory, restoreSecrets, cancellation)))
+        {
+            LogRestoreRefused(logger, request.RestoreId);
+            return Fail(response, ResponseStatus.ErrorBusy, "A run or a restore is already in progress on this agent.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.RunAccepted = new RunAccepted { RunId = request.RestoreId.ToString("D") };
+        return response;
+    }
+
     private CommandResponse CancelRun(CommandResponse response, CancelRun request)
     {
         if (!Guid.TryParseExact(request.RunId, "D", out var runId))
@@ -290,6 +328,9 @@ public sealed partial class CommandDispatcher(
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restore {RestoreId} refused: a run or a restore is already in progress")]
     private static partial void LogRestoreRefused(ILogger logger, Guid restoreId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "File restore {RestoreId} refused: restoreDirectory is not set in agent.json")]
+    private static partial void LogFileRestoreDisabled(ILogger logger, Guid restoreId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Schedule revision {Revision} received ({Jobs} jobs)")]
     private static partial void LogScheduleReceived(ILogger logger, string revision, int jobs);

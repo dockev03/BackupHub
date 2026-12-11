@@ -6,7 +6,9 @@ using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Restores;
 using BackupHub.Agent.Tests.Databases;
+using BackupHub.Agent.Tests.Restores;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
 using Grpc.Core;
@@ -64,7 +66,8 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
             tools,
             new DatabaseDumper(options, docker, new DiscoveredContainers(), new DatabaseTools(options), NullLogger<DatabaseDumper>.Instance),
             NullLogger<DatabaseRestorer>.Instance);
-        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, docker, new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance, restorer);
+        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, docker, new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance, restorer,
+            fileRestorer: new FileRestorer(options, tools, TimeProvider.System, NullLogger<FileRestorer>.Instance));
         _pump = _events.PumpAsync(
             (message, _) =>
             {
@@ -685,6 +688,99 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
 
         response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
         _runs.RunningRunId.Should().BeNull();
+    }
+
+    private Task<CommandResponse?> HandleFileRestore(RestoreFiles restore, IRestoreSecretsClient secrets) =>
+        _dispatcher.HandleAsync(new ServerMessage { CorrelationId = "restore-files-1", RestoreFiles = restore }, new NoDestinationSecrets(), new FakeJobSecrets(), secrets, Ct);
+
+    [Fact]
+    public async Task AFileRestore_NamesItsFolder_OnEveryEvent_WithTheFileRestoreTrigger()
+    {
+        var restoreId = Guid.CreateVersion7();
+        var folder = Path.Combine(_directory, "restore", "20261211-100000-01234567");
+
+        _runs.TryStartFileRestore(restoreId, JobId, folder, _ => Task.FromResult(new FileRestoreOutcome(true, null, 12, 4096, TimeSpan.FromSeconds(3)))).Should().BeTrue();
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Succeeded);
+        events.Should().AllSatisfy(e =>
+        {
+            e.RunId.Should().Be(restoreId.ToString("D"));
+            e.Trigger.Should().Be(RunTrigger.FileRestore);
+            e.RestoreDirectory.Should().Be(folder);
+        });
+        events[1].Summary.TotalFilesProcessed.Should().Be(12);
+        events[1].Summary.TotalBytesProcessed.Should().Be(4096);
+        events[1].Summary.DurationMs.Should().Be(3000);
+        _history.Get(JobId).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RestoreFiles_WithoutRestoreDirectory_IsDisabled()
+    {
+        var secrets = new DatabaseRestorerTests.FakeRestoreSecrets(null);
+
+        var response = await HandleFileRestore(FileRestoreCommandsTests.Message(), secrets);
+
+        response!.Status.Should().Be(ResponseStatus.ErrorDisabled);
+        response.Message.Should().Contain("restoreDirectory");
+        _runs.RunningRunId.Should().BeNull();
+        secrets.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnInvalidRestoreFiles_IsAnsweredInvalid()
+    {
+        _options.RestoreDirectory = Path.Combine(_directory, "restore");
+
+        var response = await HandleFileRestore(FileRestoreCommandsTests.Message("0123abcd", "/etc/*"), new DatabaseRestorerTests.FakeRestoreSecrets(null));
+
+        response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+        _runs.RunningRunId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RestoreFiles_IsAccepted_UnderItsRestoreId_ThenFails_WithoutRestic_BeforeAnySecret()
+    {
+        _options.RestoreDirectory = Path.Combine(_directory, "restore");
+        var secrets = new DatabaseRestorerTests.FakeRestoreSecrets(null);
+        var message = FileRestoreCommandsTests.Message();
+
+        var response = await HandleFileRestore(message, secrets);
+        response!.Status.Should().Be(ResponseStatus.Ok, response.Message);
+        response.RunAccepted.RunId.Should().Be(message.RestoreId);
+        var events = await FinishedRunAsync();
+
+        events.Last().Type.Should().Be(JobEventType.Failed);
+        events.Should().AllSatisfy(e =>
+        {
+            e.Trigger.Should().Be(RunTrigger.FileRestore);
+            Path.GetDirectoryName(e.RestoreDirectory).Should().Be(_options.RestoreDirectory);
+        });
+        secrets.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AFileRestore_TakesTheRunSlot_AndCancelRun_StopsIt()
+    {
+        _options.RestoreDirectory = Path.Combine(_directory, "restore");
+        var restoreId = Guid.CreateVersion7();
+        var started = new TaskCompletionSource();
+        _runs.TryStartFileRestore(restoreId, JobId, Path.Combine(_options.RestoreDirectory, "x"), async ct =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new FileRestoreOutcome(true, null, 0, 0, TimeSpan.Zero);
+        }).Should().BeTrue();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        (await HandleFileRestore(FileRestoreCommandsTests.Message(), new DatabaseRestorerTests.FakeRestoreSecrets(null)))!.Status.Should().Be(ResponseStatus.ErrorBusy);
+        (await Handle(RunJobNow(Job()))).Status.Should().Be(ResponseStatus.ErrorBusy);
+
+        (await Handle(CancelRun(restoreId.ToString("D")))).Status.Should().Be(ResponseStatus.Ok);
+        var final = (await FinishedRunAsync()).Last();
+        final.Type.Should().Be(JobEventType.Cancelled);
+        final.RestoreDirectory.Should().EndWith("x");
     }
 
     private sealed class FakeJobSecrets(RpcException? error = null) : IJobSecretsClient

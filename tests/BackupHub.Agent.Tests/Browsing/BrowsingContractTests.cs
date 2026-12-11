@@ -14,7 +14,7 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "list_snapshots", "list_snapshot_directory", "diff_snapshots"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "restore_files", "list_snapshots", "list_snapshot_directory", "diff_snapshots"]);
     }
 
     /// <summary>
@@ -44,6 +44,18 @@ public sealed class BrowsingContractTests
         CommandResponse.Descriptor.FindFieldByName("snapshot_directory").MessageType.Should().Be(DirectoryListing.Descriptor);
         SnapshotChange.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path", "kind");
         SnapshotDiff.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.Name == "changes" || f.FieldType != FieldType.String);
+    }
+
+    /// <summary>
+    /// 07a-2: a file restore names a job, a snapshot and paths of the snapshot, never a target folder (the agent's
+    /// local restoreDirectory decides it, S4), an option or a secret (GetRestoreSecrets, S5).
+    /// </summary>
+    [Fact]
+    public void RestoreFiles_CarriesIdsAndSnapshotPaths_NeverATarget()
+    {
+        RestoreFiles.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("restore_id", "job_id", "snapshot_id", "paths");
+        ServerMessage.Descriptor.FindFieldByName("restore_files").FieldNumber.Should().Be(7);
+        JobEvent.Descriptor.FindFieldByName("restore_directory").FieldNumber.Should().Be(9);
     }
 
     /// <summary>05b: the statistics of a repository are asked for by job id only, and answered with numbers only (F13).</summary>

@@ -20,6 +20,7 @@ using BackupHub.Server.Databases;
 using BackupHub.Server.Destinations;
 using BackupHub.Server.Events;
 using BackupHub.Server.Jobs;
+using BackupHub.Server.Restores;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -169,6 +170,7 @@ internal static class ServerSetup
         app.MapDockerEndpoints();
         app.MapDatabaseEndpoints();
         app.MapDatabaseRestoreEndpoints();
+        app.MapFileRestoreEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapAlertEndpoints();

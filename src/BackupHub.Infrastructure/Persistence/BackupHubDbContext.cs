@@ -7,6 +7,7 @@ using BackupHub.Domain.Branding;
 using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
+using BackupHub.Domain.Restores;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Identity;
@@ -71,6 +72,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<DatabaseInstance> DatabaseInstances => Set<DatabaseInstance>();
 
     public DbSet<DatabaseRestore> DatabaseRestores => Set<DatabaseRestore>();
+
+    public DbSet<FileRestore> FileRestores => Set<FileRestore>();
 
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
@@ -363,6 +366,31 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             restore.HasIndex(r => new { r.TenantId, r.RequestedAt });
             restore.HasIndex(r => new { r.SourceInstanceId, r.RequestedAt });
             restore.HasIndex(r => new { r.TargetInstanceId, r.RequestedAt });
+            // The sweep of lost restores reads the pending and running ones only.
+            restore.HasIndex(r => new { r.Status, r.LastSeenAt });
+            restore.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<FileRestore>(restore =>
+        {
+            restore.ToTable("FileRestores");
+            restore.HasKey(r => r.Id);
+            // Chosen by the server and echoed by the agent as the run id.
+            restore.Property(r => r.Id).ValueGeneratedNever();
+            restore.Property(r => r.SnapshotId).HasMaxLength(FileRestore.SnapshotMaxLength);
+            restore.Property(r => r.Paths).HasColumnType("text[]");
+            restore.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+            restore.Property(r => r.RestoreDirectory).HasMaxLength(FileRestore.DirectoryMaxLength);
+            restore.Property(r => r.Message).HasMaxLength(FileRestore.MessageMaxLength);
+            restore.Ignore(r => r.CrossAgent);
+            // No key to the job: the history stays when it is deleted. Agents are never deleted.
+            restore.HasOne<Agent>().WithMany().HasForeignKey(r => r.SourceAgentId).OnDelete(DeleteBehavior.Restrict);
+            restore.HasOne<Agent>().WithMany().HasForeignKey(r => r.TargetAgentId).OnDelete(DeleteBehavior.Restrict);
+            restore.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            restore.HasIndex(r => new { r.TenantId, r.RequestedAt });
+            restore.HasIndex(r => new { r.JobId, r.RequestedAt });
+            restore.HasIndex(r => new { r.SourceAgentId, r.RequestedAt });
+            restore.HasIndex(r => new { r.TargetAgentId, r.RequestedAt });
             // The sweep of lost restores reads the pending and running ones only.
             restore.HasIndex(r => new { r.Status, r.LastSeenAt });
             restore.HasQueryFilter(r => r.TenantId == CurrentTenantId);

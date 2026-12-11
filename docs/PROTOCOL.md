@@ -119,10 +119,11 @@ message JobEvent {
   string job_id = 2;
   JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
   int64 timestamp_unix_ms = 4;
-  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b, run_id = restore_id)
+  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b) | FILE_RESTORE (07a-2) ; restaurations : run_id = restore_id
   ProgressInfo progress = 6;               // si PROGRESS, 1 par seconde au plus
   RunSummary summary = 7;                  // si SUCCEEDED
   string error_message = 8;                // si FAILED, ou avertissement d'un SUCCEEDED ; sans secret
+  string restore_directory = 9;            // FILE_RESTORE : dossier choisi par l'agent, sur chaque événement (07a-2)
 }
 
 message ProgressInfo {                     // compteurs seulement, jamais un nom de fichier
@@ -171,7 +172,7 @@ message ServerMessage {
     SyncSchedule      sync_schedule = 4;    // définition complète des jobs de l'agent
     RunJobNow         run_job_now = 5;      // phase 04 : réponse RunAccepted, puis JobEvent
     CancelRun         cancel_run = 6;       // phase 04 : réponse Ack, puis JobEvent CANCELLED
-    RestoreRequest    restore = 7;          // forme cible : restauration de fichiers (phase 07)
+    RestoreFiles      restore_files = 7;    // 07a-2 : restic restore vers un sous-dossier de restoreDirectory (F21, F25) ; RunAccepted, puis JobEvent
     Ping              ping = 8;
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
     GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
@@ -498,6 +499,30 @@ message SnapshotChange { string path = 1; SnapshotChangeKind kind = 2; } // ADDE
   - `GET /api/v1/jobs/{id}/snapshots/diff?from=&to=` : `{ from, to, changes: [{ path, kind }], truncated, statistics: { changedFiles, addedFiles, addedDirs, addedOthers, addedBytes, removedFiles, removedDirs, removedOthers, removedBytes } }`, `kind` = `added`, `removed`, `modified`, `typeChanged` ou `metadata`. Audit `SnapshotsCompared` à chaque réponse de l'agent.
   - Codes : ceux du navigateur (`agent_offline` 409, `agent_timeout` 504, `agent_busy` 503, `agent_error` 502 avec le message de l'agent en `detail`), plus `snapshot_not_found` (404) et `invalid_request` (400). Forme refusée par le serveur avant l'agent : 400 (*validation problem*).
 
+### Restauration de fichiers (`RestoreFiles`, 07a-2, F21, F25)
+
+```proto
+message RestoreFiles {
+  string restore_id = 1;                // UUID choisi par le serveur, repris comme run_id
+  string job_id = 2;                    // le job dont le dépôt porte le snapshot (celui de l'agent source)
+  string snapshot_id = 3;               // 8 à 64 chiffres hexadécimaux minuscules, jamais "latest"
+  repeated string paths = 4;            // 0 à 100 chemins de l'arbre du snapshot ; vide = tout le snapshot
+}
+```
+
+- **Jamais en place** : le serveur n'envoie aucun dossier cible. L'agent crée `<restoreDirectory>/<aaaaMMjj-HHmmss UTC>-<8 premiers chiffres hexadécimaux de restore_id>`, neuf (échec s'il existe déjà), en `0700` sous Unix ; `restoreDirectory` est créé en `0700` s'il manque. Sans `restoreDirectory` dans `agent.json` : `ERROR_DISABLED`. `restoreDirectory` ne peut être ni `dataDirectory` ni un dossier qui le contient (refus au démarrage) ; un sous-dossier dédié de `dataDirectory`, comme celui des scripts d'installation, est accepté.
+- **Contrôles de l'agent avant les secrets** : identifiants UUID, snapshot comme en 07a-1, chemins comme ceux de `ListSnapshotDirectory` sauf `/` lui-même, et jamais un caractère que restic lit comme motif dans `--include` (`* ? [ ] \`) ; doublons ignorés. Sinon `ERROR_INVALID`. `ERROR_BUSY` si un run ou une restauration occupe le créneau unique ; `ERROR_UNSUPPORTED` pour un agent sans restauration de fichiers.
+- **Exécution** : `restic --no-lock snapshots -- <snapshot>` (délai des lectures de snapshots) vérifie d'abord que le snapshot existe, n'est pas ambigu et porte le tag `bh-job:<job>` (sinon `FAILED` « snapshot introuvable pour ce job ») ; puis `restic restore --target <dossier> [--include <chemin>]... -- <snapshot>`, **sans `--overwrite`** (le dossier est neuf), sans délai maximal (arrêt par `CancelRun`), avec les options globales des runs (`-r`, `-o rclone.program=`, `--json`). Les chemins restaurés gardent leur arborescence sous le dossier. Aucun chemin sélectionné présent dans le snapshot : le dossier vide est supprimé et la restauration échoue avec ce motif.
+- **Réponse immédiate** : `RunAccepted { run_id = restore_id }`, puis des `JobEvent` (`STARTED`, puis `SUCCEEDED`, `FAILED` ou `CANCELLED`, déclencheur `FILE_RESTORE`), chacun avec `restore_directory`. `SUCCEEDED` porte `summary.total_files_processed` (fichiers et dossiers écrits), `summary.total_bytes_processed` et `summary.duration_ms`. Pas de `PROGRESS` (07b). Le battement de cœur nomme la restauration en cours dans `running_run_id`. `CancelRun { run_id = restore_id }` l'arrête ; ce qui est déjà écrit reste dans le dossier.
+- **Autre agent (F25)** : l'agent cible restaure le dépôt du job d'un autre agent (machine perdue ou agent révoqué). `GetRestoreSecrets` n'est servi qu'à l'agent cible, pour une restauration `pending` ou `running`, **une seule fois** par restauration (le second appel : `PERMISSION_DENIED`), avec le dépôt et le mot de passe du job source, sans `database_passwords` (l'agent refuse la réponse entière sinon). Jamais mis en cache ni écrit sur disque par l'agent (ni `job-secrets.bin`, ni journal).
+- **Serveur** : une restauration refusée par l'agent passe `failed` avec la raison ; sans nouvelles pendant le délai des runs, `lost`. Un événement d'un autre agent que la cible est ignoré. Le premier `restore_directory` reçu est gardé.
+- **API** :
+  - `POST /api/v1/jobs/{id}/snapshots/{snapshotId}/restore` (administrateur) `{ paths?, targetAgentId?, code? }` : `202` avec la restauration et `Location`. `targetAgentId` absent ou égal à l'agent du job : même agent. Autre agent : agent actif du même tenant et `code` TOTP obligatoire (absent : 400 ; faux : 400 `invalid_code`, compté pour le verrouillage du compte, `locked_out` 403 sinon).
+  - `GET /api/v1/file-restores?jobId=&agentId=&limit=` (1 à 200, 50 par défaut ; `agentId` = source ou cible) et `GET /api/v1/file-restores/{id}` (lecteurs) : `{ id, jobId, sourceAgentId, targetAgentId, crossAgent, snapshotId, paths, status, requestedBy, requestedAt, startedAt, finishedAt, restoreDirectory, entriesRestored, bytesRestored, durationMs, message }`, `status` = `pending`, `running`, `succeeded`, `failed`, `cancelled` ou `lost`.
+  - `POST /api/v1/file-restores/{id}/cancel` (administrateur) : `202`, ou `409 restore_not_running`.
+  - Codes : `agent_offline` (409), `run_in_progress` (409), `restore_disabled` (409), `agent_too_old` (409), `restore_target_not_found` (404, aussi pour un agent d'un autre tenant), `agent_revoked` (409, cible révoquée ; une source révoquée reste lisible), `agent_timeout` (504), `agent_error` (502). Forme refusée avant l'agent (snapshot `latest`, motif, `/`, plus de 100 chemins) : 400 (*validation problem*). Job d'un autre tenant : 404.
+- **Audit** : `FileRestoreRequested` (acceptée ou refusée, motif, job, snapshot, agents source et cible, `crossAgent`, nombre de chemins ; jamais les chemins ni le code), `RestoreSecretsIssued` (`kind=file`, `crossAgent`, agent source), `FileRestoreFinished` (statut, dossier en cible), `FileRestoreCancelRequested`.
+
 ### Envoi et corrélation côté serveur
 
 Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGatewayGrpcService` (Server), depuis la sous-étape 03b.
@@ -692,6 +717,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | `DiscoverDocker` (`DockerDiscoveryTimeout`) | 7 min (de 1 min à 30 min) ; 30 s par commande `docker` côté agent |
 | Lectures de snapshots (`SnapshotCommandTimeout`) | 5 min (de 1 min à 30 min) ; restic arrêté par l'agent après 4 min 30 s |
 | Message d'erreur d'un run (`error_message`) | 1 024 caractères, sortie de hook comprise |
+| Restauration de fichiers (`RestoreFiles`) | 100 chemins au plus ; vérification du snapshot comme une lecture (4 min 30 s) ; `restic restore` sans délai maximal, arrêtable par `CancelRun` |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
@@ -751,7 +777,7 @@ message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 | `ListSnapshots` | 07 | Fait en 07a-1 : voir « Snapshots » |
 | `ListSnapshotDirectory` | 07 | Fait en 07a-1 : voir « Snapshots » |
 | `DiffSnapshots` | 07 | Fait en 07a-1 (F24) : voir « Snapshots » |
-| `RestoreFiles` | 07 | Restauration vers `restoreDirectory` (F21, F25) |
+| `RestoreFiles` | 07 | Fait en 07a-2 : restauration vers un sous-dossier neuf de `restoreDirectory`, même agent ou autre agent (F21, F25) |
 | `CheckRepository` | 07 | `restic check --read-data-subset` (F20) |
 | `VerifyRestore` | 07 | Test de restauration automatique (F23) |
 | `UpdateAgent` | 10 | URL + signature d'un paquet de mise à jour (F41) |
