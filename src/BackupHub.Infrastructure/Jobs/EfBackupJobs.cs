@@ -77,6 +77,11 @@ internal sealed class EfBackupJobs(
             return unknown;
         }
 
+        if (await UnknownProjectsAsync(agent, settings, cancellationToken) is { } unknownProjects)
+        {
+            return unknownProjects;
+        }
+
         if (await NameTakenAsync(agentId, settings.Name, null, cancellationToken))
         {
             return JobResult.Of(JobOutcome.DuplicateName);
@@ -166,6 +171,11 @@ internal sealed class EfBackupJobs(
             return unknown;
         }
 
+        if (await UnknownProjectsAsync(agent, settings, cancellationToken) is { } unknownProjects)
+        {
+            return unknownProjects;
+        }
+
         if (await NameTakenAsync(job.AgentId, settings.Name, job.Id, cancellationToken))
         {
             return JobResult.Of(JobOutcome.DuplicateName);
@@ -211,10 +221,11 @@ internal sealed class EfBackupJobs(
         var retentionValid = RetentionPolicy.TryCreate(input.Retention, out var retention, out var retentionErrors);
         var hooksValid = JobHooks.TryCreate(input.Hooks, out var hooks, out var hooksErrors);
         var alertsValid = JobAlerts.TryCreate(input.Alerts, out var alerts, out var alertsErrors);
+        var consistencyValid = DockerConsistency.TryCreate(input.DockerConsistency, out var consistency, out var consistencyErrors);
         if (!JobSettings.TryCreate(input.Name, input.Enabled, input.Sources, input.Excludes, windows, out var created, out var errors)
-            || !bandwidthValid || !scheduleValid || !retentionValid || !hooksValid || !alertsValid)
+            || !bandwidthValid || !scheduleValid || !retentionValid || !hooksValid || !alertsValid || !consistencyValid)
         {
-            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors).Concat(hooksErrors).Concat(alertsErrors))
+            foreach (var (field, messages) in bandwidthErrors.Concat(scheduleErrors).Concat(retentionErrors).Concat(hooksErrors).Concat(alertsErrors).Concat(consistencyErrors))
             {
                 errors[field] = messages;
             }
@@ -222,7 +233,7 @@ internal sealed class EfBackupJobs(
             return new Validation(new JobResult(JobOutcome.Invalid, Errors: errors), null);
         }
 
-        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks, Alerts = alerts };
+        var settings = created! with { Bandwidth = bandwidth, Schedule = schedule, Retention = retention, Hooks = hooks, Alerts = alerts, DockerConsistency = consistency };
         var outside = settings.Paths.Where(s => !JobSourceRules.IsWithinRoots(s, agent.AllowedRoots, windows)).ToArray();
         if (outside.Length > 0)
         {
@@ -253,6 +264,38 @@ internal sealed class EfBackupJobs(
         return unknown.Length == 0
             ? null
             : new JobResult(JobOutcome.DatabaseInstanceUnknown, Errors: new Dictionary<string, string[]> { ["sources"] = unknown });
+    }
+
+    /// <summary>
+    /// Every Compose project of the job (sources and consistency mode) is in the agent's last Docker discovery; a source
+    /// project also has a folder within the agent's roots (S4). The agent checks again against its own registry.
+    /// </summary>
+    private async Task<JobResult?> UnknownProjectsAsync(Agent agent, JobSettings settings, CancellationToken cancellationToken)
+    {
+        var sourceProjects = settings.ComposeProjects.ToArray();
+        var stopped = settings.DockerConsistency?.Project;
+        if (sourceProjects.Length == 0 && stopped is null)
+        {
+            return null;
+        }
+
+        var discovery = await db.DockerDiscoveries.AsNoTracking().SingleOrDefaultAsync(d => d.AgentId == agent.Id, cancellationToken);
+        var known = (discovery?.Projects ?? []).ToDictionary(p => p.Name, StringComparer.Ordinal);
+        var windows = string.Equals(agent.Os, "windows", StringComparison.Ordinal);
+        var refused = sourceProjects
+            .Where(p => !known.TryGetValue(p, out var project)
+                || project.WorkingDir is not { } folder
+                || !JobSourceRules.TryValidateSource(folder, windows, out _)
+                || !JobSourceRules.IsWithinRoots(folder, agent.AllowedRoots, windows))
+            .ToList();
+        if (stopped is not null && !known.ContainsKey(stopped))
+        {
+            refused.Add(stopped);
+        }
+
+        return refused.Count == 0
+            ? null
+            : new JobResult(JobOutcome.ComposeProjectUnknown, Errors: new Dictionary<string, string[]> { ["projects"] = [.. refused.Distinct(StringComparer.Ordinal)] });
     }
 
     private Task<bool> NameTakenAsync(Guid agentId, string name, Guid? exceptId, CancellationToken cancellationToken)

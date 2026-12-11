@@ -4,10 +4,16 @@ namespace BackupHub.Domain.Jobs;
 
 /// <summary>
 /// A source of a job as received: <c>Type</c> says which fields count. <c>path</c> uses <c>Path</c>; <c>database</c>
-/// uses <c>InstanceId</c> and <c>Databases</c> (empty or absent: every database of the instance). The Compose project
-/// source (06c) adds its own fields (PHASE-06).
+/// uses <c>InstanceId</c> and <c>Databases</c> (empty or absent: every database of the instance); <c>compose</c> uses
+/// <c>Project</c> and <c>IncludeEnvFiles</c> (absent: true).
 /// </summary>
-public sealed record JobSourceInput(string? Type, string? Path, Guid? InstanceId = null, IReadOnlyList<string?>? Databases = null);
+public sealed record JobSourceInput(
+    string? Type,
+    string? Path,
+    Guid? InstanceId = null,
+    IReadOnlyList<string?>? Databases = null,
+    string? Project = null,
+    bool? IncludeEnvFiles = null);
 
 /// <summary>What a job backs up: one typed source (DATABASES.md, « Types de source d'un job »).</summary>
 public abstract record JobSource
@@ -15,6 +21,8 @@ public abstract record JobSource
     public const string PathType = "path";
 
     public const string DatabaseType = "database";
+
+    public const string ComposeType = "compose";
 
     private protected JobSource()
     {
@@ -46,7 +54,19 @@ public abstract record JobSource
             return DatabaseSource.TryCreate(input, out error);
         }
 
-        error = $"Unknown source type '{input.Type}': {PathType} or {DatabaseType}.";
+        if (string.Equals(input.Type, ComposeType, StringComparison.Ordinal))
+        {
+            if (!DockerDiscovery.IsComposeProjectName(input.Project))
+            {
+                error = "A Compose project source names a discovered project (project): lowercase letters, digits, '_' or '-'.";
+                return null;
+            }
+
+            error = string.Empty;
+            return new ComposeProjectSource(input.Project!, input.IncludeEnvFiles ?? true);
+        }
+
+        error = $"Unknown source type '{input.Type}': {PathType}, {DatabaseType} or {ComposeType}.";
         return null;
     }
 }
@@ -109,4 +129,14 @@ public sealed record DatabaseSource : JobSource
         error = string.Empty;
         return new DatabaseSource(instanceId, [.. databases.OfType<string>().Distinct(StringComparer.Ordinal)]);
     }
+}
+
+/// <summary>
+/// The folder of a discovered Compose project (F05): its <c>working_dir</c>, taken by the agent from its own registry,
+/// within its roots. The <c>.env</c> files are included unless <see cref="IncludeEnvFiles"/> is false. Its own snapshot,
+/// tagged <c>bh-compose:&lt;project&gt;</c>.
+/// </summary>
+public sealed record ComposeProjectSource(string Project, bool IncludeEnvFiles) : JobSource
+{
+    public override string Type => ComposeType;
 }

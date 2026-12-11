@@ -127,7 +127,7 @@ public sealed class BackupJobTests
     }
 
     [Theory]
-    [InlineData("compose")]
+    [InlineData("volume")]
     [InlineData("Path")]
     [InlineData(null)]
     public void Settings_WithAnUnknownSourceType_AreRefused(string? type)

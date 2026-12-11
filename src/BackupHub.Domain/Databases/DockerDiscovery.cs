@@ -130,6 +130,9 @@ public sealed partial class DockerDiscovery
         && (container.ComposeProject is null || ComposeProject().IsMatch(container.ComposeProject))
         && container.Port is > 0 and <= 65535;
 
+    /// <summary>A Compose project name as Docker allows it (label <c>com.docker.compose.project</c>).</summary>
+    public static bool IsComposeProjectName(string? name) => name is not null && ComposeProject().IsMatch(name);
+
     private static bool IsValid(DockerComposeProject project) =>
         project.Name is not null && ComposeProject().IsMatch(project.Name)
         && (project.WorkingDir is null || IsWorkingDir(project.WorkingDir))

@@ -33,7 +33,13 @@ public sealed record JobSettings
     /// <summary>The instances of the <see cref="DatabaseSource"/> sources, in order.</summary>
     public IEnumerable<Guid> DatabaseInstanceIds => Sources.OfType<DatabaseSource>().Select(s => s.InstanceId);
 
+    /// <summary>The projects of the <see cref="ComposeProjectSource"/> sources, in order.</summary>
+    public IEnumerable<string> ComposeProjects => Sources.OfType<ComposeProjectSource>().Select(s => s.Project);
+
     public IReadOnlyList<string> Excludes { get; }
+
+    /// <summary>The Compose project stopped during the backup (F04); null: none. Validated apart by <see cref="DockerConsistency.TryCreate"/>.</summary>
+    public DockerConsistency? DockerConsistency { get; init; }
 
     /// <summary>The upload limit (F12); null means unlimited. Validated apart by <see cref="BandwidthLimit.TryCreate"/>.</summary>
     public BandwidthLimit? Bandwidth { get; init; }
@@ -95,6 +101,11 @@ public sealed record JobSettings
             if (valid.OfType<DatabaseSource>().GroupBy(s => s.InstanceId).Any(g => g.Count() > 1))
             {
                 invalid.Add("A database instance appears in two sources: list its databases in one.");
+            }
+
+            if (valid.OfType<ComposeProjectSource>().GroupBy(s => s.Project, StringComparer.Ordinal).Any(g => g.Count() > 1))
+            {
+                invalid.Add("A Compose project appears in two sources.");
             }
 
             if (invalid.Count > 0)

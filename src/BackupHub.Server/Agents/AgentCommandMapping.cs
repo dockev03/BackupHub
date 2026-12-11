@@ -115,6 +115,11 @@ internal static class AgentCommandMapping
             definition.Bandwidth = ToBandwidth(bandwidth);
         }
 
+        if (job.DockerConsistency is { } consistency)
+        {
+            definition.DockerConsistency = new DockerConsistency { Project = consistency.Project, MaxStopSeconds = (uint)consistency.MaxStopSeconds };
+        }
+
         return definition;
     }
 
@@ -122,6 +127,10 @@ internal static class AgentCommandMapping
     {
         Domain.Jobs.JobSource.PathType => new JobSource { Path = new PathSource { Path = source.Path } },
         Domain.Jobs.JobSource.DatabaseType => new JobSource { Database = ToDatabase(source, instances) },
+        Domain.Jobs.JobSource.ComposeType => new JobSource
+        {
+            Compose = new ComposeProjectSource { Project = source.Project, IncludeEnvFiles = source.IncludeEnvFiles ?? true },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
     };
 
