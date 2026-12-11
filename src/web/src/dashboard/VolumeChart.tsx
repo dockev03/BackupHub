@@ -22,7 +22,25 @@ export function VolumeChart({ days }: { days: readonly VolumeDay[] }) {
   return (
     <div>
       <p className="mb-2 text-[26px] font-semibold tracking-[-0.03em] tabular-nums">{bytes(total)}</p>
-      <div role="img" aria-label={t('dashboard.volume.aria', { total: bytes(total), days: days.length })}>
+      <svg width="0" height="0" aria-hidden className="absolute">
+        <defs>
+          <pattern
+            id={hatch}
+            width="7"
+            height="7"
+            patternUnits="userSpaceOnUse"
+            patternTransform="rotate(45)"
+          >
+            <rect width="7" height="7" fill="var(--surface-2)" />
+            <line x1="0" y1="0" x2="0" y2="7" stroke="var(--subtle)" strokeWidth="2.5" />
+          </pattern>
+        </defs>
+      </svg>
+      <div
+        className="text-muted-foreground"
+        role="img"
+        aria-label={t('dashboard.volume.aria', { total: bytes(total), days: days.length })}
+      >
         <BarChart
           responsive
           width="100%"
@@ -30,31 +48,11 @@ export function VolumeChart({ days }: { days: readonly VolumeDay[] }) {
           data={data}
           margin={{ top: 4, right: 0, left: 0, bottom: 0 }}
         >
-          <defs>
-            <pattern
-              id={hatch}
-              width="6"
-              height="6"
-              patternUnits="userSpaceOnUse"
-              patternTransform="rotate(45)"
-            >
-              <rect width="6" height="6" fill="var(--surface-2)" />
-              <line
-                x1="0"
-                y1="0"
-                x2="0"
-                y2="6"
-                stroke="var(--muted-foreground)"
-                strokeWidth="1.5"
-                opacity="0.5"
-              />
-            </pattern>
-          </defs>
           <XAxis
             dataKey="label"
             axisLine={false}
             tickLine={false}
-            tick={{ fill: 'var(--muted-foreground)', fontSize: 11 }}
+            tick={{ fill: 'currentColor', fontSize: 11 }}
           />
           <YAxis hide />
           <Tooltip
