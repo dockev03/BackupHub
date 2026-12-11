@@ -1,12 +1,12 @@
 using System.Net.Sockets;
 using BackupHub.Application.Alerts;
-using IMailTransport = BackupHub.Application.Alerts.IMailTransport;
 using BackupHub.Domain.Alerts;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
 using Microsoft.Extensions.Options;
 using MimeKit;
+using IMailTransport = BackupHub.Application.Alerts.IMailTransport;
 
 namespace BackupHub.Infrastructure.Alerts;
 
