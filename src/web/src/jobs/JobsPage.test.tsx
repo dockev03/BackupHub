@@ -305,6 +305,34 @@ describe('Jobs page', () => {
       ).toBeNull()
     })
 
+    it('sends the database and Compose sources and the project to stop back as they are', async () => {
+      const kept = [
+        { type: 'database' as const, instanceId: 'i1', databases: ['shop'] },
+        { type: 'compose' as const, project: 'shop', includeEnvFiles: false },
+      ]
+      const calls = installAgentsApi(
+        seeded({
+          jobs: [
+            job('j7', 'Stack', {
+              sources: [{ type: 'path', path: '/srv/volumes' }, ...kept],
+              dockerConsistency: { project: 'shop', maxStopSeconds: 900 },
+            }),
+          ],
+        }),
+      )
+      const user = userEvent.setup()
+      renderApp('/jobs')
+      await user.click(await screen.findByRole('button', { name: 'Modifier le job Stack' }))
+      await user.click(await screen.findByRole('button', { name: 'Enregistrer' }))
+
+      await waitFor(() => {
+        expect(callsTo(calls, 'PUT', '/api/v1/jobs/j7')).toHaveLength(1)
+      })
+      const body = callsTo(calls, 'PUT', '/api/v1/jobs/j7')[0]?.body as Record<string, unknown>
+      expect(body['sources']).toEqual([{ type: 'path', path: '/srv/volumes' }, ...kept])
+      expect(body['dockerConsistency']).toEqual({ project: 'shop', maxStopSeconds: 900 })
+    })
+
     it('opens an advanced expression in cron mode and shows why the server refuses one', async () => {
       installAgentsApi(scheduled())
       const user = userEvent.setup()
@@ -426,6 +454,7 @@ describe('Jobs page', () => {
         },
         hooks: { preHook: null, postHook: null, continueOnPreHookFailure: false },
         alerts: { onFailure: true, onSuccess: false, onLate: true, recipients: [], lateAfterHours: null },
+        dockerConsistency: null,
       })
       await user.click(within(dialog).getByRole('button', { name: 'Je l’ai noté' }))
       expect(screen.queryByTestId('repository-password')).not.toBeInTheDocument()
