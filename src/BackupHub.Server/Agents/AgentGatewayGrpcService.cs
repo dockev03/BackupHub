@@ -5,12 +5,14 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Databases;
 using BackupHub.Application.Destinations;
 using BackupHub.Application.Jobs;
+using BackupHub.Application.Restores;
 using BackupHub.Application.Tenants;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Jobs;
+using BackupHub.Domain.Restores;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Destinations;
 using Google.Protobuf;
@@ -44,6 +46,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IRepositoryStatsRequests statsRequests,
     IAuditLog audit,
     IDatabaseRestores restores,
+    IFileRestores fileRestores,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
@@ -141,8 +144,9 @@ internal sealed partial class AgentGatewayGrpcService(
 
                             if (Guid.TryParse(message.Heartbeat.RunningRunId, out var runningRunId))
                             {
-                                // News of the running run, or of the restore in the run slot (06b): it is not lost.
-                                if (!await restores.ReportRunningAsync(agentId, runningRunId, stream.Token))
+                                // News of the running run, or of the restore in the run slot (06b, 07a-2): it is not lost.
+                                if (!await restores.ReportRunningAsync(agentId, runningRunId, stream.Token)
+                                    && !await fileRestores.ReportRunningAsync(agentId, runningRunId, stream.Token))
                                 {
                                     await jobRuns.ReportRunningAsync(agentId, runningRunId, stream.Token);
                                 }
@@ -336,8 +340,19 @@ internal sealed partial class AgentGatewayGrpcService(
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid restore id."));
         }
 
-        var result = await restores.GetSecretsAsync(owner.AgentId, restoreId, context.CancellationToken);
-        var details = new Dictionary<string, string> { ["restoreId"] = restoreId.ToString() };
+        // A file restore (07a-2) or a database restore (06b): the same RPC, the same answer.
+        var fileResult = await fileRestores.GetSecretsAsync(owner.AgentId, restoreId, context.CancellationToken);
+        var result = fileResult ?? await restores.GetSecretsAsync(owner.AgentId, restoreId, context.CancellationToken);
+        var details = new Dictionary<string, string> { ["restoreId"] = restoreId.ToString(), ["kind"] = fileResult is null ? "database" : "file" };
+        if (fileResult is not null && await fileRestores.GetAsync(restoreId, context.CancellationToken) is { } fileRestore)
+        {
+            // Audit stressed for F25: whose repository left for which agent.
+            details["jobId"] = fileRestore.JobId.ToString();
+            details["sourceAgentId"] = fileRestore.SourceAgentId.ToString();
+            details["targetAgentId"] = fileRestore.TargetAgentId.ToString();
+            details["crossAgent"] = fileRestore.CrossAgent ? "true" : "false";
+        }
+
         if (result.Reason is { } reason)
         {
             details["reason"] = reason;
@@ -523,6 +538,12 @@ internal sealed partial class AgentGatewayGrpcService(
             return;
         }
 
+        if (jobEvent.Trigger == Contracts.V1.RunTrigger.FileRestore)
+        {
+            await HandleFileRestoreEventAsync(agentId, runId, jobId, jobEvent, cancellationToken);
+            return;
+        }
+
         if (jobEvent.Type == JobEventType.Progress)
         {
             LogJobProgress(logger, agentId, jobId, runId);
@@ -589,6 +610,43 @@ internal sealed partial class AgentGatewayGrpcService(
                 summary?.TotalBytesProcessed,
                 summary?.DurationMs,
                 status is DatabaseRestoreStatus.Failed or DatabaseRestoreStatus.Succeeded ? jobEvent.ErrorMessage : null),
+            cancellationToken);
+        if (recorded == RunEventOutcome.Refused)
+        {
+            LogRefusedJobEvent(logger, agentId, jobId, restoreId);
+            return;
+        }
+
+        LogRestoreEvent(logger, agentId, restoreId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
+    }
+
+    private async Task HandleFileRestoreEventAsync(Guid agentId, Guid restoreId, Guid jobId, JobEvent jobEvent, CancellationToken cancellationToken)
+    {
+        if (jobEvent.Type == JobEventType.Progress)
+        {
+            return;
+        }
+
+        var status = jobEvent.Type switch
+        {
+            JobEventType.Started => FileRestoreStatus.Running,
+            JobEventType.Succeeded => FileRestoreStatus.Succeeded,
+            JobEventType.Failed => FileRestoreStatus.Failed,
+            _ => FileRestoreStatus.Cancelled,
+        };
+        var summary = status == FileRestoreStatus.Succeeded ? jobEvent.Summary : null;
+        var recorded = await fileRestores.RecordEventAsync(
+            agentId,
+            new FileRestoreEvent(
+                restoreId,
+                jobId,
+                status,
+                jobEvent.TimestampUnixMs,
+                jobEvent.RestoreDirectory,
+                summary?.TotalFilesProcessed,
+                summary?.TotalBytesProcessed,
+                summary?.DurationMs,
+                status is FileRestoreStatus.Failed or FileRestoreStatus.Succeeded ? jobEvent.ErrorMessage : null),
             cancellationToken);
         if (recorded == RunEventOutcome.Refused)
         {

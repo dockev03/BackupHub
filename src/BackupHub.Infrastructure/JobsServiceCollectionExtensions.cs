@@ -1,9 +1,11 @@
 using BackupHub.Application.Dashboard;
 using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
+using BackupHub.Application.Restores;
 using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Databases;
 using BackupHub.Infrastructure.Jobs;
+using BackupHub.Infrastructure.Restores;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BackupHub.Infrastructure;
@@ -16,6 +18,7 @@ public static class JobsServiceCollectionExtensions
         services.AddScoped<IBackupJobs, EfBackupJobs>();
         services.AddScoped<IDatabaseInstances, EfDatabaseInstances>();
         services.AddScoped<IDatabaseRestores, EfDatabaseRestores>();
+        services.AddScoped<IFileRestores, EfFileRestores>();
         services.AddScoped<IRepositories, EfRepositories>();
         services.AddScoped<IJobSecrets, EfJobSecrets>();
         services.AddScoped<IJobRuns, EfJobRuns>();

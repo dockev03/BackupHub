@@ -436,7 +436,10 @@
       "RestoreSecretsIssued": "Secrets de restauration remis à un agent",
       "DatabaseRestoreCancelRequested": "Annulation de restauration de base demandée",
       "SnapshotBrowsed": "Snapshot consulté",
-      "SnapshotsCompared": "Snapshots comparés"
+      "SnapshotsCompared": "Snapshots comparés",
+      "FileRestoreRequested": "Restauration de fichiers demandée",
+      "FileRestoreFinished": "Restauration de fichiers terminée",
+      "FileRestoreCancelRequested": "Annulation de restauration de fichiers demandée"
     },
     "total_one": "{{count}} événement"
   },

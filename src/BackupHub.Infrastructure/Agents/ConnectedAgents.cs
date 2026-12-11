@@ -119,6 +119,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> RestoreFilesAsync(Guid tenantId, Guid agentId, RestoreFilesRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public Task<AgentCommandResult> ReadSnapshotsAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);

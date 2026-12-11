@@ -81,6 +81,14 @@ public sealed record RestoreDatabaseRequest(
     string TargetDatabase,
     bool Overwrite) : AgentRequest;
 
+/// <summary>
+/// Restore files from a snapshot of a job (<c>RestoreFiles</c>, 07a-2, F21, F25) on the target agent, into a new
+/// folder of its local <c>restoreDirectory</c>. Ids and paths of the snapshot only, never a target folder nor a secret
+/// (S4, S5): the agent fetches the secrets with <c>GetRestoreSecrets</c>. Answered by <c>RunAccepted</c> with
+/// <see cref="RestoreId"/>, then by the events of the run slot.
+/// </summary>
+public sealed record RestoreFilesRequest(Guid RestoreId, Guid JobId, string SnapshotId, IReadOnlyList<string> Paths) : AgentRequest;
+
 /// <summary>Which snapshots of a job <see cref="ListSnapshotsRequest"/> asks for (PROTOCOL.md, "Snapshots").</summary>
 public enum SnapshotKindFilter
 {
@@ -295,7 +303,9 @@ public sealed record AgentReply(
         if (RunId is { } runId)
         {
             // A restore runs under the id the server chose: the agent echoes it.
-            var expected = request is RunJobNowRequest || (request is RestoreDatabaseRequest restore && runId == restore.RestoreId);
+            var expected = request is RunJobNowRequest
+                || (request is RestoreDatabaseRequest restore && runId == restore.RestoreId)
+                || (request is RestoreFilesRequest files && runId == files.RestoreId);
             return expected && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null && Docker is null;
         }
 
@@ -417,6 +427,9 @@ public interface IAgentCommands
 
     /// <summary>Answered at once by the agent (<c>RunAccepted</c> or a refusal): the restore goes on and reports by events.</summary>
     Task<AgentCommandResult> RestoreDatabaseAsync(Guid tenantId, Guid agentId, RestoreDatabaseRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Answered at once by the agent (<c>RunAccepted</c> or a refusal): the restore goes on and reports by events.</summary>
+    Task<AgentCommandResult> RestoreFilesAsync(Guid tenantId, Guid agentId, RestoreFilesRequest request, CancellationToken cancellationToken);
 
     /// <summary>
     /// Sends one of the snapshot readings of 07a-1 (<see cref="ListSnapshotsRequest"/>, <see cref="ListSnapshotDirectoryRequest"/>,
