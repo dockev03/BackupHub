@@ -50,16 +50,21 @@ public sealed class BrowsingContractTests
         SyncSchedule.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("revision", "jobs");
         JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
             .Should().Equal(
-                "job_id", "name", "enabled", "excludes", "cron", "timezone", "retention", "pre_hook", "post_hook", "destination_id", "bandwidth", "catch_up", "continue_on_pre_hook_failure", "sources");
+                "job_id", "name", "enabled", "excludes", "cron", "timezone", "retention", "pre_hook", "post_hook", "destination_id", "bandwidth", "catch_up", "continue_on_pre_hook_failure", "sources", "docker_consistency");
         JobDefinition.Descriptor.FindFieldByName("sources").FieldNumber.Should().Be(16, "field 4 (paths as text) is reserved");
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
     }
 
-    /// <summary>06a-1 and 06a-3: the kinds of source are a closed set; a database source carries parameters, never a command.</summary>
+    /// <summary>
+    /// 06a-1, 06a-3 and 06c: the kinds of source are a closed set; a database source carries parameters, never a command;
+    /// a Compose source and the project to stop carry a project NAME, never a folder or a docker argument (S10).
+    /// </summary>
     [Fact]
     public void JobSources_AreAClosedSetOfKinds()
     {
-        JobSource.Descriptor.Oneofs.Should().ContainSingle().Which.Fields.Select(f => f.Name).Should().Equal("path", "database");
+        JobSource.Descriptor.Oneofs.Should().ContainSingle().Which.Fields.Select(f => f.Name).Should().Equal("path", "database", "compose");
+        ComposeProjectSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("project", "include_env_files");
+        DockerConsistency.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("project", "max_stop_seconds");
         PathSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path");
         DatabaseSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal(
             "instance_id", "engine", "mode", "container_id", "host", "port", "credentials_from_container", "databases", "username", "has_password");

@@ -44,7 +44,20 @@ export interface DatabaseSource {
   databases: string[]
 }
 
-export type JobSource = PathSource | DatabaseSource
+/** The folder of a discovered Compose project (06c, F05), `.env` files included unless told otherwise. Edited from 06e. */
+export interface ComposeSource {
+  type: 'compose'
+  project: string
+  includeEnvFiles: boolean
+}
+
+export type JobSource = PathSource | DatabaseSource | ComposeSource
+
+/** The Compose project a job stops while it backs up (06c, F04), and the longest stop in seconds. Edited from 06e. */
+export interface DockerConsistency {
+  project: string
+  maxStopSeconds: number
+}
 
 /** The paths of a job's path sources, in order. */
 export function sourcePaths(sources: readonly JobSource[]): string[] {
@@ -82,6 +95,8 @@ export interface BackupJob {
   revision: number
   createdAt: string
   updatedAt: string
+  /** Null or absent = the job stops nothing. */
+  dockerConsistency?: DockerConsistency | null
 }
 
 /** The repository created with a job: its password is returned this once. */
@@ -106,6 +121,8 @@ export interface JobFields {
   retention: Retention
   hooks: JobHooks
   alerts: JobAlerts
+  /** Absent or null = the job stops nothing; sent back as it is until 06e edits it. */
+  dockerConsistency?: DockerConsistency | null
 }
 
 export const jobsKey = ['jobs'] as const

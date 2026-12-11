@@ -74,7 +74,7 @@ internal static class JobEndpoints
             return Results.Unauthorized();
         }
 
-        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth, request?.Schedule, request?.Retention, request?.Hooks, request?.Alerts);
+        var input = new JobInput(request?.Name, request?.Enabled ?? false, request?.Sources, request?.Excludes, request?.Bandwidth, request?.Schedule, request?.Retention, request?.Hooks, request?.Alerts, request?.DockerConsistency);
         var result = await jobs.UpdateAsync(id, input, userId, cancellationToken);
         return result.Outcome == JobOutcome.Done ? Results.Ok(result.Job) : Refused(result);
     }
@@ -91,7 +91,7 @@ internal static class JobEndpoints
     }
 
     private static JobInput ToInput(CreateJobRequest request) =>
-        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth, request.Schedule, request.Retention, request.Hooks, request.Alerts);
+        new(request.Name, request.Enabled ?? true, request.Sources, request.Excludes, request.Bandwidth, request.Schedule, request.Retention, request.Hooks, request.Alerts, request.DockerConsistency);
 
     private static IResult Refused(JobResult result) => result.Outcome switch
     {
@@ -126,6 +126,14 @@ internal static class JobEndpoints
                 ["code"] = JobErrorCodes.DatabaseInstanceUnknown,
                 ["instances"] = result.Errors?.GetValueOrDefault("sources") ?? [],
             }),
+        JobOutcome.ComposeProjectUnknown => Results.Problem(
+            statusCode: StatusCodes.Status400BadRequest,
+            title: "A Compose project is not in the agent's last Docker discovery, has no folder, or its folder is outside the agent's roots.",
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal)
+            {
+                ["code"] = JobErrorCodes.ComposeProjectUnknown,
+                ["projects"] = result.Errors?.GetValueOrDefault("projects") ?? [],
+            }),
         _ => Results.BadRequest(),
     };
 
@@ -148,7 +156,8 @@ internal sealed record CreateJobRequest(
     JobScheduleInput? Schedule,
     RetentionInput? Retention,
     JobHooksInput? Hooks,
-    JobAlertsInput? Alerts);
+    JobAlertsInput? Alerts,
+    DockerConsistencyInput? DockerConsistency);
 
 /// <summary>
 /// The agent and the destination of a job do not change (decision 04b). Like every field, an absent schedule or
@@ -163,7 +172,8 @@ internal sealed record UpdateJobRequest(
     JobScheduleInput? Schedule,
     RetentionInput? Retention,
     JobHooksInput? Hooks,
-    JobAlertsInput? Alerts);
+    JobAlertsInput? Alerts,
+    DockerConsistencyInput? DockerConsistency);
 
 /// <param name="Password">The restic password, shown this once: the user keeps it outside the application.</param>
 internal sealed record CreatedRepositoryResponse(Guid Id, string Path, string Password);
@@ -181,4 +191,5 @@ internal static class JobErrorCodes
     public const string SourceOutsideRoots = "source_outside_roots";
     public const string HookUnknown = "hook_unknown";
     public const string DatabaseInstanceUnknown = "database_instance_unknown";
+    public const string ComposeProjectUnknown = "compose_project_unknown";
 }

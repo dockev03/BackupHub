@@ -717,6 +717,13 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.Property<bool>("CatchUp")
                         .HasColumnType("boolean");
 
+                    b.Property<int>("ConsistencyMaxStopSeconds")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ConsistencyProject")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
                     b.Property<bool>("ContinueOnPreHookFailure")
                         .HasColumnType("boolean");
 

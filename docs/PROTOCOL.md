@@ -657,12 +657,14 @@ Les messages ci-dessous complètent le `oneof` de `ServerMessage` / `AgentMessag
 
 ### Sources typées (phase 06)
 
-`JobDefinition.sources` (chaînes, champ 4) est remplacé par une liste typée (champ 16), sans compatibilité avec les agents antérieurs (avant la 1.0, agents et serveur sont mis à jour ensemble ; le champ 4 est réservé). Fait en 06a-1 pour `PathSource` seul ; `DatabaseSource` fait en 06a-3 (MariaDB, MySQL, PostgreSQL), `ComposeProjectSource` en 06c, chacun avec ses règles de validation.
+`JobDefinition.sources` (chaînes, champ 4) est remplacé par une liste typée (champ 16), sans compatibilité avec les agents antérieurs (avant la 1.0, agents et serveur sont mis à jour ensemble ; le champ 4 est réservé). Fait en 06a-1 pour `PathSource` seul ; `DatabaseSource` fait en 06a-3 (MariaDB, MySQL, PostgreSQL), `ComposeProjectSource` et `JobDefinition.docker_consistency` (champ 17) faits en 06c, chacun avec ses règles de validation.
 
 - **Agent** : une source d'un type qu'il ne connaît pas (`oneof` vide, envoyé par un serveur plus récent) fait échouer le run (`FAILED`, « The job has a source of a type this agent does not support: update the agent. »), avant toute demande de secrets.
 - **`DatabaseSource`** (06a-3) : porte les **paramètres** de l'instance, jamais une commande ni un mot de passe (`has_password` dit seulement que `GetJobSecrets` en donnera un). Le serveur les recopie de la `DatabaseInstance` à chaque `RunJobNow` et `SyncSchedule` ; la révision du planning inclut celle des instances de l'agent, si bien qu'une instance modifiée renvoie le planning. Une instance supprimée entre-temps part avec son seul `instance_id` : l'agent fait échouer le run (« ... no longer exists on the server. »). Un job ne peut viser qu'une instance de son agent, une seule fois (400, `code` `database_instance_unknown`, `instances` : les identifiants refusés).
 - **Contrôles de l'agent avant les secrets** : moteur MariaDB, MySQL ou PostgreSQL (sinon « update the agent ») ; mode et champs cohérents (`container_id` de 64 caractères hexadécimaux en mode conteneur seulement, `host` en mode distant seulement) ; port 1 à 65 535 ; utilisateur `[A-Za-z0-9_][A-Za-z0-9_.@-]{0,62}` ; 64 bases au plus, chacune `[A-Za-z0-9$][A-Za-z0-9_$-]{0,63}` ; `credentials_from_container` exclusif de `has_password`. En mode conteneur : `docker.enabled` et `docker.allowExec`, conteneur présent dans le registre local avec le même moteur. En modes local et distant : clients présents (`databases.tools` ou emplacements fixes). Tout refus fait échouer le run avant `GetJobSecrets`.
 - **Exécution** : un `restic backup --tag bh-job:<job> --tag bh-db:<instance>/<base> --stdin-filename <moteur>/<instance>/<base>.sql [--limit-upload=N] --stdin-from-command -- <client> <arguments>` par base, après la sauvegarde des chemins du job ; voir `DATABASES.md`, « Mise en oeuvre (06a-3) ». La rétention groupe par tags (`forget --group-by=tags`).
+- **`ComposeProjectSource`** (06c, F05) : le **nom** d'un projet, jamais son dossier. L'agent prend le dossier (`working_dir`) dans son registre local de la dernière découverte et le contrôle comme une source chemin (racines, exclusions, liens résolus) ; `docker.enabled` exigé. Un snapshot par projet, tagué `bh-compose:<projet>` ; `include_env_files = false` exclut `.env` et `.env.*` sous ce dossier. Voir `DATABASES.md`, « Configuration des stacks (F05) ».
+- **`DockerConsistency`** (06c, F04) : arrêt d'un projet Compose de la dernière découverte pendant la sauvegarde des chemins et des sources Compose, `docker.enabled` et `docker.allowStopContainers` exigés, `max_stop_seconds` de 60 à 21 600. Sous-commandes ajoutées au jeu figé : `ps --quiet --no-trunc --filter label=com.docker.compose.project=<projet validé>`, `stop -t 10 <ids>`, `start <ids>` (identifiants complets venus de ce `ps` seulement, 2 min par commande). Redémarrage garanti et reprise après un agent tué : `DATABASES.md`, « Mode cohérence Docker (F04) ».
 - **restic ≥ 0.17** (`--stdin-from-command`, code 10 « dépôt absent ») : l'agent détecte la version au démarrage (erreur dans le journal si elle est plus ancienne) puis à chaque connexion. Un run est refusé (`FAILED`, « restic X is too old: version 0.17.0 or later is required. ») si la dernière version détectée est connue et plus ancienne ; une version illisible n'est pas une preuve et ne bloque pas.
 
 Forme cible :
@@ -690,7 +692,9 @@ message DatabaseSource {
 }
 message ComposeProjectSource { string project = 1; bool include_env_files = 2; }
 
-message DockerConsistency { bool stop_project = 1; string project = 2; uint32 max_stop_seconds = 3; }
+// JobDefinition.docker_consistency = 17 (06c) ; absent : rien n'est arrêté. stop_project de la forme d'origine
+// est retiré : la présence du message suffit.
+message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 ```
 
 | Message serveur -> agent | Phase | Rôle |

@@ -129,7 +129,9 @@ public sealed partial class DockerDiscoverer(
             result.Projects.Add(new DockerComposeProject { Name = project.Key, WorkingDir = workingDir, RunningContainers = (uint)project.Count() });
         }
 
-        registry.Replace(result.Containers.Select(c => new DiscoveredContainer(c.ContainerId, c.Name, c.Engine, c.ComposeProject, c.Port, c.HasCredentials)));
+        registry.Replace(
+            result.Containers.Select(c => new DiscoveredContainer(c.ContainerId, c.Name, c.Engine, c.ComposeProject, c.Port, c.HasCredentials)),
+            result.Projects.Select(p => new DiscoveredProject(p.Name, p.WorkingDir)));
         return result;
     }
 

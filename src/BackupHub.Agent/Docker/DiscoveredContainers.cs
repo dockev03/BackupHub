@@ -10,9 +10,13 @@ namespace BackupHub.Agent.Docker;
 /// <summary>A database container found by the last discovery. Never a credential: only whether there are some.</summary>
 public sealed record DiscoveredContainer(string Id, string Name, DbEngine Engine, string ComposeProject, uint Port, bool HasCredentials);
 
+/// <summary>A Compose project found by the last discovery (06c): the folder it was started from, empty when unknown.</summary>
+public sealed record DiscoveredProject(string Name, string WorkingDir);
+
 /// <summary>
-/// The local registry of the database containers found by the last discovery (SECURITY.md S10): the server may only
-/// target a container listed here, by its id. Replaced as a whole by each discovery and kept in
+/// The local registry of the database containers and Compose projects found by the last discovery (SECURITY.md S10):
+/// the server may only target a container or a project listed here, by its id or name; the folder of a project comes
+/// from here, never from the server. Replaced as a whole by each discovery and kept in
 /// <c>docker-containers.json</c>, so that a restart of the agent does not forget it.
 /// </summary>
 public sealed partial class DiscoveredContainers
@@ -25,6 +29,7 @@ public sealed partial class DiscoveredContainers
     private readonly string? _path;
     private readonly ILogger _logger;
     private Dictionary<string, DiscoveredContainer> _containers = new(StringComparer.Ordinal);
+    private Dictionary<string, DiscoveredProject> _projects = new(StringComparer.Ordinal);
 
     /// <summary>In memory only (tests).</summary>
     public DiscoveredContainers()
@@ -59,7 +64,16 @@ public sealed partial class DiscoveredContainers
         }
     }
 
-    public void Replace(IEnumerable<DiscoveredContainer> containers)
+    /// <summary>A project of the last discovery, by its exact name; null when it was not found.</summary>
+    public DiscoveredProject? FindProject(string name)
+    {
+        lock (_gate)
+        {
+            return _projects.GetValueOrDefault(name);
+        }
+    }
+
+    public void Replace(IEnumerable<DiscoveredContainer> containers, IEnumerable<DiscoveredProject>? projects = null)
     {
         ArgumentNullException.ThrowIfNull(containers);
         var next = new Dictionary<string, DiscoveredContainer>(StringComparer.Ordinal);
@@ -68,12 +82,22 @@ public sealed partial class DiscoveredContainers
             next[container.Id] = container;
         }
 
+        var nextProjects = new Dictionary<string, DiscoveredProject>(StringComparer.Ordinal);
+        foreach (var project in (projects ?? []).Where(IsValid))
+        {
+            nextProjects[project.Name] = project;
+        }
+
         lock (_gate)
         {
             _containers = next;
+            _projects = nextProjects;
             Save();
         }
     }
+
+    private static bool IsValid(DiscoveredProject project) =>
+        DockerNames.IsComposeProject(project.Name) && (project.WorkingDir.Length == 0 || DockerNames.IsWorkingDir(project.WorkingDir));
 
     private void Load()
     {
@@ -100,10 +124,20 @@ public sealed partial class DiscoveredContainers
                     _containers[container.Id] = container;
                 }
             }
+
+            // A registry written before 06c has no projects: a new discovery is needed to target one.
+            foreach (var project in stored?.Projects ?? [])
+            {
+                if (project is { Name: not null, WorkingDir: not null } && IsValid(project))
+                {
+                    _projects[project.Name] = project;
+                }
+            }
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
             _containers.Clear();
+            _projects.Clear();
             LogUnreadable(_logger, e);
         }
     }
@@ -118,7 +152,7 @@ public sealed partial class DiscoveredContainers
         try
         {
             SecureFiles.WriteAtomically(_path, JsonSerializer.SerializeToUtf8Bytes(
-                new StoredRegistry([.. _containers.Values]), DiscoveredContainersJson.Default.StoredRegistry));
+                new StoredRegistry([.. _containers.Values], [.. _projects.Values]), DiscoveredContainersJson.Default.StoredRegistry));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -127,7 +161,7 @@ public sealed partial class DiscoveredContainers
         }
     }
 
-    internal sealed record StoredRegistry(List<DiscoveredContainer> Containers);
+    internal sealed record StoredRegistry(List<DiscoveredContainer> Containers, List<DiscoveredProject>? Projects = null);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Registry of discovered containers unreadable, starting from an empty one")]
     private static partial void LogUnreadable(ILogger logger, Exception exception);

@@ -37,7 +37,8 @@ internal static class JobMapping
             next.Count > 0 ? next[0] : null,
             job.Revision,
             job.CreatedAt,
-            job.UpdatedAt);
+            job.UpdatedAt,
+            job.DockerConsistency is { } consistency ? new DockerConsistencyDto(consistency.Project, consistency.MaxStopSeconds) : null);
     }
 
     /// <summary>

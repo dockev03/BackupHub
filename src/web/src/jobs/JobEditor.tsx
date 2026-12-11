@@ -122,7 +122,8 @@ export function JobEditor({
 
   const sourceList = useMemo(() => lines(sources), [sources])
   const excludeList = useMemo(() => lines(excludes), [excludes])
-  // Database sources are not edited here yet (06e): they are sent back as they are.
+  // Database and Compose sources, and the Compose project to stop, are not edited here yet (06e): they are sent back
+  // as they are.
   const kept = useMemo(() => (job === undefined ? [] : otherSources(job.sources)), [job])
   const jobIssues = validateJob(name, sourceList, excludeList, kept.length)
   const bandwidthIssues = validateBandwidth(bandwidth)
@@ -159,6 +160,7 @@ export function JobEditor({
       retention: toRetentionRequest(retention),
       hooks,
       alerts: toAlertsRequest(alerts),
+      dockerConsistency: job?.dockerConsistency ?? null,
     }
     if (job === undefined) {
       create.mutate({ ...fields, agentId, destinationId }, { onSuccess: onCreated })

@@ -12,19 +12,23 @@ public sealed record BandwidthWindowDto(string Start, string End, IReadOnlyList<
 public sealed record BandwidthLimitDto(int? DefaultKiBPerSecond, string TimeZone, IReadOnlyList<BandwidthWindowDto> Windows);
 
 /// <summary>
-/// A typed source of a job as the API shows it: <c>path</c> with <c>Path</c> set, or <c>database</c> with
-/// <c>InstanceId</c> and <c>Databases</c> (empty: all of them). The fields of the other type are null and not written.
+/// A typed source of a job as the API shows it: <c>path</c> with <c>Path</c> set, <c>database</c> with
+/// <c>InstanceId</c> and <c>Databases</c> (empty: all of them), or <c>compose</c> with <c>Project</c> and
+/// <c>IncludeEnvFiles</c>. The fields of the other types are null and not written.
 /// </summary>
 public sealed record JobSourceDto(
     string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Path,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? InstanceId = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Databases = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Databases = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Project = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IncludeEnvFiles = null)
 {
     public static JobSourceDto From(JobSource source) => source switch
     {
         PathSource path => new JobSourceDto(JobSource.PathType, path.Path),
         DatabaseSource database => new JobSourceDto(JobSource.DatabaseType, null, database.InstanceId, database.Databases),
+        ComposeProjectSource compose => new JobSourceDto(JobSource.ComposeType, null, Project: compose.Project, IncludeEnvFiles: compose.IncludeEnvFiles),
         _ => throw new ArgumentOutOfRangeException(nameof(source), source.Type, "Unknown source type."),
     };
 }
@@ -37,6 +41,9 @@ public sealed record RetentionDto(int KeepLast, int KeepDaily, int KeepWeekly, i
 
 /// <summary>The hooks of a job: names of hooks declared in the agent's <c>agent.json</c>, null for none.</summary>
 public sealed record JobHooksDto(string? PreHook, string? PostHook, bool ContinueOnPreHookFailure);
+
+/// <summary>The Compose project a job stops while it backs up (F04), and the longest stop in seconds.</summary>
+public sealed record DockerConsistencyDto(string Project, int MaxStopSeconds);
 
 /// <summary>
 /// A backup job as the API shows it. <c>Bandwidth</c> is null when the upload is not limited, <c>Schedule</c> when the job
@@ -59,7 +66,8 @@ public sealed record BackupJobDto(
     DateTimeOffset? NextRunAt,
     int Revision,
     DateTimeOffset CreatedAt,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    DockerConsistencyDto? DockerConsistency = null);
 
 /// <summary>The editable fields of a job, as received; validated by the use case against the agent's platform and roots.</summary>
 /// <param name="Schedule">Absent, or without cron expression: the job runs only on demand.</param>
@@ -73,7 +81,8 @@ public sealed record JobInput(
     JobScheduleInput? Schedule = null,
     RetentionInput? Retention = null,
     JobHooksInput? Hooks = null,
-    JobAlertsInput? Alerts = null);
+    JobAlertsInput? Alerts = null,
+    DockerConsistencyInput? DockerConsistency = null);
 
 public enum JobOutcome
 {
@@ -101,6 +110,12 @@ public enum JobOutcome
 
     /// <summary>A database source names no instance of the job's agent (<see cref="JobResult.Errors"/> lists them under <c>sources</c>).</summary>
     DatabaseInstanceUnknown,
+
+    /// <summary>
+    /// A Compose project (source or consistency mode) is not in the agent's last discovery with a folder, or its folder is
+    /// outside the agent's roots (<see cref="JobResult.Errors"/> lists them under <c>projects</c>).
+    /// </summary>
+    ComposeProjectUnknown,
 }
 
 /// <summary>A repository created with a job: the only time its password is returned without a TOTP check.</summary>

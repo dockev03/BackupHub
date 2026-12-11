@@ -5,7 +5,7 @@ namespace BackupHub.Domain.Jobs;
 /// <summary>
 /// What an agent backs up and where (DATA-MODEL.md). The agent and the destination are fixed at creation: another
 /// target is another job, so a repository never changes under a job (decision 04b). The schedule and the retention
-/// are flat columns (05a-1), so are the hooks (05b).
+/// are flat columns (05a-1), so are the hooks (05b) and the Docker consistency mode (06c).
 /// </summary>
 public sealed class BackupJob
 {
@@ -62,6 +62,14 @@ public sealed class BackupJob
     public string? PostHook { get; private set; }
 
     public bool ContinueOnPreHookFailure { get; private set; }
+
+    /// <summary>The Compose project stopped during the backup (F04); null: none.</summary>
+    public string? ConsistencyProject { get; private set; }
+
+    /// <summary>The longest stop of <see cref="ConsistencyProject"/>, in seconds; 0 when there is none.</summary>
+    public int ConsistencyMaxStopSeconds { get; private set; }
+
+    public DockerConsistency? DockerConsistency => DockerConsistency.Restore(ConsistencyProject, ConsistencyMaxStopSeconds);
 
     public bool AlertOnFailure { get; private set; } = true;
 
@@ -136,6 +144,8 @@ public sealed class BackupJob
         PreHook = settings.Hooks.PreHook;
         PostHook = settings.Hooks.PostHook;
         ContinueOnPreHookFailure = settings.Hooks.ContinueOnPreHookFailure;
+        ConsistencyProject = settings.DockerConsistency?.Project;
+        ConsistencyMaxStopSeconds = settings.DockerConsistency?.MaxStopSeconds ?? 0;
         var alerts = settings.Alerts;
         AlertOnFailure = alerts.OnFailure;
         AlertOnSuccess = alerts.OnSuccess;

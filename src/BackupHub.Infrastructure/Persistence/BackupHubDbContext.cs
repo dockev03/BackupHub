@@ -236,9 +236,11 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.Property(j => j.PruneMode).HasConversion<string>().HasMaxLength(16);
             job.Property(j => j.PreHook).HasMaxLength(JobHooks.NameMaxLength);
             job.Property(j => j.PostHook).HasMaxLength(JobHooks.NameMaxLength);
+            job.Property(j => j.ConsistencyProject).HasMaxLength(128);
             job.Ignore(j => j.Schedule);
             job.Ignore(j => j.Retention);
             job.Ignore(j => j.Hooks);
+            job.Ignore(j => j.DockerConsistency);
             job.Ignore(j => j.Alerts);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);

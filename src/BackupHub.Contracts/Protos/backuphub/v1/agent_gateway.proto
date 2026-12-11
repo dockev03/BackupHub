@@ -130,6 +130,14 @@ message JobDefinition {
   bool catch_up = 14;                   // run once at start when a planned run was missed
   bool continue_on_pre_hook_failure = 15; // a failed pre-hook only warns: the backup still runs
   repeated JobSource sources = 16;      // 1 to 64 typed sources (PHASE-06); the agent refuses a kind it does not know
+  DockerConsistency docker_consistency = 17; // 06c (F04): absent, the job stops nothing
+}
+
+// Stop a Compose project of the agent's last discovery while the paths and Compose sources are backed up (F04). The
+// agent does it only when docker.allowStopContainers is set locally; it starts the containers again whatever happens.
+message DockerConsistency {
+  string project = 1;                   // com.docker.compose.project label of discovered containers
+  uint32 max_stop_seconds = 2;          // 60 to 21600: beyond, the containers start again and the run fails
 }
 
 // One source of a job. The set of kinds is closed; each is checked again by the agent before the run.
@@ -137,7 +145,15 @@ message JobSource {
   oneof kind {
     PathSource path = 1;
     DatabaseSource database = 2;        // 06a-3
+    ComposeProjectSource compose = 3;   // 06c
   }
+}
+
+// The folder of a discovered Compose project (F05): the agent takes its working_dir from its own registry, never from
+// the server, and checks it against its roots. Its own snapshot, tagged bh-compose:<project>.
+message ComposeProjectSource {
+  string project = 1;
+  bool include_env_files = 2;           // false: .env and .env.* files under the folder are left out
 }
 
 // An absolute path, canonical, inside the agent's roots (checked again with links resolved).
