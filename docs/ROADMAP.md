@@ -9,7 +9,7 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | Terminée (`v0.2.0`) |
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | Terminée (`v0.3.0`) |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | Terminée (`v0.4.0`) |
-| 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | À faire |
+| 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | Terminée (`v0.5.0`) |
 | 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | À faire |
 | 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | À faire |
 | 08 | Notifications, rapports, anomalies | F30, F31, F33, F35, W03 | [PHASE-08](phases/PHASE-08-NOTIFICATIONS.md) | À faire |
@@ -54,7 +54,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 05a-2 | Planning persistant de l'agent, exécution selon son horloge, rattrapage, rétention (`forget` + `prune`) | L | Fait |
 | 05a-3 | Exécution hors ligne : cache chiffré des secrets par job, file persistante des `JobEvent` | L | Fait |
 | 05b | Hooks, quotas et espace (F13) | M | Fait |
-| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | À faire |
+| 05c | Alertes e-mail par tâche (F36), tableau de bord et alertes visuelles | M | Fait |
 | 06a | Sources typées, dumps de bases (F01, F03) | L | À faire |
 | 06b | Restauration de base (F22) | M | À faire |
 | 06c | Intégration Docker (F02), cohérence (F04), configuration des stacks (F05), front | L | À faire |
