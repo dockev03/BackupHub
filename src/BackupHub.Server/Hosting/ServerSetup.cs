@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
+using BackupHub.Infrastructure.Alerts;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Branding;
 using BackupHub.Infrastructure.Jobs;
@@ -9,6 +10,7 @@ using BackupHub.Infrastructure.Pki;
 using BackupHub.Infrastructure.Tls;
 using BackupHub.Server.Admin;
 using BackupHub.Server.Agents;
+using BackupHub.Server.Alerts;
 using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
@@ -73,6 +75,8 @@ internal static class ServerSetup
             builder.Environment.ContentRootPath));
         services.AddBackupHubDestinations();
         services.AddBackupHubJobs();
+        services.AddBackupHubAlerts();
+        services.AddOptions<AlertsOptions>().Configure<IOptions<ServerOptions>>((alerts, server) => alerts.PublicUrl = server.Value.PublicUrl);
         services.AddSingleton<EnrollmentRateLimiter>();
         services.AddSingleton<DirectoryBrowseAuditThrottle>();
         services.AddAgentCertificateAuthentication();
@@ -162,6 +166,7 @@ internal static class ServerSetup
         app.MapAgentEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
+        app.MapAlertEndpoints();
         app.MapScheduleEndpoints();
         app.MapRunEndpoints();
         app.MapRepositoryEndpoints();

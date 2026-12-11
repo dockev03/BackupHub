@@ -128,4 +128,13 @@ public enum AuditAction
 
     /// <summary>A user asked for a measure of a repository (F13); <c>Success</c> when it was asked to the agent. <c>Details.repositoryId</c>, <c>Details.result</c>.</summary>
     RepositoryStatsRequested,
+
+    /// <summary>The SMTP server was configured (F36). <c>Details.host</c>, <c>Details.port</c>, <c>Details.passwordChanged</c>. Never the password.</summary>
+    EmailSettingsUpdated,
+
+    /// <summary>A test e-mail was sent from Administration > E-mail; <c>Success</c> is the server's acceptance. <c>Details.code</c> when refused.</summary>
+    EmailTestSent,
+
+    /// <summary>The alert thresholds were changed. <c>Details.quotaWarningPercent</c>, <c>Details.lateFactor</c>.</summary>
+    AlertThresholdsUpdated,
 }

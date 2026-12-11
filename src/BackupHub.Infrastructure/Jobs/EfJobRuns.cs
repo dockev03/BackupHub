@@ -1,3 +1,4 @@
+using BackupHub.Application.Alerts;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Persistence;
@@ -11,7 +12,7 @@ namespace BackupHub.Infrastructure.Jobs;
 /// (<c>RunAccepted</c> through the API and <c>STARTED</c> on the stream) applies the event to the winner. The context
 /// may live as long as an agent stream: the tracker is cleared after each call.
 /// </summary>
-internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider) : IJobRuns
+internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider, IRunAlerts alerts) : IJobRuns
 {
     public async Task<JobRunDto?> GetAsync(Guid id, CancellationToken cancellationToken)
     {
@@ -97,6 +98,12 @@ internal sealed class EfJobRuns(BackupHubDbContext db, TimeProvider timeProvider
         if (jobEvent.Status == RunStatus.Succeeded && jobEvent.RepositoryInitialized)
         {
             await MarkRepositoryInitializedAsync(agentId, jobEvent.JobId, at, cancellationToken);
+        }
+
+        if (changed && jobEvent.Status is RunStatus.Succeeded or RunStatus.Failed)
+        {
+            // Queues the e-mail alert the job asks for (F36); the send itself is the dispatcher's.
+            await alerts.OnRunEndedAsync(jobEvent.RunId, cancellationToken);
         }
 
         return changed ? RunEventOutcome.Recorded : RunEventOutcome.Unchanged;

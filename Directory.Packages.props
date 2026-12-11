@@ -28,6 +28,12 @@
     <!-- 5-field cron expressions with IANA time zones, daylight saving time handled (PHASE-05). MIT. -->
     <PackageVersion Include="Cronos" Version="0.13.0" />
   </ItemGroup>
+  <ItemGroup Label="Alerts">
+    <!-- SMTP client for the e-mail alerts (F36). MIT; brings MimeKit (MIT) and BouncyCastle.Cryptography. -->
+    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <!-- Liquid templates of the e-mails, rendered without code execution (W03). MIT. -->
+    <PackageVersion Include="Fluid.Core" Version="2.41.2" />
+  </ItemGroup>
   <ItemGroup Label="Agent">
     <!-- DPAPI (machine scope) protects the agent's private key on Windows. MIT. -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />

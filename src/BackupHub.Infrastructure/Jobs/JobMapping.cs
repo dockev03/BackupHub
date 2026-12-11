@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using BackupHub.Application.Alerts;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Jobs;
 
@@ -32,6 +33,7 @@ internal static class JobMapping
                 retention.KeepYearly,
                 RetentionPolicy.ModeName(retention.Prune)),
             new JobHooksDto(job.PreHook, job.PostHook, job.ContinueOnPreHookFailure),
+            new JobAlertsDto(job.AlertOnFailure, job.AlertOnSuccess, job.AlertOnLate, job.AlertRecipients, job.AlertLateAfterHours),
             next.Count > 0 ? next[0] : null,
             job.Revision,
             job.CreatedAt,

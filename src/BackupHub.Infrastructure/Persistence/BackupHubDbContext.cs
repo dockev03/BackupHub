@@ -1,5 +1,7 @@
 using BackupHub.Application.Tenants;
+using System.Text.Json;
 using BackupHub.Domain.Agents;
+using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Branding;
 using BackupHub.Domain.Destinations;
@@ -10,6 +12,7 @@ using BackupHub.Infrastructure.Jobs;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 using AppRoles = BackupHub.Domain.Security.Roles;
 
 namespace BackupHub.Infrastructure.Persistence;
@@ -60,6 +63,12 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<JobRun> JobRuns => Set<JobRun>();
 
     public DbSet<RepositoryStats> RepositoryStats => Set<RepositoryStats>();
+
+    public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
+
+    public DbSet<MailMessage> MailMessages => Set<MailMessage>();
+
+    public DbSet<AlertThresholds> AlertThresholds => Set<AlertThresholds>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -219,6 +228,7 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.Ignore(j => j.Schedule);
             job.Ignore(j => j.Retention);
             job.Ignore(j => j.Hooks);
+            job.Ignore(j => j.Alerts);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);
@@ -278,6 +288,54 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             stats.HasIndex(s => new { s.RepositoryId, s.CollectedAt });
             stats.HasIndex(s => new { s.TenantId, s.CollectedAt });
             stats.HasQueryFilter(s => s.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<EmailSettings>(email =>
+        {
+            email.ToTable("EmailSettings");
+            // One row per tenant: the tenant is the key.
+            email.HasKey(e => e.TenantId);
+            email.Property(e => e.TenantId).ValueGeneratedNever();
+            email.Property(e => e.Host).HasMaxLength(Domain.Alerts.EmailSettings.HostMaxLength);
+            email.Property(e => e.Security).HasConversion<string>().HasMaxLength(16);
+            email.Property(e => e.Username).HasMaxLength(Domain.Alerts.EmailSettings.UserMaxLength);
+            email.Property(e => e.FromAddress).HasMaxLength(JobAlerts.AddressMaxLength);
+            email.Property(e => e.FromName).HasMaxLength(Domain.Alerts.EmailSettings.NameMaxLength);
+            email.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            email.HasQueryFilter(e => e.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AlertThresholds>(thresholds =>
+        {
+            thresholds.ToTable("AlertThresholds");
+            thresholds.HasKey(t => t.TenantId);
+            thresholds.Property(t => t.TenantId).ValueGeneratedNever();
+            thresholds.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            thresholds.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<MailMessage>(mail =>
+        {
+            mail.ToTable("MailMessages");
+            mail.HasKey(m => m.Id);
+            mail.Property(m => m.Id).ValueGeneratedNever();
+            mail.Property(m => m.Kind).HasConversion<string>().HasMaxLength(16);
+            mail.Property(m => m.Status).HasConversion<string>().HasMaxLength(16);
+            mail.Property(m => m.DedupKey).HasMaxLength(MailMessage.KeyMaxLength);
+            mail.Property(m => m.LastError).HasMaxLength(MailMessage.ErrorMaxLength);
+            mail.Property(m => m.Model)
+                .HasConversion(
+                    model => JsonSerializer.Serialize(model, JsonSerializerOptions.Web),
+                    json => JsonSerializer.Deserialize<MailModel>(json, JsonSerializerOptions.Web)!,
+                    new ValueComparer<MailModel>((a, b) => a == b, model => model.GetHashCode(), model => model))
+                .HasColumnType("jsonb");
+            mail.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // The same event queues one message.
+            mail.HasIndex(m => new { m.TenantId, m.DedupKey }).IsUnique();
+            // The dispatcher reads what is pending and due.
+            mail.HasIndex(m => new { m.Status, m.NextAttemptAt });
+            mail.HasIndex(m => new { m.TenantId, m.CreatedAt });
+            mail.HasQueryFilter(m => m.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>
