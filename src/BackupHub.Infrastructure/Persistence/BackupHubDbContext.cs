@@ -70,6 +70,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<DatabaseInstance> DatabaseInstances => Set<DatabaseInstance>();
 
+    public DbSet<DatabaseRestore> DatabaseRestores => Set<DatabaseRestore>();
+
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
     public DbSet<MailMessage> MailMessages => Set<MailMessage>();
@@ -339,6 +341,28 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             instance.HasIndex(i => new { i.TenantId, i.AgentId, i.Name }).IsUnique();
             instance.HasIndex(i => i.AgentId);
             instance.HasQueryFilter(i => i.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<DatabaseRestore>(restore =>
+        {
+            restore.ToTable("DatabaseRestores");
+            restore.HasKey(r => r.Id);
+            // Chosen by the server and echoed by the agent as the run id.
+            restore.Property(r => r.Id).ValueGeneratedNever();
+            restore.Property(r => r.Database).HasMaxLength(DatabaseNames.MaxDatabaseNameLength);
+            restore.Property(r => r.TargetDatabase).HasMaxLength(DatabaseNames.MaxDatabaseNameLength);
+            restore.Property(r => r.Snapshot).HasMaxLength(DatabaseRestore.SnapshotMaxLength);
+            restore.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+            restore.Property(r => r.Message).HasMaxLength(DatabaseRestore.MessageMaxLength);
+            // No key to the job nor the instances: the history stays when they are deleted. Agents are never deleted.
+            restore.HasOne<Agent>().WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.Restrict);
+            restore.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            restore.HasIndex(r => new { r.TenantId, r.RequestedAt });
+            restore.HasIndex(r => new { r.SourceInstanceId, r.RequestedAt });
+            restore.HasIndex(r => new { r.TargetInstanceId, r.RequestedAt });
+            // The sweep of lost restores reads the pending and running ones only.
+            restore.HasIndex(r => new { r.Status, r.LastSeenAt });
+            restore.HasQueryFilter(r => r.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EmailSettings>(email =>

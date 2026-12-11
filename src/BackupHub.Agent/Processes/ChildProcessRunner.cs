@@ -34,6 +34,12 @@ public sealed record ChildProcessStart(
 /// <param name="TimedOut">The process was killed after <see cref="ChildProcessStart.Timeout"/>; <c>ExitCode</c> is then meaningless.</param>
 public sealed record ChildProcessResult(int ExitCode, string StandardOutput, string StandardError, bool TimedOut);
 
+/// <summary>Both ends of <see cref="ChildProcessRunner.PipeAsync"/>.</summary>
+/// <param name="Producer">Its <c>StandardOutput</c> is empty: everything went to the consumer.</param>
+/// <param name="BytesCopied">What the consumer received.</param>
+/// <param name="ConsumerKilled">The consumer was stopped before the end of its input (the producer failed, or the consumer stopped reading).</param>
+public sealed record ChildProcessPipeResult(ChildProcessResult Producer, ChildProcessResult Consumer, long BytesCopied, bool ConsumerKilled);
+
 /// <summary>The binary could not be started (missing, not executable).</summary>
 public sealed class ChildProcessStartException(string message, Exception innerException) : Exception(message, innerException);
 
@@ -118,6 +124,174 @@ public static class ChildProcessRunner
         finally
         {
             Kill(process);
+        }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="producer"/> and streams its standard output, as bytes, into the standard input of
+    /// <paramref name="consumer"/> (06b: <c>restic dump</c> into a database client): no shell, no file on disk. When the
+    /// producer fails, the consumer is killed instead of seeing the end of its input, so that it does not take a cut
+    /// stream for a complete one; when the consumer stops reading, the producer is killed. The timeout and the graceful
+    /// stop are the producer's; cancellation kills both trees.
+    /// </summary>
+    /// <exception cref="ChildProcessStartException">One of the executables could not be started (the other is killed).</exception>
+    /// <exception cref="OperationCanceledException">Cancelled: both processes were killed.</exception>
+    public static async Task<ChildProcessPipeResult> PipeAsync(ChildProcessStart producer, ChildProcessStart consumer, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(producer);
+        ArgumentNullException.ThrowIfNull(consumer);
+        using var sink = Start(consumer);
+        Process source;
+        try
+        {
+            source = Start(producer);
+        }
+        catch
+        {
+            Kill(sink);
+            throw;
+        }
+
+        using var sourceProcess = source;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(producer.Timeout);
+        using var killLater = new CancellationTokenSource();
+        await using var delayedKill = killLater.Token.Register(() =>
+        {
+            Kill(source);
+            Kill(sink);
+        });
+        await using var kill = timeout.Token.Register(() =>
+        {
+            // The consumer goes first: a cut input must never be taken for a complete one.
+            Kill(sink);
+            if (cancellationToken.IsCancellationRequested && producer.GracefulStop is { } grace && !OperatingSystem.IsWindows()
+                && PosixSignals.Interrupt(source))
+            {
+                killLater.CancelAfter(grace);
+                return;
+            }
+
+            Kill(source);
+        });
+        try
+        {
+            source.StandardInput.Close();
+            var sourceError = ReadTailAsync(source.StandardError, onLine: null);
+            var sinkError = ReadTailAsync(sink.StandardError, onLine: null);
+            var sinkOutput = ReadTailAsync(sink.StandardOutput, consumer.OnOutputLine);
+            var copied = await CopyAsync(source.StandardOutput.BaseStream, sink.StandardInput.BaseStream);
+            if (copied.WriteFailed)
+            {
+                // Nobody reads the producer any more: it would wait forever on a full pipe.
+                Kill(source);
+            }
+
+            await source.WaitForExitAsync(CancellationToken.None);
+            var sourceFailed = timeout.IsCancellationRequested || source.ExitCode != 0;
+            if (sourceFailed || copied.WriteFailed)
+            {
+                Kill(sink);
+            }
+            else
+            {
+                // The whole stream went through: the end of the input tells the client to finish its work.
+                try
+                {
+                    sink.StandardInput.Close();
+                }
+                catch (IOException)
+                {
+                    // The client is already gone: its exit code says why.
+                }
+            }
+
+            var sourceErrorText = await sourceError;
+            var sinkErrorText = await sinkError;
+            var sinkOutputText = await sinkOutput;
+            await sink.WaitForExitAsync(CancellationToken.None);
+            cancellationToken.ThrowIfCancellationRequested();
+            var timedOut = timeout.IsCancellationRequested;
+            return new ChildProcessPipeResult(
+                new ChildProcessResult(timedOut ? -1 : source.ExitCode, string.Empty, sourceErrorText, timedOut),
+                new ChildProcessResult(timedOut ? -1 : sink.ExitCode, sinkOutputText, sinkErrorText, timedOut),
+                copied.Bytes,
+                ConsumerKilled: sourceFailed || copied.WriteFailed);
+        }
+        finally
+        {
+            Kill(sink);
+            Kill(source);
+        }
+    }
+
+    /// <summary>Copies to the end of <paramref name="from"/>; a write that fails (the reader is gone) stops the copy.</summary>
+    private static async Task<(long Bytes, bool WriteFailed)> CopyAsync(Stream from, Stream to)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+        int read;
+        while ((read = await from.ReadAsync(buffer.AsMemory())) > 0)
+        {
+            try
+            {
+                await to.WriteAsync(buffer.AsMemory(0, read));
+            }
+            catch (IOException)
+            {
+                return (total, true);
+            }
+
+            total += read;
+        }
+
+        try
+        {
+            await to.FlushAsync();
+        }
+        catch (IOException)
+        {
+            return (total, true);
+        }
+
+        return (total, false);
+    }
+
+    /// <summary>Starts without a shell, with exactly the given environment and the three standard streams redirected.</summary>
+    private static Process Start(ChildProcessStart start)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(start.ExecutablePath);
+        var startInfo = new ProcessStartInfo(start.ExecutablePath)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            StandardErrorEncoding = Encoding.UTF8,
+            StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in start.Arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        startInfo.Environment.Clear();
+        foreach (var (name, value) in start.Environment)
+        {
+            startInfo.Environment[name] = value;
+        }
+
+        var process = new Process { StartInfo = startInfo };
+        try
+        {
+            process.Start();
+            return process;
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or IOException)
+        {
+            process.Dispose();
+            throw new ChildProcessStartException($"{Path.GetFileName(start.ExecutablePath)} could not be started.", e);
         }
     }
 

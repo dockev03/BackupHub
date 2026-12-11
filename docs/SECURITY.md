@@ -110,6 +110,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Les clients des moteurs sur l'hôte (modes local et distant) viennent de `databases.tools` dans `agent.json` ou d'une liste fixe d'emplacements, jamais du `PATH`.
 - Le dump est lu par `restic --stdin-from-command` sans passer par le disque. restic transmet son propre environnement à la commande de dump : le mot de passe du dépôt et les jetons rclone y sont visibles, comme pour un hook. Le client de dump tourne sous le même compte que l'agent ; c'est un binaire choisi localement, jamais une commande du serveur.
 - Restauration en écrasement : confirmation par saisie du nom + ré-authentification 2FA + audit.
+- Restauration (06b) : la requête `RestoreDatabase` porte des paramètres revérifiés par l'agent avant les secrets (identifiants, cible, noms de bases, snapshot `latest` ou hexadécimal) ; le nom du fichier lu dans le snapshot est dérivé par l'agent, jamais reçu. `GetRestoreSecrets` n'est accordé qu'à l'agent de la restauration, tant qu'elle est en attente ou en cours, avec le mot de passe de la **seule** instance cible (l'agent refuse toute autre entrée) ; chaque appel est audité. Le seul ordre SQL construit par l'agent est un `CREATE DATABASE` figé, sur un nom validé et cité selon le moteur. Le flux de `restic dump` passe dans l'entrée du client sans shell ni fichier temporaire ; le client ne reçoit que son mot de passe, pas l'environnement de restic.
 
 ### S10. Intégration Docker de l'agent
 
@@ -120,7 +121,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - La découverte ne lit que les **noms** des variables d'environnement des conteneurs (modèle d'`inspect` figé), jamais leur valeur. Une variante `_FILE` ne compte pas comme identifiant : son contenu est dans le conteneur, que l'agent ne lit pas.
 - Au moment d'un dump en mode « identifiants du conteneur » seulement (06a-3), un second modèle d'`inspect` figé lit la **valeur** d'une liste fermée de variables du moteur (par exemple `MARIADB_USER`, `MARIADB_PASSWORD`, `POSTGRES_PASSWORD`). La valeur n'est ni journalisée ni envoyée au serveur ; elle passe à `docker exec --env MYSQL_PWD` (ou `PGPASSWORD`) **sans valeur** sur la ligne de commande, par l'environnement du processus `docker`. Les variantes `_FILE` sont refusées avec un message clair.
 - Un conteneur n'est ciblé que s'il figure dans le registre local de la dernière découverte, avec le même moteur, et seulement si `docker.enabled` et `docker.allowExec` sont activés.
-- `docker exec` limité aux binaires de dump des moteurs connus : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql`.
+- `docker exec` limité aux binaires de dump et de restauration des moteurs connus : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql`, `pg_restore` (06b). `--interactive` n'est ajouté que pour le client qui lit le flux d'une restauration.
 - Arrêt de stack : redémarrage garanti dans un `finally`, durée d'arrêt maximale bornée.
 
 ### S11. Mise à jour des agents

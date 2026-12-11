@@ -13,6 +13,7 @@ public enum DatabaseTool
     PgDump,
     PgDumpAll,
     Psql,
+    PgRestore,
 }
 
 /// <summary>
@@ -31,6 +32,7 @@ public sealed class DatabaseTools(IOptions<AgentOptions> options)
         [DatabaseTool.PgDump] = "pg_dump",
         [DatabaseTool.PgDumpAll] = "pg_dumpall",
         [DatabaseTool.Psql] = "psql",
+        [DatabaseTool.PgRestore] = "pg_restore",
     };
 
     /// <summary>The names accepted in <c>databases.tools</c>.</summary>
@@ -57,7 +59,7 @@ public sealed class DatabaseTools(IOptions<AgentOptions> options)
     public static IEnumerable<string> Candidates(DatabaseTool tool)
     {
         var name = Name(tool);
-        var postgres = tool is DatabaseTool.PgDump or DatabaseTool.PgDumpAll or DatabaseTool.Psql;
+        var postgres = tool is DatabaseTool.PgDump or DatabaseTool.PgDumpAll or DatabaseTool.Psql or DatabaseTool.PgRestore;
         if (OperatingSystem.IsWindows())
         {
             var file = name + ".exe";

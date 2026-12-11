@@ -27,6 +27,26 @@ public sealed class GrpcJobSecretsClient(GrpcChannel channel) : IJobSecretsClien
 }
 
 /// <summary>
+/// Fetches the secrets of a database restore (<c>GetRestoreSecrets</c>, 06b): granted by the server only while the
+/// restore it sent waits or runs. Never cached: a restore needs the server anyway.
+/// </summary>
+public interface IRestoreSecretsClient
+{
+    /// <exception cref="Grpc.Core.RpcException">The server refused (no such restore pending for this agent) or is unreachable.</exception>
+    Task<GetJobSecretsResponse> GetAsync(Guid restoreId, CancellationToken cancellationToken);
+}
+
+/// <summary>On the channel of the stream the restore came from.</summary>
+public sealed class GrpcRestoreSecretsClient(GrpcChannel channel) : IRestoreSecretsClient
+{
+    public async Task<GetJobSecretsResponse> GetAsync(Guid restoreId, CancellationToken cancellationToken) =>
+        await new AgentGateway.AgentGatewayClient(channel).GetRestoreSecretsAsync(
+            new GetRestoreSecretsRequest { RestoreId = restoreId.ToString("D") },
+            deadline: DateTime.UtcNow.Add(GrpcJobSecretsClient.Timeout),
+            cancellationToken: cancellationToken);
+}
+
+/// <summary>
 /// For the runs the agent starts itself (scheduled, 05a-2): the channel of the stream open now, if any. Without one the
 /// call fails with <c>UNAVAILABLE</c>; <see cref="CachingJobSecretsClient"/> then falls back on the encrypted local
 /// cache (05a-3).

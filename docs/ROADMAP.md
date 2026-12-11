@@ -58,7 +58,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 06a-1 | Sources typées (domaine, jsonb, migration, protocole, API), contrôle restic ≥ 0.17 | M | Fait |
 | 06a-2 | Module Docker de l'agent (CLI sans shell), `DiscoverDocker` et stockage de la découverte (F02) | M | Fait |
 | 06a-3 | `DatabaseInstance`, dumps MariaDB / MySQL / PostgreSQL en flux (F01) | L | Fait |
-| 06b | Restauration de base (F22) | M | À faire |
+| 06b | Restauration de base (F22) | M | Fait |
 | 06c | Arrêt de projet Compose (F04), source `ComposeProject` (F05) | M | À faire |
 | 06d | MongoDB, Redis, SQLite (F03 ; SQL Server reporté) | M | À faire |
 | 06e | Front : onglet Docker, sources typées, instances, restauration ; E2E, `v0.6.0` | M | À faire |

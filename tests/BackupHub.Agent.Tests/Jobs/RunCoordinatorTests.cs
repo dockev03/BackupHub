@@ -2,9 +2,11 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
+using BackupHub.Agent.Databases;
 using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
+using BackupHub.Agent.Tests.Databases;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
 using Grpc.Core;
@@ -56,7 +58,13 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         _runs = new RunCoordinator(executor, hooks, _events, _history, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
         var stats = new RepositoryStatsProbe(options, tools, _runs, NullLogger<RepositoryStatsProbe>.Instance);
-        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, new DockerCli(options), new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance);
+        var docker = new DockerCli(options);
+        var restorer = new DatabaseRestorer(
+            options,
+            tools,
+            new DatabaseDumper(options, docker, new DiscoveredContainers(), new DatabaseTools(options), NullLogger<DatabaseDumper>.Instance),
+            NullLogger<DatabaseRestorer>.Instance);
+        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, docker, new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance, restorer);
         _pump = _events.PumpAsync(
             (message, _) =>
             {
@@ -592,6 +600,91 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         var response = await Handle(CancelRun(runId));
 
         response.Status.Should().Be(ResponseStatus.ErrorInvalid);
+    }
+
+    private Task<CommandResponse?> HandleRestore(RestoreDatabase restore, IRestoreSecretsClient secrets) =>
+        _dispatcher.HandleAsync(new ServerMessage { CorrelationId = "restore-1", RestoreDatabase = restore }, new NoDestinationSecrets(), new FakeJobSecrets(), secrets, Ct);
+
+    [Fact]
+    public async Task ARestore_ReportsStartedThenSucceeded_WithTheRestoreTrigger_AndItsFigures()
+    {
+        var restoreId = Guid.CreateVersion7();
+
+        _runs.TryStartRestore(restoreId, JobId, _ => Task.FromResult(new DatabaseRestoreOutcome(true, null, 4096, TimeSpan.FromSeconds(2)))).Should().BeTrue();
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Succeeded);
+        events.Should().AllSatisfy(e =>
+        {
+            e.RunId.Should().Be(restoreId.ToString("D"));
+            e.JobId.Should().Be(JobId.ToString("D"));
+            e.Trigger.Should().Be(RunTrigger.DatabaseRestore);
+        });
+        events[1].Summary.TotalBytesProcessed.Should().Be(4096);
+        events[1].Summary.DurationMs.Should().Be(2000);
+        _history.Get(JobId).Should().BeNull("a restore leaves no trace in the job's local history");
+    }
+
+    [Fact]
+    public async Task ARestore_TakesTheRunSlot_AndCancelRun_StopsIt()
+    {
+        var restoreId = Guid.CreateVersion7();
+        var started = new TaskCompletionSource();
+
+        _runs.TryStartRestore(restoreId, JobId, async ct =>
+        {
+            started.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new DatabaseRestoreOutcome(true, null, 0, TimeSpan.Zero);
+        }).Should().BeTrue();
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        _runs.RunningRunId.Should().Be(restoreId);
+        (await Handle(RunJobNow(Job()))).Status.Should().Be(ResponseStatus.ErrorBusy);
+        _runs.TryStartRestore(Guid.CreateVersion7(), JobId, _ => Task.FromResult(new DatabaseRestoreOutcome(true, null, 0, TimeSpan.Zero))).Should().BeFalse();
+        var busy = await HandleRestore(RestoreCommandsTests.Message(), new DatabaseRestorerTests.FakeRestoreSecrets(null));
+        busy!.Status.Should().Be(ResponseStatus.ErrorBusy);
+
+        (await Handle(CancelRun(restoreId.ToString("D")))).Status.Should().Be(ResponseStatus.Ok);
+        (await FinishedRunAsync()).Last().Type.Should().Be(JobEventType.Cancelled);
+    }
+
+    [Fact]
+    public async Task ACrashingRestore_EndsFailed_WithoutDetails()
+    {
+        _runs.TryStartRestore(Guid.CreateVersion7(), JobId, _ => throw new InvalidOperationException("secret detail")).Should().BeTrue();
+
+        var final = (await FinishedRunAsync()).Last();
+
+        final.Type.Should().Be(JobEventType.Failed);
+        final.ErrorMessage.Should().Be("The restore failed on the agent.");
+    }
+
+    [Fact]
+    public async Task RestoreDatabase_IsAccepted_ThenFails_WhenTheClientIsMissing_BeforeAnySecret()
+    {
+        var secrets = new DatabaseRestorerTests.FakeRestoreSecrets(null);
+        var message = RestoreCommandsTests.Message();
+
+        var response = await HandleRestore(message, secrets);
+        response!.Status.Should().Be(ResponseStatus.Ok, response.Message);
+        response.RunAccepted.RunId.Should().Be(message.RestoreId);
+        var final = (await FinishedRunAsync()).Last();
+
+        final.Type.Should().Be(JobEventType.Failed);
+        final.Trigger.Should().Be(RunTrigger.DatabaseRestore);
+        secrets.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnInvalidRestoreDatabase_IsAnsweredInvalid()
+    {
+        var message = RestoreCommandsTests.Message(target: "x`; DROP DATABASE shop");
+
+        var response = await HandleRestore(message, new DatabaseRestorerTests.FakeRestoreSecrets(null));
+
+        response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+        _runs.RunningRunId.Should().BeNull();
     }
 
     private sealed class FakeJobSecrets(RpcException? error = null) : IJobSecretsClient

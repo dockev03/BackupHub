@@ -135,7 +135,9 @@ public sealed partial class AgentConnectionService(
         using var writer = new SerializedStreamWriter(call.RequestStream);
         var streamJobSecrets = new GrpcJobSecretsClient(channel);
         var channelClients = new ChannelClients(
-            new GrpcDestinationSecretsClient(channel), new CachingJobSecretsClient(streamJobSecrets, jobSecretCache, cachingLogger));
+            new GrpcDestinationSecretsClient(channel),
+            new CachingJobSecretsClient(streamJobSecrets, jobSecretCache, cachingLogger),
+            new GrpcRestoreSecretsClient(channel));
         // The scheduler wraps it in the cache itself.
         using var scheduledSecrets = currentJobSecrets.Attach(streamJobSecrets);
         var reading = ReadAsync(call.ResponseStream, writer, channelClients, streamEnded.Token);
@@ -249,7 +251,7 @@ public sealed partial class AgentConnectionService(
     {
         try
         {
-            var response = await commands.HandleAsync(message, secrets.Destinations, secrets.Jobs, cancellationToken);
+            var response = await commands.HandleAsync(message, secrets.Destinations, secrets.Jobs, secrets.Restores, cancellationToken);
             if (response is null)
             {
                 LogIgnored(logger, message.PayloadCase);
@@ -289,7 +291,7 @@ public sealed partial class AgentConnectionService(
     }
 
     /// <summary>The secrets services on the channel of the current stream: a run keeps the one it started with.</summary>
-    private sealed record ChannelClients(IDestinationSecretsClient Destinations, IJobSecretsClient Jobs);
+    private sealed record ChannelClients(IDestinationSecretsClient Destinations, IJobSecretsClient Jobs, IRestoreSecretsClient Restores);
 
     /// <summary>The status and its detail, never a message content (no key or certificate is ever logged).</summary>
     private static string Describe(Exception e) => e switch

@@ -1,3 +1,4 @@
+using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
 using BackupHub.Infrastructure.Persistence;
@@ -10,7 +11,8 @@ using Microsoft.Extensions.Options;
 namespace BackupHub.Infrastructure.Jobs;
 
 /// <summary>
-/// Marks lost, every minute, the running runs without news for <see cref="RunsOptions.LostAfter"/>. Tenant by tenant,
+/// Marks lost, every minute, the running runs (and the pending or running database restores, 06b) without news for
+/// <see cref="RunsOptions.LostAfter"/>. Tenant by tenant,
 /// each in its own scope (S19): no query bypasses the tenant filter.
 /// </summary>
 internal sealed partial class LostRunSweeper(
@@ -39,6 +41,8 @@ internal sealed partial class LostRunSweeper(
             await using var scope = scopeFactory.CreateAsyncScope();
             scope.ServiceProvider.GetRequiredService<ITenantScope>().Enter(tenantId);
             var lost = await scope.ServiceProvider.GetRequiredService<IJobRuns>().MarkLostAsync(silentSince, cancellationToken);
+            // Database restores share the agent's run slot and its heartbeat (06b).
+            lost += await scope.ServiceProvider.GetRequiredService<IDatabaseRestores>().MarkLostAsync(silentSince, cancellationToken);
             if (lost > 0)
             {
                 LogLost(logger, lost, tenantId);

@@ -24,6 +24,15 @@ service AgentGateway {
   // What restic needs to run a job of this agent (SECURITY.md S5): granted only for a job of the agent named by the
   // certificate, at run time. Audited.
   rpc GetJobSecrets (GetJobSecretsRequest) returns (GetJobSecretsResponse);
+
+  // What restic and the target need for a database restore (06b, F22): granted only while the restore sent to this
+  // agent is pending or running. The repository is the one of the restore's job; database_passwords holds the stored
+  // password of the target instance only. Audited; never cached by the agent.
+  rpc GetRestoreSecrets (GetRestoreSecretsRequest) returns (GetJobSecretsResponse);
+}
+
+message GetRestoreSecretsRequest {
+  string restore_id = 1;                // as received in RestoreDatabase
 }
 
 message RenewCertificateRequest {
@@ -97,6 +106,8 @@ message ServerMessage {
     TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
     GetRepositoryStats get_repository_stats = 10; // restic stats + rclone about of a job's repository (F13)
     DiscoverDocker discover_docker = 11; // database containers and Compose projects (F02), if docker.enabled locally
+    RestoreDatabase restore_database = 12; // 06b: restic dump of a database snapshot into an instance (F22); answered with
+                                           // RunAccepted (run_id = restore_id), then JobEvent messages (trigger DATABASE_RESTORE)
   }
 }
 
@@ -230,6 +241,7 @@ enum RunTrigger {
   RUN_TRIGGER_UNSPECIFIED = 0;
   RUN_TRIGGER_SCHEDULED = 1;
   RUN_TRIGGER_MANUAL = 2;
+  RUN_TRIGGER_DATABASE_RESTORE = 3;     // 06b: run_id is the restore's id, job_id the job whose repository holds the snapshot
 }
 
 // Where a backup stands (restic "status" message); never a file name.
@@ -343,6 +355,23 @@ message DockerComposeProject {
   string working_dir = 2;               // label com.docker.compose.project.working_dir; empty when absent
   uint32 running_containers = 3;
 }
+
+// Restore of one database snapshot (06b, F22): parameters only, never a command nor a secret (SECURITY.md S9). The
+// agent checks everything again and refuses before GetRestoreSecrets, then streams restic dump into the engine's
+// client (mariadb, mysql or pg_restore) without a shell and without a temporary file. It takes the agent's single run
+// slot: ERROR_BUSY while a run or another restore is in progress.
+message RestoreDatabase {
+  string restore_id = 1;                // GUID chosen by the server; the agent answers RunAccepted with it
+  string job_id = 2;                    // the job whose repository holds the snapshot
+  string source_instance_id = 3;        // the instance the snapshot was taken from (its bh-db tag)
+  string database = 4;                  // the database of that snapshot
+  string snapshot = 5;                  // "latest" (latest snapshot tagged bh-db:<source>/<database>) or a snapshot id (8 to 64 hex)
+  DatabaseSource target = 6;            // the target instance's parameters; its databases field stays empty
+  string target_database = 7;           // created when absent
+  bool overwrite = 8;                   // the target database may exist: confirmed on the server (name typed + TOTP)
+}
+// The agent derives the dump's file in the snapshot itself: <engine>/<source_instance_id>/<database>.sql (.dump for
+// PostgreSQL), the engine being the target's (the server only restores between instances of the same engine).
 
 // Success without data.
 message Ack {

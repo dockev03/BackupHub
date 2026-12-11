@@ -29,6 +29,9 @@ service AgentGateway {
   // Récupération des secrets d'un job au moment de l'exécution.
   rpc GetJobSecrets (GetJobSecretsRequest) returns (GetJobSecretsResponse);
 
+  // Secrets d'une restauration de base en attente ou en cours (06b).
+  rpc GetRestoreSecrets (GetRestoreSecretsRequest) returns (GetJobSecretsResponse);
+
   // Renouvellement du certificat avant expiration.
   rpc RenewCertificate (RenewCertificateRequest) returns (RenewCertificateResponse);
 
@@ -116,7 +119,7 @@ message JobEvent {
   string job_id = 2;
   JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
   int64 timestamp_unix_ms = 4;
-  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL
+  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b, run_id = restore_id)
   ProgressInfo progress = 6;               // si PROGRESS, 1 par seconde au plus
   RunSummary summary = 7;                  // si SUCCEEDED
   string error_message = 8;                // si FAILED, ou avertissement d'un SUCCEEDED ; sans secret
@@ -168,11 +171,12 @@ message ServerMessage {
     SyncSchedule      sync_schedule = 4;    // définition complète des jobs de l'agent
     RunJobNow         run_job_now = 5;      // phase 04 : réponse RunAccepted, puis JobEvent
     CancelRun         cancel_run = 6;       // phase 04 : réponse Ack, puis JobEvent CANCELLED
-    RestoreRequest    restore = 7;          // phase 6
+    RestoreRequest    restore = 7;          // forme cible : restauration de fichiers (phase 07)
     Ping              ping = 8;
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
     GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
     DiscoverDocker    discover_docker = 11; // 06a-2 : conteneurs de bases et projets Compose (F02)
+    RestoreDatabase   restore_database = 12; // 06b : restic dump d'une base vers une instance (F22) ; RunAccepted, puis JobEvent
   }
 }
 
@@ -429,6 +433,29 @@ message DockerComposeProject {
 - **Serveur** : délai `BackupHub:Agents:DockerDiscoveryTimeout` (7 min, de 1 min à 30 min). Seule une réponse valide remplace la découverte enregistrée de l'agent (`DockerDiscovery`, une ligne par agent).
 - **API** : `GET /api/v1/agents/{id}/docker` (tout utilisateur connecté) : `{ agentId, collectedAt, dockerVersion, truncated, containers: [{ containerId, name, image, engine, engineVersion, composeProject, port, hasCredentials }], projects: [{ name, workingDir, runningContainers }] }`, `engine` parmi `mariadb`, `mysql`, `postgresql`, `mongodb`, `redis` ; 404 (agent inconnu, ou `code` `not_discovered`). `POST /api/v1/agents/{id}/docker/discover` (administrateurs, audité `DockerDiscoveryRequested`) : 200 avec la découverte ; 404 ; 409 `agent_offline` ou `docker_disabled` ; 503 `agent_busy` (`Retry-After`) ; 504 `agent_timeout` ; 502 `docker_error` (message de l'agent dans `detail`) ou `agent_error`. Pas de découverte automatique : elle se fait à la demande.
 
+### Restauration de base (`RestoreDatabase`, 06b, F22)
+
+```proto
+message RestoreDatabase {
+  string restore_id = 1;                // UUID choisi par le serveur, repris comme run_id
+  string job_id = 2;                    // le job dont le dépôt porte le snapshot
+  string source_instance_id = 3;        // l'instance sauvegardée (tag bh-db:<source>/<base>)
+  string database = 4;
+  string snapshot = 5;                  // "latest" ou identifiant (8 à 64 chiffres hexadécimaux minuscules)
+  DatabaseSource target = 6;            // paramètres de l'instance cible, sans liste de bases
+  string target_database = 7;
+  bool overwrite = 8;                   // confirmé par l'administrateur (nom saisi + TOTP)
+}
+
+message GetRestoreSecretsRequest { string restore_id = 1; }
+```
+
+- **Réponse immédiate** : `RunAccepted { run_id = restore_id }`, puis des `JobEvent` (`STARTED`, puis `SUCCEEDED`, `FAILED` ou `CANCELLED`, déclencheur `DATABASE_RESTORE`, `job_id` = le job de la requête). `SUCCEEDED` porte `summary.total_bytes_processed` (octets lus par le client) et `summary.duration_ms`. Pas de `PROGRESS`. Le battement de cœur nomme la restauration en cours dans `running_run_id`.
+- **Refus** : `ERROR_INVALID` (identifiants, cible, noms ou snapshot hors règle ; cible égale à la source sans `overwrite`) ; `ERROR_BUSY` (un run ou une restauration en cours : un seul créneau) ; `ERROR_UNSUPPORTED` (agent sans restauration). Un refus de la configuration locale (client absent, Docker non autorisé) arrive en `FAILED` après `RunAccepted`, avant `GetRestoreSecrets`.
+- **Fichier lu** : dérivé par l'agent, `/<moteur>/<source>/<base>.sql` (`.dump` pour PostgreSQL) ; le serveur n'envoie aucun chemin.
+- **`GetRestoreSecrets`** : même réponse que `GetJobSecrets` pour le dépôt du job, `database_passwords` limité à l'instance cible (l'agent refuse la réponse entière sinon). Restauration inconnue, d'un autre agent ou terminée : `PERMISSION_DENIED` ; dépôt ou cible inutilisable : `FAILED_PRECONDITION`. Jamais mis en cache par l'agent. Chaque appel est audité (`RestoreSecretsIssued`).
+- **Serveur** : une restauration non prise par l'agent passe `failed` avec la raison ; sans nouvelles pendant le délai des runs, `lost` (le balayage des runs perdus la couvre). Fin auditée (`DatabaseRestoreFinished`). Détails dans `DATABASES.md`, « Mise en oeuvre (06b) ».
+
 ### Envoi et corrélation côté serveur
 
 Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGatewayGrpcService` (Server), depuis la sous-étape 03b.
@@ -669,7 +696,7 @@ message DockerConsistency { bool stop_project = 1; string project = 2; uint32 ma
 | Message serveur -> agent | Phase | Rôle |
 |---|---|---|
 | `DiscoverDocker` | 06 | Fait en 06a-2 : voir « Découverte Docker » |
-| `RestoreDatabase` | 06 | Restaure un dump vers une instance cible (F22) |
+| `RestoreDatabase` | 06 | Fait en 06b : voir « Restauration de base » |
 | `TestDestination` | 04 | `rclone lsd` sur la racine d'une destination |
 | `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13), fait en 05b : voir « Espace et quota » |
 | `ListSnapshots` | 07 | `restic snapshots --json` filtré par tags |
