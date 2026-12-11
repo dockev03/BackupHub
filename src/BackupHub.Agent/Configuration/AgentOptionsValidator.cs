@@ -51,10 +51,11 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("restoreDirectory must be an absolute, normalized path.");
         }
         else if (options.RestoreDirectory is not null && IsAbsoluteNormalized(options.DataDirectory)
-            && (IsSameOrUnder(options.RestoreDirectory, options.DataDirectory) || IsSameOrUnder(options.DataDirectory, options.RestoreDirectory)))
+            && IsSameOrUnder(options.DataDirectory, options.RestoreDirectory))
         {
-            // Restored files never mix with the agent's keys and caches (07a-2).
-            failures.Add("restoreDirectory must be outside dataDirectory (and must not contain it).");
+            // Restored files never land among the agent's keys and caches (07a-2); a dedicated subfolder of dataDirectory,
+            // as the install scripts create (<dataDirectory>/restore), is fine.
+            failures.Add("restoreDirectory must not be dataDirectory or contain it.");
         }
 
         if (options.AllowedRoots.Count > MaxAllowedRoots)
