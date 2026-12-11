@@ -112,6 +112,9 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 - Désactivée par défaut. Activation locale uniquement : `docker.enabled`, `docker.allowExec`, `docker.allowStopContainers`.
 - Le serveur ne peut cibler qu'un conteneur **découvert** par l'agent, référencé par son identifiant ; jamais de commande `docker` libre.
+- Intégration désactivée : toute commande Docker du serveur est refusée (`ERROR_DISABLED`) sans qu'aucun processus ne soit lancé.
+- CLI `docker` lancée sans shell, environnement vide, chemin fixe (`docker.path` ou liste fixe, jamais le `PATH`) ; sous-commandes figées ; seul un identifiant complet de conteneur (`^[0-9a-f]{64}$`) venu de `docker ps` peut devenir un argument. Noms, images et projets remontés sont validés par l'agent puis par le serveur ; un conteneur hors règle est écarté.
+- La découverte ne lit que les **noms** des variables d'environnement des conteneurs (modèle d'`inspect` figé), jamais leur valeur.
 - `docker exec` limité aux binaires de dump des moteurs connus.
 - Arrêt de stack : redémarrage garanti dans un `finally`, durée d'arrêt maximale bornée.
 

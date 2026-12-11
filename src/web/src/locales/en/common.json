@@ -425,7 +425,8 @@
       "RepositoryStatsRequested": "Repository space measure requested",
       "EmailSettingsUpdated": "E-mail settings changed",
       "EmailTestSent": "Test e-mail sent",
-      "AlertThresholdsUpdated": "Alert thresholds changed"
+      "AlertThresholdsUpdated": "Alert thresholds changed",
+      "DockerDiscoveryRequested": "Agent Docker discovery requested"
     },
     "total_one": "{{count}} event"
   },

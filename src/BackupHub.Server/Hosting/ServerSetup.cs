@@ -165,6 +165,7 @@ internal static class ServerSetup
         app.MapServerInfoEndpoints();
         app.MapEnrollmentTokenEndpoints();
         app.MapAgentEndpoints();
+        app.MapDockerEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapAlertEndpoints();

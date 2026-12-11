@@ -172,6 +172,7 @@ message ServerMessage {
     Ping              ping = 8;
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
     GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
+    DiscoverDocker    discover_docker = 11; // 06a-2 : conteneurs de bases et projets Compose (F02)
   }
 }
 
@@ -253,6 +254,7 @@ message CommandResponse {
     Ack ack = 5;                        // phase 04 : succès sans donnée
     RunAccepted run_accepted = 6;       // phase 04 : réponse à RunJobNow
     RepositoryStatsResult repository_stats = 7; // 05b : réponse à GetRepositoryStats
+    DockerDiscoveryResult docker_discovery = 8; // 06a-2 : réponse à DiscoverDocker
   }
 }
 
@@ -388,6 +390,44 @@ L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant
 
 - **`GET/POST/PUT /api/v1/jobs`** : champs `schedule` (`{ cron, timeZone, catchUp }`, null = à la demande ; `catchUp` vrai par défaut) et `retention` (`{ keepLast, keepDaily, keepWeekly, keepMonthly, keepYearly, pruneMode }`, absente = tout conservé, `pruneMode` `weekly` par défaut). Comme les autres champs, un `PUT` sans `schedule` ou sans `retention` les retire. Erreurs de validation par champ : `schedule.cron`, `schedule.timeZone`, `retention.keepLast`... Lecture : `nextRunAt`, la prochaine exécution d'un job activé et planifié calculée par le serveur (l'agent suit sa propre horloge).
 - **`POST /api/v1/schedules/preview`** (`{ cron, timeZone }`, tout utilisateur connecté, ne modifie rien) : `{ cron, timeZone, occurrences }`, l'expression normalisée et ses 5 prochaines exécutions en UTC ; 400 avec les mêmes erreurs par champ. Le front n'embarque aucune bibliothèque cron.
+
+### Découverte Docker (`DiscoverDocker`, 06a-2, F02)
+
+```proto
+message DiscoverDocker {}
+
+enum DbEngine { DB_ENGINE_UNSPECIFIED = 0; DB_ENGINE_MARIADB = 1; DB_ENGINE_MYSQL = 2;
+                DB_ENGINE_POSTGRESQL = 3; DB_ENGINE_MONGODB = 4; DB_ENGINE_REDIS = 5; }
+
+message DockerDiscoveryResult {
+  string docker_version = 1;                       // version du démon
+  repeated DockerDatabaseContainer containers = 2; // 200 au plus, par nom
+  repeated DockerComposeProject projects = 3;      // 100 au plus, par nom
+  bool truncated = 4;                              // conteneurs ou projets laissés de côté (bornes)
+}
+message DockerDatabaseContainer {
+  string container_id = 1;     // identifiant complet, 64 chiffres hexadécimaux minuscules
+  string name = 2;             // sans le '/' initial
+  string image = 3;
+  DbEngine engine = 4;
+  string engine_version = 5;   // tag de l'image ; vide s'il est absent ou vaut latest
+  string compose_project = 6;  // label com.docker.compose.project ; vide hors Compose
+  uint32 port = 7;             // port dans le conteneur
+  bool has_credentials = 8;    // l'environnement NOMME une variable d'identifiants exploitable (jamais sa valeur)
+}
+message DockerComposeProject {
+  string name = 1;
+  string working_dir = 2;      // label com.docker.compose.project.working_dir ; vide s'il manque
+  uint32 running_containers = 3;
+}
+```
+
+- **Agent** : `ERROR_DISABLED` **avant de lancer quoi que ce soit** si `docker.enabled` est faux dans `agent.json` (S10). Sinon, CLI `docker` lancée sans shell, environnement vide, 30 s par commande, trois commandes figées seulement : `docker version --format {{.Server.Version}}`, `docker ps --quiet --no-trunc`, puis `docker inspect --type container --format <modèle figé> <id>...` (50 identifiants par appel, 500 conteneurs inspectés au plus ; seuls des identifiants complets de 64 chiffres hexadécimaux venus de `ps` sont passés). Le modèle d'`inspect` ne fait sortir que l'identifiant, le nom, l'image, les deux labels Compose, les ports exposés et les **noms** des variables d'environnement (`split` des modèles Go de Docker) : la valeur d'une variable ne quitte jamais le processus `docker` ; l'agent coupe en plus tout ce qui suit un `=`. Un conteneur dont l'identifiant, le nom, l'image ou le projet ne respecte pas les règles ci-dessous est écarté (compté dans le journal). Échecs : CLI introuvable, démon injoignable ou délai dépassé : `ERROR_INTERNAL` avec un message fixe ; une découverte déjà en cours : `ERROR_BUSY`.
+- **Registre local** : chaque découverte réussie remplace en bloc le registre des conteneurs de bases (`docker-containers.json` du dossier de données, relu au démarrage avec les mêmes contrôles). Une source `DatabaseSource` en mode conteneur (06a-3) ne pourra viser qu'un conteneur de ce registre, par son identifiant (S10).
+- **Règles** (vérifiées par l'agent puis par le serveur) : identifiant `^[0-9a-f]{64}$` ; nom `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` ; image `^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$` ; version (tag) `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$` ; projet `^[a-z0-9][a-z0-9_-]{0,127}$` ; dossier de travail absolu (Unix ou `X:\`), 4 096 caractères, sans caractère de contrôle (sinon vide) ; port 1 à 65 535. Le serveur refuse une réponse entière qui en sort (502 `agent_error`).
+- **Moteurs** : dernier segment du dépôt de l'image (sans tenir compte de la casse) : `mariadb` ; `mysql`, `mysql-server` ; `postgres`, `postgresql`, `postgis` ; `mongo`, `mongodb` ; `redis`. Port : celui du moteur s'il est exposé ou si rien ne l'est, sinon le plus petit port TCP exposé. Identifiants exploitables : un jeu complet de variables présentes (une variante `_FILE` vaut la variable), voir `DATABASES.md`.
+- **Serveur** : délai `BackupHub:Agents:DockerDiscoveryTimeout` (7 min, de 1 min à 30 min). Seule une réponse valide remplace la découverte enregistrée de l'agent (`DockerDiscovery`, une ligne par agent).
+- **API** : `GET /api/v1/agents/{id}/docker` (tout utilisateur connecté) : `{ agentId, collectedAt, dockerVersion, truncated, containers: [{ containerId, name, image, engine, engineVersion, composeProject, port, hasCredentials }], projects: [{ name, workingDir, runningContainers }] }`, `engine` parmi `mariadb`, `mysql`, `postgresql`, `mongodb`, `redis` ; 404 (agent inconnu, ou `code` `not_discovered`). `POST /api/v1/agents/{id}/docker/discover` (administrateurs, audité `DockerDiscoveryRequested`) : 200 avec la découverte ; 404 ; 409 `agent_offline` ou `docker_disabled` ; 503 `agent_busy` (`Retry-After`) ; 504 `agent_timeout` ; 502 `docker_error` (message de l'agent dans `detail`) ou `agent_error`. Pas de découverte automatique : elle se fait à la demande.
 
 ### Envoi et corrélation côté serveur
 
@@ -577,6 +617,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Jobs d'un `SyncSchedule` | 1 000 au plus (agent) ; le message entier reste sous la taille max gRPC |
 | Intervalle minimal d'un planning | 5 min entre deux exécutions |
 | `GetRepositoryStats` (`RepositoryStatsTimeout`) | 25 min (de 1 min à 1 h) |
+| `DiscoverDocker` (`DockerDiscoveryTimeout`) | 7 min (de 1 min à 30 min) ; 30 s par commande `docker` côté agent |
 | Message d'erreur d'un run (`error_message`) | 1 024 caractères, sortie de hook comprise |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 
@@ -619,7 +660,7 @@ message DockerConsistency { bool stop_project = 1; string project = 2; uint32 ma
 
 | Message serveur -> agent | Phase | Rôle |
 |---|---|---|
-| `DiscoverDocker` | 06 | Liste conteneurs de bases et projets Compose (si `docker.enabled`) |
+| `DiscoverDocker` | 06 | Fait en 06a-2 : voir « Découverte Docker » |
 | `RestoreDatabase` | 06 | Restaure un dump vers une instance cible (F22) |
 | `TestDestination` | 04 | `rclone lsd` sur la racine d'une destination |
 | `GetRepositoryStats` | 05 | `restic stats` + `rclone about` (F13), fait en 05b : voir « Espace et quota » |

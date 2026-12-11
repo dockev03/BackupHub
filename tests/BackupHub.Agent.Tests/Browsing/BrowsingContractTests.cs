@@ -14,7 +14,21 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker"]);
+    }
+
+    /// <summary>
+    /// 06a-2: the Docker discovery carries nothing the agent could run (S10), and its answer has no field able to
+    /// carry the value of an environment variable: only whether credentials exist (S9).
+    /// </summary>
+    [Fact]
+    public void DiscoverDocker_CarriesNothing_AndIsAnsweredWithoutVariables()
+    {
+        DiscoverDocker.Descriptor.Fields.InDeclarationOrder().Should().BeEmpty();
+        DockerDatabaseContainer.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
+            .Should().Equal("container_id", "name", "image", "engine", "engine_version", "compose_project", "port", "has_credentials");
+        DockerComposeProject.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("name", "working_dir", "running_containers");
+        DockerDiscoveryResult.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("docker_version", "containers", "projects", "truncated");
     }
 
     /// <summary>05b: the statistics of a repository are asked for by job id only, and answered with numbers only (F13).</summary>

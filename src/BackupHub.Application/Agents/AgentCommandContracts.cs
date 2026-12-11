@@ -1,6 +1,7 @@
 using System.Threading.Channels;
 
 using BackupHub.Application.Jobs;
+using BackupHub.Domain.Databases;
 
 namespace BackupHub.Application.Agents;
 
@@ -54,6 +55,19 @@ public sealed record CancelRunRequest(Guid RunId) : AgentRequest;
 /// </summary>
 public sealed record GetRepositoryStatsRequest(Guid JobId) : AgentRequest;
 
+/// <summary>
+/// The running database containers and Compose projects of the agent (<c>DiscoverDocker</c>, F02). Refused by the
+/// agent with <c>ERROR_DISABLED</c> unless its local configuration enables Docker (S10).
+/// </summary>
+public sealed record DiscoverDockerRequest : AgentRequest;
+
+/// <summary>What the agent found; never a value of a container's environment variable (S9).</summary>
+public sealed record DockerDiscoveryReply(
+    string DockerVersion,
+    bool Truncated,
+    IReadOnlyList<DockerDatabaseContainer> Containers,
+    IReadOnlyList<DockerComposeProject> Projects);
+
 /// <summary>What the agent measured: restic's figures, and the destination's quota when rclone reported it.</summary>
 public sealed record RepositoryStatsReply(
     ulong StoredBytes,
@@ -101,13 +115,15 @@ public sealed record DirectoryListing(string Path, IReadOnlyList<FsEntry> Entrie
 /// <param name="Message">The agent's text, without secret by contract; empty when none.</param>
 /// <param name="RunId">The answer carries a <c>RunAccepted</c>: the id the agent gave the run.</param>
 /// <param name="Stats">The answer carries a <c>RepositoryStatsResult</c>.</param>
+/// <param name="Docker">The answer carries a <c>DockerDiscoveryResult</c>.</param>
 public sealed record AgentReply(
     AgentReplyStatus Status,
     DirectoryListing? Directory = null,
     bool Acknowledged = false,
     string Message = "",
     Guid? RunId = null,
-    RepositoryStatsReply? Stats = null)
+    RepositoryStatsReply? Stats = null,
+    DockerDiscoveryReply? Docker = null)
 {
     /// <summary>Longest message accepted from the agent; the agent sends 512 characters at most.</summary>
     public const int MessageMaxLength = 1024;
@@ -133,18 +149,24 @@ public sealed record AgentReply(
         if (Status != AgentReplyStatus.Ok)
         {
             // Only a destination test can fail on the destination's side.
-            return Directory is null && !Acknowledged && RunId is null && Stats is null
+            return Directory is null && !Acknowledged && RunId is null && Stats is null && Docker is null
                 && (Status != AgentReplyStatus.Destination || request is TestDestinationRequest);
         }
 
         if (RunId is { } runId)
         {
-            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null;
+            return request is RunJobNowRequest && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null && Docker is null;
         }
 
         if (Stats is not null)
         {
-            return request is GetRepositoryStatsRequest && !Acknowledged && Directory is null;
+            return request is GetRepositoryStatsRequest && !Acknowledged && Directory is null && Docker is null;
+        }
+
+        if (Docker is { } docker)
+        {
+            return request is DiscoverDockerRequest && !Acknowledged && Directory is null
+                && DockerDiscovery.IsValid(docker.DockerVersion, docker.Containers, docker.Projects);
         }
 
         return request switch
@@ -215,6 +237,9 @@ public interface IAgentCommands
 
     /// <summary>Waits <c>RepositoryStatsTimeout</c>: restic reads the repository's index, rclone asks the destination.</summary>
     Task<AgentCommandResult> GetRepositoryStatsAsync(Guid tenantId, Guid agentId, GetRepositoryStatsRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Waits <c>DockerDiscoveryTimeout</c>: the agent runs a few docker commands, each bounded.</summary>
+    Task<AgentCommandResult> DiscoverDockerAsync(Guid tenantId, Guid agentId, DiscoverDockerRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

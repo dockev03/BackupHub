@@ -170,7 +170,7 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `BrandSettings` | 01 | Surcharges de `brand.json` enregistrées en base : une seule ligne, `Overrides` jsonb (clés plates, seulement les valeurs qui diffèrent de l'hérité), globale en v1 (ADR-0014) (W01, W02) |
 | `BrandAsset` | 01 | Image téléversée : `Slot` (`Light`, `Dark`, `Icon`, `Favicon`, clé), type détecté, extension, `Data` bytea, date. Globale en v1 (ADR-0014) |
 | `DatabaseInstance` | 06 | `AgentId`, `Engine`, `Mode`, `ContainerId?`, `ComposeProject?`, `Host?`, `Port?`, `Username?`, `EncryptedPassword?`, `CredentialsFromContainer` |
-| `DockerDiscovery` | 06 | Instantané de la dernière découverte par agent (jsonb), date |
+| `DockerDiscovery` | 06 | Fait en 06a-2 (F02) : `AgentId` (clé, suppression en cascade avec l'agent), `CollectedAt`, `DockerVersion`, `Truncated`, `Containers` jsonb (`containerId`, `name`, `image`, `engine`, `engineVersion?`, `composeProject?`, `port`, `hasCredentials`), `Projects` jsonb (`name`, `workingDir?`, `runningContainers`). Une ligne par agent, remplacée à chaque découverte ; jamais la valeur d'une variable d'environnement |
 | `RepositoryStats` | 05 | Fait en 05b (F13) : `RepositoryId` (suppression en cascade), `CollectedAt`, `StoredBytes`, `UncompressedBytes`, `SnapshotCount`, `QuotaTotalBytes?`, `QuotaUsedBytes?`, `QuotaFreeBytes?`, `QuotaTrashedBytes?` (le compte entier, comme la console Google). Une ligne par mesure, gardée 90 jours |
 | `IntegrityCheck` | 07 | `RepositoryId`, statut, sous-ensemble lu, erreurs, date (F20) |
 | `RestoreOperation` | 07 | Snapshot, sélection, agent source, agent cible, dossier/base cible, statut (F21, F22, F25) |

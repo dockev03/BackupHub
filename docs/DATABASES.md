@@ -64,13 +64,23 @@ L'ordre d'implémentation : MariaDB, MySQL, PostgreSQL d'abord ; F03 (MongoDB, R
 
 ## Découverte automatique (F02)
 
-Si `docker.enabled = true` dans `agent.json`, l'agent :
+Si `docker.enabled = true` dans `agent.json`, l'agent, à la demande d'un administrateur (`DiscoverDocker`, pas de découverte automatique) :
 
-1. liste les conteneurs en cours d'exécution ;
-2. identifie les moteurs par l'image (`mariadb`, `mysql`, `postgres`, `mongo`, `redis`...) et le port exposé interne ;
-3. remonte au serveur : nom du conteneur, projet Compose (label `com.docker.compose.project`), moteur, version, présence de variables d'identifiants exploitables (oui/non, jamais leur valeur).
+1. liste les conteneurs en cours d'exécution (`docker ps`), puis les décrit (`docker inspect` avec un modèle figé) : CLI `docker` lancée sans shell et avec un environnement vide, sous-commandes figées (`PROTOCOL.md`, « Découverte Docker ») ;
+2. identifie les moteurs par l'image (dernier segment du dépôt : `mariadb` ; `mysql`, `mysql-server` ; `postgres`, `postgresql`, `postgis` ; `mongo`, `mongodb` ; `redis`), la version par le tag, et le port interne (celui du moteur s'il est exposé ou si rien ne l'est, sinon le plus petit port TCP exposé) ;
+3. remonte au serveur : identifiant et nom du conteneur, image, projet Compose (label `com.docker.compose.project`), moteur, version, port, présence de variables d'identifiants exploitables (oui/non, jamais leur valeur), et la liste des projets Compose avec leur dossier (`com.docker.compose.project.working_dir`).
 
-L'UI propose alors « Sauvegarder cette base » en un clic.
+Seuls les **noms** des variables d'environnement sortent du processus `docker` (fonction `split` du modèle d'`inspect`) ; l'agent coupe en plus tout ce qui suit un `=`. « Identifiants exploitables » veut dire qu'un jeu complet est présent (une variante `_FILE` vaut la variable) :
+
+| Moteur | Jeux reconnus |
+|---|---|
+| MariaDB | `MARIADB_ROOT_PASSWORD` ; `MYSQL_ROOT_PASSWORD` ; `MARIADB_USER` + `MARIADB_PASSWORD` ; `MYSQL_USER` + `MYSQL_PASSWORD` |
+| MySQL | `MYSQL_ROOT_PASSWORD` ; `MYSQL_USER` + `MYSQL_PASSWORD` |
+| PostgreSQL | `POSTGRES_PASSWORD` ; `POSTGRESQL_POSTGRES_PASSWORD` ; `POSTGRESQL_USERNAME` + `POSTGRESQL_PASSWORD` (Bitnami) |
+| MongoDB | `MONGO_INITDB_ROOT_USERNAME` + `MONGO_INITDB_ROOT_PASSWORD` ; `MONGODB_ROOT_PASSWORD` (Bitnami) |
+| Redis | `REDIS_PASSWORD` (Bitnami ; l'image officielle n'a pas de mot de passe par défaut) |
+
+L'agent garde les conteneurs trouvés dans un **registre local** (`docker-containers.json`), remplacé à chaque découverte : une base « en conteneur » ne pourra viser qu'un conteneur de ce registre (`SECURITY.md` S10). Le serveur garde la dernière découverte de chaque agent (`DockerDiscovery`) et l'API la sert (`GET /api/v1/agents/{id}/docker`). L'UI propose alors « Sauvegarder cette base » en un clic (onglet « Docker », 06e).
 
 ## Mode cohérence Docker (F04)
 

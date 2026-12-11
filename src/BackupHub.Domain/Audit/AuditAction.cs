@@ -137,4 +137,7 @@ public enum AuditAction
 
     /// <summary>The alert thresholds were changed. <c>Details.quotaWarningPercent</c>, <c>Details.lateFactor</c>.</summary>
     AlertThresholdsUpdated,
+
+    /// <summary>A user asked an agent for its Docker discovery (F02); <c>Success</c> when the agent's answer was stored. <c>Details.result</c>, <c>Details.containers</c>, <c>Details.projects</c>.</summary>
+    DockerDiscoveryRequested,
 }
