@@ -61,7 +61,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 06b | Restauration de base (F22) | M | Fait |
 | 06c | Arrêt de projet Compose (F04), source `ComposeProject` (F05) | M | Fait |
 | 06d | MongoDB, Redis, SQLite (F03 ; SQL Server reporté) | M | Fait |
-| 06e | Front : onglet Docker, sources typées, instances, restauration ; E2E, `v0.6.0` | M | À faire |
+| 06e | Front : onglet Docker, sources typées, instances, restauration, annulation, pastille Bases ; E2E, `v0.6.0` | M | Fait |
 | 07a | Snapshots et restauration de fichiers (F21, F24, F25) | L | À faire |
 | 07b | Intégrité (F20), test de restauration automatique (F23), protection contre la suppression (F26) | M | À faire |
 | 08a | Canaux (F30, F31), règles, reprise des alertes e-mail par tâche | M | À faire |
