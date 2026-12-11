@@ -135,7 +135,7 @@ public sealed class JobTests(PostgresFixture postgres)
     }
 
     [Theory]
-    [InlineData("compose")]
+    [InlineData("volume")]
     [InlineData("PATH")]
     [InlineData(null)]
     public async Task Create_UnknownSourceType_IsRefused(string? type)
