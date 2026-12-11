@@ -8,7 +8,7 @@ public sealed class BackupJobTests
 
     private static JobSettings Settings(string name = "Documents", bool enabled = true, string[]? sources = null, string[]? excludes = null)
     {
-        JobSettings.TryCreate(name, enabled, sources ?? ["/srv/docs"], excludes ?? [], windows: false, out var settings, out var errors)
+        JobSettings.TryCreate(name, enabled, TestSources.Paths(sources ?? ["/srv/docs"]), excludes ?? [], windows: false, out var settings, out var errors)
             .Should().BeTrue(string.Join(", ", errors.Keys));
         return settings!;
     }
@@ -40,7 +40,7 @@ public sealed class BackupJobTests
         job.DestinationId.Should().Be(destinationId);
         job.Name.Should().Be("Documents");
         job.Enabled.Should().BeTrue();
-        job.Sources.Should().Equal("/srv/docs");
+        job.Sources.Should().Equal(new PathSource("/srv/docs"));
         job.Excludes.Should().Equal("*.tmp");
         job.Revision.Should().Be(1);
         job.CreatedAt.Should().Be(Now);
@@ -56,7 +56,7 @@ public sealed class BackupJobTests
 
         job.Name.Should().Be("Photos");
         job.Enabled.Should().BeFalse();
-        job.Sources.Should().Equal("/srv/photos", "/srv/videos");
+        job.Sources.Should().Equal(new PathSource("/srv/photos"), new PathSource("/srv/videos"));
         job.Revision.Should().Be(2);
         job.UpdatedAt.Should().Be(Now.AddMinutes(1));
     }
@@ -67,7 +67,8 @@ public sealed class BackupJobTests
         var settings = Settings("  Docs  ", sources: ["/srv/a", "/srv/a", "/srv/b"], excludes: ["*.tmp", "*.tmp"]);
 
         settings.Name.Should().Be("Docs");
-        settings.Sources.Should().Equal("/srv/a", "/srv/b");
+        settings.Sources.Should().Equal(new PathSource("/srv/a"), new PathSource("/srv/b"));
+        settings.Paths.Should().Equal("/srv/a", "/srv/b");
         settings.Excludes.Should().Equal("*.tmp");
     }
 
@@ -77,14 +78,14 @@ public sealed class BackupJobTests
     [InlineData("a\tb")]
     public void Settings_InvalidName_IsRefused(string name)
     {
-        JobSettings.TryCreate(name, true, ["/srv"], [], false, out _, out var errors).Should().BeFalse();
+        JobSettings.TryCreate(name, true, TestSources.Paths("/srv"), [], false, out _, out var errors).Should().BeFalse();
         errors.Should().ContainKey("name");
     }
 
     [Fact]
     public void Settings_NameLongerThanTheLimit_IsRefused()
     {
-        JobSettings.TryCreate(new string('a', JobSettings.NameMaxLength + 1), true, ["/srv"], [], false, out _, out var errors).Should().BeFalse();
+        JobSettings.TryCreate(new string('a', JobSettings.NameMaxLength + 1), true, TestSources.Paths("/srv"), [], false, out _, out var errors).Should().BeFalse();
         errors.Should().ContainKey("name");
     }
 
@@ -99,7 +100,7 @@ public sealed class BackupJobTests
     public void Settings_WithTooManySources_AreRefused()
     {
         var sources = Enumerable.Range(0, JobSettings.MaxSources + 1).Select(i => $"/srv/{i}").ToArray();
-        JobSettings.TryCreate("Docs", true, sources, [], false, out _, out var errors).Should().BeFalse();
+        JobSettings.TryCreate("Docs", true, TestSources.Paths(sources), [], false, out _, out var errors).Should().BeFalse();
         errors.Should().ContainKey("sources");
     }
 
@@ -107,21 +108,40 @@ public sealed class BackupJobTests
     public void Settings_WithTooManyExcludes_AreRefused()
     {
         var excludes = Enumerable.Range(0, JobSettings.MaxExcludes + 1).Select(i => $"*.{i}").ToArray();
-        JobSettings.TryCreate("Docs", true, ["/srv"], excludes, false, out _, out var errors).Should().BeFalse();
+        JobSettings.TryCreate("Docs", true, TestSources.Paths("/srv"), excludes, false, out _, out var errors).Should().BeFalse();
         errors.Should().ContainKey("excludes");
     }
 
     [Fact]
     public void Settings_WithAnInvalidSourceOrExclude_AreRefused()
     {
-        JobSettings.TryCreate("Docs", true, ["/srv", "relative"], ["a\nb"], false, out _, out var errors).Should().BeFalse();
+        JobSettings.TryCreate("Docs", true, TestSources.Paths("/srv", "relative"), ["a\nb"], false, out _, out var errors).Should().BeFalse();
         errors.Should().ContainKeys("sources", "excludes");
     }
 
     [Fact]
     public void Settings_FollowTheAgentPlatform()
     {
-        JobSettings.TryCreate("Docs", true, ["C:\\Data"], [], windows: true, out _, out _).Should().BeTrue();
-        JobSettings.TryCreate("Docs", true, ["C:\\Data"], [], windows: false, out _, out _).Should().BeFalse();
+        JobSettings.TryCreate("Docs", true, TestSources.Paths("C:\\Data"), [], windows: true, out _, out _).Should().BeTrue();
+        JobSettings.TryCreate("Docs", true, TestSources.Paths("C:\\Data"), [], windows: false, out _, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("database")]
+    [InlineData("Path")]
+    [InlineData(null)]
+    public void Settings_WithAnUnknownSourceType_AreRefused(string? type)
+    {
+        JobSettings.TryCreate("Docs", true, [new JobSourceInput(type, "/srv")], [], false, out _, out var errors).Should().BeFalse();
+
+        errors["sources"].Should().ContainSingle().Which.Should().Contain("Unknown source type");
+    }
+
+    [Fact]
+    public void Settings_WithANullSource_AreRefused()
+    {
+        JobSettings.TryCreate("Docs", true, [null], [], false, out _, out var errors).Should().BeFalse();
+
+        errors.Should().ContainKey("sources");
     }
 }

@@ -24,7 +24,7 @@ public sealed class AlertTests(PostgresFixture postgres)
 {
     private static readonly string SnapshotId = new('d', 64);
     private static readonly string[] Recipients = ["ops@example.test", "boss@example.test"];
-    private static readonly string[] DocsSource = ["/srv/docs"];
+    private static readonly object[] DocsSource = Paths("/srv/docs");
     private static readonly string[] DuplicateRecipients = ["A@Example.test", "a@example.test"];
     private static readonly string[] BadRecipients = ["nope", "x@y.test"];
 

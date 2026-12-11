@@ -21,7 +21,7 @@ internal static class JobMapping
             job.DestinationId,
             job.Name,
             job.Enabled,
-            job.Sources,
+            [.. job.Sources.Select(JobSourceDto.From)],
             job.Excludes,
             ToDto(job.Bandwidth),
             schedule is null ? null : new JobScheduleDto(schedule.Cron, schedule.TimeZone, schedule.CatchUp),

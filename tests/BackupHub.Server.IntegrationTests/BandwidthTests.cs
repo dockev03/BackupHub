@@ -12,7 +12,7 @@ namespace BackupHub.Server.IntegrationTests;
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class BandwidthTests(PostgresFixture postgres)
 {
-    private static readonly string[] Docs = ["/srv/docs"];
+    private static readonly object[] Docs = Paths("/srv/docs");
     private static readonly string[] WeekdaysOnly = ["weekdays"];
     private static readonly string[] SatSun = ["sat", "sun"];
     private static readonly string[] Mon = ["mon"];

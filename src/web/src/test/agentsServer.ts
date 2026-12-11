@@ -412,7 +412,7 @@ export function job(id: string, name: string, overrides: Partial<BackupJob> = {}
     destinationId: 'd1',
     name,
     enabled: true,
-    sources: ['/srv/docs'],
+    sources: [{ type: 'path', path: '/srv/docs' }],
     excludes: [],
     bandwidth: null,
     schedule: null,

@@ -80,8 +80,11 @@ public static class JobTestKit
         return id;
     }
 
+    /// <summary>The typed path sources of a job request (<c>{"type":"path","path":...}</c>).</summary>
+    public static object[] Paths(params string[] paths) => [.. paths.Select(path => new { type = "path", path })];
+
     public static Task<HttpResponseMessage> PostJobAsync(ApiClient admin, Guid agentId, Guid destinationId, string name = "Documents", string[]? sources = null, string[]? excludes = null) =>
-        admin.PostAsync("/api/v1/jobs", new { agentId, destinationId, name, sources = sources ?? ["/srv/docs"], excludes = excludes ?? [] });
+        admin.PostAsync("/api/v1/jobs", new { agentId, destinationId, name, sources = Paths(sources ?? ["/srv/docs"]), excludes = excludes ?? [] });
 
     /// <summary>Creates a job and returns the response body (job, and repository when created).</summary>
     public static async Task<JsonElement> JobAsync(ApiClient admin, Guid agentId, Guid destinationId, string name = "Documents", string[]? sources = null)

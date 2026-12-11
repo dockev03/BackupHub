@@ -215,6 +215,9 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.HasKey(j => j.Id);
             job.Property(j => j.Id).ValueGeneratedNever();
             job.Property(j => j.Name).HasMaxLength(JobSettings.NameMaxLength);
+            job.Property(j => j.Sources)
+                .HasConversion(new JobSourcesConverter(), JobSourcesConverter.Comparer)
+                .HasColumnType("jsonb");
             job.Property(j => j.Bandwidth)
                 .HasConversion(new BandwidthLimitConverter(), BandwidthLimitConverter.Comparer)
                 .HasColumnType("jsonb");

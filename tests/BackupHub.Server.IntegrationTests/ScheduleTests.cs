@@ -15,7 +15,7 @@ namespace BackupHub.Server.IntegrationTests;
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class ScheduleTests(PostgresFixture postgres)
 {
-    private static readonly string[] Docs = ["/srv/docs"];
+    private static readonly object[] Docs = Paths("/srv/docs");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -210,7 +210,7 @@ public sealed class ScheduleTests(PostgresFixture postgres)
 
             var definition = schedule.Jobs.Single(j => j.Name == "Scheduled");
             definition.Enabled.Should().BeTrue();
-            definition.Sources.Should().Equal(Docs);
+            definition.Sources.Select(s => s.Path.Path).Should().Equal("/srv/docs");
             definition.Cron.Should().Be("30 2 * * *");
             definition.Timezone.Should().Be("Europe/Paris");
             definition.CatchUp.Should().BeFalse();

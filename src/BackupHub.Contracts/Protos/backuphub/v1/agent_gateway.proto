@@ -104,7 +104,7 @@ message JobDefinition {
   string job_id = 1;
   string name = 2;
   bool enabled = 3;
-  repeated string sources = 4;          // absolute paths, inside the agent's roots
+  reserved 4;                           // former repeated string sources (paths), replaced by 16 in phase 06
   repeated string excludes = 5;         // restic --exclude patterns
   string cron = 6;                      // 5-field cron expression; empty: the job runs only on demand
   string timezone = 7;                  // IANA identifier in which cron is read, on the agent's clock
@@ -115,6 +115,19 @@ message JobDefinition {
   BandwidthLimit bandwidth = 13;        // absent: the upload is not limited
   bool catch_up = 14;                   // run once at start when a planned run was missed
   bool continue_on_pre_hook_failure = 15; // a failed pre-hook only warns: the backup still runs
+  repeated JobSource sources = 16;      // 1 to 64 typed sources (PHASE-06); the agent refuses a kind it does not know
+}
+
+// One source of a job. The set of kinds is closed; each is checked again by the agent before the run.
+message JobSource {
+  oneof kind {
+    PathSource path = 1;
+  }
+}
+
+// An absolute path, canonical, inside the agent's roots (checked again with links resolved).
+message PathSource {
+  string path = 1;
 }
 
 // restic forget --tag bh-job:<job_id> --keep-*: only the counts above 0 are passed.

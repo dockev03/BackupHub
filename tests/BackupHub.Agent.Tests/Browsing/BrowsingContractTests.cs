@@ -36,8 +36,17 @@ public sealed class BrowsingContractTests
         SyncSchedule.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("revision", "jobs");
         JobDefinition.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name)
             .Should().Equal(
-                "job_id", "name", "enabled", "sources", "excludes", "cron", "timezone", "retention", "pre_hook", "post_hook", "destination_id", "bandwidth", "catch_up", "continue_on_pre_hook_failure");
+                "job_id", "name", "enabled", "excludes", "cron", "timezone", "retention", "pre_hook", "post_hook", "destination_id", "bandwidth", "catch_up", "continue_on_pre_hook_failure", "sources");
+        JobDefinition.Descriptor.FindFieldByName("sources").FieldNumber.Should().Be(16, "field 4 (paths as text) is reserved");
         CancelRun.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("run_id");
+    }
+
+    /// <summary>06a-1: the kinds of source are a closed set, a path is only a path.</summary>
+    [Fact]
+    public void JobSources_AreAClosedSetOfKinds()
+    {
+        JobSource.Descriptor.Oneofs.Should().ContainSingle().Which.Fields.Select(f => f.Name).Should().Equal("path");
+        PathSource.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("path");
     }
 
     /// <summary>05a-1: the retention is counts and a mode, so the server cannot pass a restic flag through it (S4).</summary>

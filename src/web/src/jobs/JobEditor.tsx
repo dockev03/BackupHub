@@ -14,6 +14,8 @@ import { toAlertsDraft, toAlertsRequest, validateAlerts, type AlertsDraft } from
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
 import {
+  pathSources,
+  sourcePaths,
   useCreateJob,
   useUpdateJob,
   type BackupJob,
@@ -100,7 +102,9 @@ export function JobEditor({
   const [agentId, setAgentId] = useState(job?.agentId ?? prefill?.agentId ?? '')
   const [destinationId, setDestinationId] = useState(job?.destinationId ?? '')
   const [enabled, setEnabled] = useState(job?.enabled ?? true)
-  const [sources, setSources] = useState((job?.sources ?? prefill?.sources ?? []).join('\n'))
+  const [sources, setSources] = useState(
+    (job === undefined ? (prefill?.sources ?? []) : sourcePaths(job.sources)).join('\n'),
+  )
   const [excludes, setExcludes] = useState((job?.excludes ?? []).join('\n'))
   const [bandwidth, setBandwidth] = useState<BandwidthDraft>(() => toDraft(job?.bandwidth ?? null))
   const [schedule, setSchedule] = useState<ScheduleDraft>(() =>
@@ -145,7 +149,7 @@ export function JobEditor({
     const fields = {
       name: name.trim(),
       enabled,
-      sources: sourceList,
+      sources: pathSources(sourceList),
       excludes: excludeList,
       bandwidth: toRequest(bandwidth),
       schedule: toScheduleRequest(schedule),

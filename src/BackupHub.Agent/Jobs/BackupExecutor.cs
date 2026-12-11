@@ -18,7 +18,11 @@ public sealed record BackupRequest(
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Excludes,
     int? UploadLimitKiBPerSecond = null,
-    RetentionPlan? Retention = null);
+    RetentionPlan? Retention = null)
+{
+    /// <summary>Sources of a kind this agent does not know (sent by a newer server): the run is refused.</summary>
+    public int UnsupportedSources { get; init; }
+}
 
 /// <summary>
 /// The retention applied after a successful backup (PHASE-05): <c>restic forget</c> on the job's snapshots with the
@@ -55,6 +59,9 @@ public enum BackupFailure
 
     /// <summary>restic or rclone is not next to the agent, or cannot be started.</summary>
     ToolMissing,
+
+    /// <summary>restic is older than <see cref="ResticRequirement.MinimumVersion"/>.</summary>
+    ToolTooOld,
 
     /// <summary><c>GetJobSecrets</c> refused, or its answer does not fit the rules.</summary>
     SecretsRefused,
@@ -157,6 +164,12 @@ public sealed partial class BackupExecutor(
         {
             LogToolMissing(logger, request.JobId, request.RunId);
             return Failed(BackupFailure.ToolMissing, "restic or rclone is not installed next to the agent.");
+        }
+
+        if (ResticRequirement.Refusal(tools.LastResticVersion) is { } tooOld)
+        {
+            LogRefused(logger, request.JobId, request.RunId, BackupFailure.ToolTooOld);
+            return Failed(BackupFailure.ToolTooOld, tooOld);
         }
 
         JobSecrets? secrets;
@@ -290,6 +303,11 @@ public sealed partial class BackupExecutor(
 
     private static string? CheckRequest(BackupRequest request)
     {
+        if (request.UnsupportedSources > 0)
+        {
+            return "The job has a source of a type this agent does not support: update the agent.";
+        }
+
         if (request.Sources.Count is 0 or > MaxSources)
         {
             return $"A job has 1 to {MaxSources} sources.";

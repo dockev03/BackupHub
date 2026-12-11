@@ -24,7 +24,7 @@ namespace BackupHub.Server.IntegrationTests;
 public sealed class RunTests(PostgresFixture postgres)
 {
     private static readonly string SnapshotId = new('c', 64);
-    private static readonly string[] DocsSource = ["/srv/docs"];
+    private static readonly object[] DocsSource = Paths("/srv/docs");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -170,7 +170,7 @@ public sealed class RunTests(PostgresFixture postgres)
         job.JobId.Should().Be(setup.JobId.ToString());
         job.Name.Should().Be("Documents");
         job.Enabled.Should().BeTrue();
-        job.Sources.Should().Equal("/srv/docs");
+        job.Sources.Select(s => s.Path.Path).Should().Equal("/srv/docs");
         job.Excludes.Should().BeEmpty();
         request.ToString().Should().NotContain(setup.Password).And.NotContain(RefreshToken).And.NotContain(ClientSecret);
 

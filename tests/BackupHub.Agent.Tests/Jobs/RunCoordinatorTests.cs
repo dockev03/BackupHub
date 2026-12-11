@@ -121,7 +121,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         JobId = jobId ?? JobId.ToString("D"),
         Name = "Documents",
         Enabled = enabled,
-        Sources = { source ?? Path.Combine(Root, "docs") },
+        Sources = { new JobSource { Path = new PathSource { Path = source ?? Path.Combine(Root, "docs") } } },
         Excludes = { "*.tmp" },
         DestinationId = Guid.NewGuid().ToString("D"),
     };
@@ -379,6 +379,22 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         secrets.Calls.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task ASourceOfAnUnknownKind_EndsTheRunWithFailed_BeforeAnySecretIsAskedFor()
+    {
+        FakeRestic("exit 0");
+        var secrets = new FakeJobSecrets();
+        var job = Job();
+        job.Sources.Add(new JobSource());
+
+        await StartAsync(secrets, job);
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events[1].ErrorMessage.Should().Contain("does not support");
+        secrets.Calls.Should().BeEmpty();
+    }
+
     private string BackupCalls => Path.Combine(_directory, "backup-calls");
 
     private string PostHookEnvironment => Path.Combine(_directory, "post-hook-environment");
@@ -549,8 +565,8 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
     public static TheoryData<string, JobDefinition?, ResponseStatus> RefusedRequests => new()
     {
         { "no job", null, ResponseStatus.ErrorInvalid },
-        { "job id not a GUID", new JobDefinition { JobId = "job-1", Enabled = true, Sources = { "/srv" } }, ResponseStatus.ErrorInvalid },
-        { "disabled job", new JobDefinition { JobId = JobId.ToString("D"), Enabled = false, Sources = { "/srv" } }, ResponseStatus.ErrorDisabled },
+        { "job id not a GUID", new JobDefinition { JobId = "job-1", Enabled = true, Sources = { new JobSource { Path = new PathSource { Path = "/srv" } } } }, ResponseStatus.ErrorInvalid },
+        { "disabled job", new JobDefinition { JobId = JobId.ToString("D"), Enabled = false, Sources = { new JobSource { Path = new PathSource { Path = "/srv" } } } }, ResponseStatus.ErrorDisabled },
     };
 
     [Theory]
