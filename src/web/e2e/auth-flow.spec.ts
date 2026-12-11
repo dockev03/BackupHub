@@ -822,7 +822,7 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
     await page.getByRole('link', { name: 'Bases', exact: true }).click()
     await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
     const dialog = page.getByRole('dialog', { name: /Restaurer une base de/ })
-    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await expect(dialog.getByLabel('Base à restaurer', { exact: true })).toHaveValue('shop')
     await expect(dialog.getByLabel('Nom de la base cible (facultatif)')).toHaveAttribute(
       'placeholder',
       /^shop_restore_\d{8}$/,
@@ -837,9 +837,9 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
 
     // Overwriting needs the name typed again and the current authenticator code: a wrong one is refused.
     await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
-    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await expect(dialog.getByLabel('Base à restaurer', { exact: true })).toHaveValue('shop')
     await dialog.getByRole('radio', { name: /Par-dessus une base existante/ }).click()
-    await dialog.getByLabel('Base à écraser').fill('shop')
+    await dialog.getByLabel('Base à écraser', { exact: true }).fill('shop')
     await dialog.getByLabel('Retapez le nom de la base à écraser').fill('shop')
     await dialog.getByLabel('Code de l’application d’authentification').fill('000000')
     await dialog.getByTestId('overwrite-confirmation').scrollIntoViewIfNeeded()
@@ -856,7 +856,7 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
     // A restore in progress can be cancelled (the import is held until then).
     docker.hold(true)
     await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
-    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await expect(dialog.getByLabel('Base à restaurer', { exact: true })).toHaveValue('shop')
     await dialog.getByRole('button', { name: 'Restaurer dans une nouvelle base' }).click()
     await expect(dialog.getByTestId('restore-progress')).toContainText('En cours', { timeout: 60_000 })
     await shot('bases-11-restauration-en-cours')

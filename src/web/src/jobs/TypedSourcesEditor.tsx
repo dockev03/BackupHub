@@ -1,5 +1,5 @@
 import { Plus, X } from 'lucide-react'
-import { useId } from 'react'
+import { Fragment, useId } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { controlClass, secondaryButtonClass } from '@/agents/controls'
@@ -139,7 +139,7 @@ export function TypedSourcesEditor({
           )
         })}
         {databaseIssues.map((issue) => (
-          <div key={issue}>{alert(issue)}</div>
+          <Fragment key={issue}>{alert(issue)}</Fragment>
         ))}
         {instances.length === 0 && agentId !== '' && (
           <p className="text-muted-foreground text-xs">
@@ -209,7 +209,7 @@ export function TypedSourcesEditor({
           </div>
         ))}
         {composeIssues.map((issue) => (
-          <div key={issue}>{alert(issue)}</div>
+          <Fragment key={issue}>{alert(issue)}</Fragment>
         ))}
         {discoveryMissing && agentId !== '' && (
           <p className="text-muted-foreground text-xs">
@@ -295,7 +295,7 @@ export function TypedSourcesEditor({
           </div>
         )}
         {consistencyIssues.map((issue) => (
-          <div key={issue}>{alert(issue)}</div>
+          <Fragment key={issue}>{alert(issue)}</Fragment>
         ))}
       </fieldset>
     </div>
