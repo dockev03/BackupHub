@@ -1,4 +1,5 @@
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
 using BackupHub.Contracts.V1;
 using Microsoft.Extensions.Logging;
@@ -7,8 +8,9 @@ namespace BackupHub.Agent.Browsing;
 
 /// <summary>
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
-/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>RunJobNow</c>, <c>CancelRun</c> and
-/// <c>SyncSchedule</c> gets <c>ERROR_UNSUPPORTED</c>.
+/// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>,
+/// <c>CancelRun</c> and <c>SyncSchedule</c> gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
+/// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
 /// </summary>
@@ -18,6 +20,7 @@ public sealed partial class CommandDispatcher(
     RunCoordinator runs,
     ScheduleState schedule,
     RepositoryStatsProbe stats,
+    DockerDiscoverer docker,
     ILogger<CommandDispatcher> logger) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
@@ -52,10 +55,13 @@ public sealed partial class CommandDispatcher(
                 return CancelRun(response, message.CancelRun);
             case ServerMessage.PayloadOneofCase.SyncSchedule:
                 return SyncSchedule(response, message.SyncSchedule);
+            case ServerMessage.PayloadOneofCase.DiscoverDocker when !docker.Enabled:
+                LogDockerDisabled(logger);
+                return Fail(response, ResponseStatus.ErrorDisabled, "The Docker integration is disabled in the agent's configuration.");
         }
 
         if (message.PayloadCase is not (ServerMessage.PayloadOneofCase.ListDirectory or ServerMessage.PayloadOneofCase.TestDestination
-            or ServerMessage.PayloadOneofCase.GetRepositoryStats))
+            or ServerMessage.PayloadOneofCase.GetRepositoryStats or ServerMessage.PayloadOneofCase.DiscoverDocker))
         {
             // An unknown oneof case reads as None: the server speaks a newer protocol, or something is wrong.
             LogUnsupported(logger, message.PayloadCase);
@@ -89,6 +95,12 @@ public sealed partial class CommandDispatcher(
                 }
 
                 await stats.GetAsync(response, jobId, jobSecrets, cancellationToken);
+                return response;
+            }
+
+            if (message.PayloadCase == ServerMessage.PayloadOneofCase.DiscoverDocker)
+            {
+                await docker.DiscoverAsync(response, cancellationToken);
                 return response;
             }
 
@@ -195,6 +207,9 @@ public sealed partial class CommandDispatcher(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Unsupported server command {Payload} refused")]
     private static partial void LogUnsupported(ILogger logger, ServerMessage.PayloadOneofCase payload);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Docker discovery refused: the Docker integration is disabled locally")]
+    private static partial void LogDockerDisabled(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run of job {JobId} refused: a run is already in progress")]
     private static partial void LogRunRefused(ILogger logger, Guid jobId);

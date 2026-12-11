@@ -94,6 +94,7 @@ message ServerMessage {
     CancelRun cancel_run = 6;           // stop the run in progress; answered with Ack, then a CANCELLED JobEvent
     TestDestination test_destination = 9; // rclone lsd on a destination, secrets fetched with GetDestinationSecrets
     GetRepositoryStats get_repository_stats = 10; // restic stats + rclone about of a job's repository (F13)
+    DiscoverDocker discover_docker = 11; // database containers and Compose projects (F02), if docker.enabled locally
   }
 }
 
@@ -274,6 +275,49 @@ message RepositoryStatsResult {
   optional uint64 quota_trashed_bytes = 7;
 }
 
+// Running containers of known database engines and Compose projects (F02). Answered with ERROR_DISABLED unless
+// docker.enabled is true in the agent's local configuration (SECURITY.md S10). The agent runs fixed docker CLI
+// commands only, without a shell, and never reads nor reports the value of a container's environment variable.
+message DiscoverDocker {
+}
+
+// Database engines the agent knows. The set is closed; later sub-steps add SQLite.
+enum DbEngine {
+  DB_ENGINE_UNSPECIFIED = 0;
+  DB_ENGINE_MARIADB = 1;
+  DB_ENGINE_MYSQL = 2;
+  DB_ENGINE_POSTGRESQL = 3;
+  DB_ENGINE_MONGODB = 4;
+  DB_ENGINE_REDIS = 5;
+}
+
+message DockerDiscoveryResult {
+  string docker_version = 1;                        // version of the daemon
+  repeated DockerDatabaseContainer containers = 2;  // at most 200, by name
+  repeated DockerComposeProject projects = 3;       // at most 100, by name
+  bool truncated = 4;                               // more running containers than the agent inspects (500)
+}
+
+// A running container whose image is a known engine. The agent keeps it in its local registry: a later database
+// source may only name a container found this way (SECURITY.md S10).
+message DockerDatabaseContainer {
+  string container_id = 1;              // full id, 64 lowercase hexadecimal digits
+  string name = 2;                      // without the leading '/'
+  string image = 3;
+  DbEngine engine = 4;
+  string engine_version = 5;            // the image tag; empty when it is absent or 'latest'
+  string compose_project = 6;           // label com.docker.compose.project; empty outside Compose
+  uint32 port = 7;                      // port inside the container
+  bool has_credentials = 8;             // the environment names a usable password variable (never its value)
+}
+
+// A Compose project with at least one running container (labels of its containers).
+message DockerComposeProject {
+  string name = 1;
+  string working_dir = 2;               // label com.docker.compose.project.working_dir; empty when absent
+  uint32 running_containers = 3;
+}
+
 // Success without data.
 message Ack {
 }
@@ -287,6 +331,7 @@ message CommandResponse {
     Ack ack = 5;
     RunAccepted run_accepted = 6;
     RepositoryStatsResult repository_stats = 7;
+    DockerDiscoveryResult docker_discovery = 8;
   }
 }
 

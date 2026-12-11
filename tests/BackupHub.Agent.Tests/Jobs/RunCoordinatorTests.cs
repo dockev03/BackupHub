@@ -3,6 +3,7 @@ using System.Diagnostics;
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
@@ -55,7 +56,7 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         _runs = new RunCoordinator(executor, hooks, _events, _history, TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         _tester = new DestinationTester(options, tools, NullLogger<DestinationTester>.Instance);
         var stats = new RepositoryStatsProbe(options, tools, _runs, NullLogger<RepositoryStatsProbe>.Instance);
-        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, NullLogger<CommandDispatcher>.Instance);
+        _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, new DockerCli(options), new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance);
         _pump = _events.PumpAsync(
             (message, _) =>
             {

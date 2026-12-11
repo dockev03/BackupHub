@@ -2,6 +2,7 @@ using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Connection;
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Docker;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
 using BackupHub.Agent.Jobs;
@@ -117,6 +118,10 @@ public static class AgentHost
                 sp.GetRequiredService<CurrentJobSecretsClient>(), sp.GetRequiredService<JobSecretCache>(), sp.GetRequiredService<ILogger<CachingJobSecretsClient>>()),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<JobScheduler>>()));
+        services.AddSingleton<DockerCli>();
+        services.AddSingleton(sp => new DiscoveredContainers(
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory, sp.GetRequiredService<ILogger<DiscoveredContainers>>()));
+        services.AddSingleton<DockerDiscoverer>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<ResticVersionCheck>();

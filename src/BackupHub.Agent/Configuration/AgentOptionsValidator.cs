@@ -105,6 +105,11 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("rclonePath must be the absolute path of the rclone executable.");
         }
 
+        if (options.Docker.Path is not null && !IsAbsoluteNormalized(options.Docker.Path))
+        {
+            failures.Add("docker.path must be the absolute path of the docker executable.");
+        }
+
         if (!options.Docker.Enabled && (options.Docker.AllowExec || options.Docker.AllowStopContainers))
         {
             failures.Add("docker.allowExec and docker.allowStopContainers require docker.enabled.");

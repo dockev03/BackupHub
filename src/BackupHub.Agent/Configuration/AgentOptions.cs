@@ -48,6 +48,12 @@ public sealed class AgentDockerOptions
 {
     public bool Enabled { get; set; }
 
+    /// <summary>
+    /// Absolute path of the <c>docker</c> command line; by default the first of a fixed list of usual places
+    /// (<see cref="Docker.DockerCli.DefaultPaths"/>). Never searched in PATH.
+    /// </summary>
+    public string? Path { get; set; }
+
     public bool AllowExec { get; set; }
 
     public bool AllowStopContainers { get; set; }

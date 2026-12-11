@@ -1,6 +1,7 @@
 using BackupHub.Agent.Browsing;
 using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Destinations;
+using BackupHub.Agent.Docker;
 using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Tools;
 using BackupHub.Contracts.V1;
@@ -30,7 +31,7 @@ public sealed class CommandDispatcherTests : IDisposable
         var runs = new RunCoordinator(executor, new HookRunner(options, NullLogger<HookRunner>.Instance), _events, new JobLocalState(), TimeProvider.System, NullLogger<RunCoordinator>.Instance);
         var tools = new ToolVersionDetector(options, NullLogger<ToolVersionDetector>.Instance);
         var stats = new RepositoryStatsProbe(options, tools, runs, NullLogger<RepositoryStatsProbe>.Instance);
-        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, _schedule, stats, NullLogger<CommandDispatcher>.Instance);
+        _dispatcher = new CommandDispatcher(_tree.Lister(), _tester, runs, _schedule, stats, new DockerDiscoverer(options, new DockerCli(options), new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance);
     }
 
     public void Dispose()
@@ -126,6 +127,17 @@ public sealed class CommandDispatcherTests : IDisposable
         var response = await Handle(message);
 
         response!.Status.Should().Be(ResponseStatus.ErrorUnsupported);
+    }
+
+    [Fact]
+    public async Task DiscoverDocker_WithTheIntegrationDisabled_IsRefused()
+    {
+        // 06a-2, acceptance criterion of phase 06: the default agent.json has docker.enabled = false.
+        var response = await Handle(new ServerMessage { CorrelationId = "req-4", DiscoverDocker = new DiscoverDocker() });
+
+        response!.Status.Should().Be(ResponseStatus.ErrorDisabled);
+        response.CorrelationId.Should().Be("req-4");
+        response.ResultCase.Should().Be(CommandResponse.ResultOneofCase.None);
     }
 
     [Fact]

@@ -49,7 +49,7 @@ public sealed class AgentOptionsTests
     {
         "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",
         "dotted-root", "relative-hook", "hook-timeout", "hook-name", "docker-exec-without-docker", "relative-restore",
-        "relative-restic", "relative-rclone", "too-many-roots", "too-long-root", "too-many-hooks",
+        "relative-restic", "relative-rclone", "relative-docker", "too-many-roots", "too-long-root", "too-many-hooks",
     };
 
     [Theory]
@@ -74,6 +74,7 @@ public sealed class AgentOptionsTests
             case "relative-restore": options.RestoreDirectory = "restore"; break;
             case "relative-restic": options.ResticPath = "restic"; break;
             case "relative-rclone": options.RclonePath = Abs("opt", "..", "rclone"); break;
+            case "relative-docker": options.Docker.Path = "docker"; break;
             case "too-many-roots":
                 for (var i = 0; i < AgentOptionsValidator.MaxAllowedRoots; i++)
                 {
