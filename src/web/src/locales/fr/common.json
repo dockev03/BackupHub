@@ -1593,7 +1593,8 @@
       "label": "Contenu du snapshot du {{time}}",
       "back": "Retour aux snapshots",
       "snapshot": "Snapshot du {{time}}",
-      "notice": "Métadonnées seulement : aucun contenu de fichier n’est lu. Un dossier coché comprend tout son contenu."
+      "notice": "Métadonnées seulement : aucun contenu de fichier n’est lu. Un dossier coché comprend tout son contenu.",
+      "root": "Racine du snapshot"
     },
     "diff": {
       "loading": "Comparaison par l’agent…",

@@ -21,6 +21,8 @@ const agentDll = join(agentProject, 'bin', 'Release', 'net10.0', 'backuphub-agen
 export interface RunningAgent {
   /** Folder the agent is allowed to browse (its only root). */
   root: string
+  /** The agent's restoreDirectory (07a-3): each file restore writes a new dated folder in it. */
+  restoreDirectory: string
   stop: () => void
   /** What the agent process wrote (its logs), for the report of a failed scenario. */
   log: () => string
@@ -90,6 +92,7 @@ export function startAgent(options: {
   const home = mkdtempSync(join(tmpdir(), 'e2e-agent-'))
   const dataDirectory = join(home, 'data')
   mkdirSync(dataDirectory)
+  const restoreDirectory = join(home, 'restore')
   const config = join(home, 'agent.json')
   writeFileSync(
     config,
@@ -98,6 +101,7 @@ export function startAgent(options: {
       caFingerprint: options.caFingerprint,
       dataDirectory,
       allowedRoots: [options.root],
+      restoreDirectory,
       ...(options.tools === undefined
         ? {}
         : { resticPath: options.tools.restic, rclonePath: options.tools.rclone }),
@@ -128,6 +132,7 @@ export function startAgent(options: {
   closeSync(logFile)
   return {
     root: options.root,
+    restoreDirectory,
     stop: () => {
       child.kill('SIGTERM')
     },
@@ -140,54 +145,43 @@ export function startAgent(options: {
   }
 }
 
+/** The two snapshots the stand-in for restic holds, older first (see `e2e/fake-restic.sh`). */
+export const fakeSnapshots = { old: '1'.repeat(64), new: '2'.repeat(64) } as const
+
 /**
- * Stand-ins for restic and rclone (no network, no Drive): `restic backup` prints restic's JSON progress for the number
- * of seconds written in the `duration` file next to it, then a summary; SIGINT ends it as the real one does. They use
- * shell builtins and absolute paths only, because the agent starts them with an empty environment.
+ * Stand-ins for restic and rclone (no network, no Drive). restic is `e2e/fake-restic.sh`: `backup` prints restic's
+ * JSON progress for the number of seconds written in the `duration` file next to it, then a summary (SIGINT ends it
+ * as the real one does); `snapshots`, `ls` and `diff` answer two fixed snapshots of a small tree under `/data`; and
+ * `restore` writes that tree into `--target`, waiting first while `holdRestore(true)` is on.
  */
 export function createFakeTools(): {
   restic: string
   rclone: string
   setDuration: (seconds: number) => void
+  holdRestore: (on: boolean) => void
 } {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-tools-'))
   const restic = join(dir, 'restic')
   const rclone = join(dir, 'rclone')
   const durationFile = join(dir, 'duration')
+  const holdFile = join(dir, 'restore-hold')
+  const jobTagFile = join(dir, 'job-tag')
   writeFileSync(durationFile, '2\n')
-  writeFileSync(
-    restic,
-    `#!/bin/sh
-for arg in "$@"; do
-  case "$arg" in
-    version) echo "restic 0.20.0 compiled with go1.25 on linux/amd64"; exit 0 ;;
-    snapshots|init) exit 0 ;;
-    backup) mode=backup ;;
-  esac
-done
-[ "$mode" = backup ] || exit 0
-trap 'exit 1' INT
-read -r total < "\${0%/*}/duration"
-i=0
-while [ "$i" -lt "$total" ]; do
-  /bin/sleep 1
-  i=$((i + 1))
-  p=$((i * 99 / total))
-  printf '{"message_type":"status","seconds_elapsed":%s,"seconds_remaining":%s,"percent_done":0.%02d,"total_files":200,"files_done":%s,"total_bytes":52428800,"bytes_done":%s}\\n' "$i" "$((total - i))" "$p" "$((p * 2))" "$((p * 524288))"
-done
-printf '{"message_type":"summary","files_new":150,"files_changed":10,"files_unmodified":40,"data_added":20971520,"total_bytes_processed":52428800,"total_duration":%s.5,"snapshot_id":"%064d"}\\n' "$total" 7
-exit 0
-`,
-  )
+  writeFileSync(holdFile, '0\n')
+  writeFileSync(jobTagFile, 'bh-job:unknown\n')
+  writeFileSync(restic, readFileSync(join(import.meta.dirname, 'fake-restic.sh'), 'utf8'))
   writeFileSync(rclone, '#!/bin/sh\necho "rclone v1.70.0"\nexit 0\n')
   for (const path of [restic, rclone]) chmodSync(path, 0o755)
   chmodSync(dir, 0o755)
-  chmodSync(durationFile, 0o666)
+  for (const path of [durationFile, holdFile, jobTagFile]) chmodSync(path, 0o666)
   return {
     restic,
     rclone,
     setDuration: (seconds) => {
       writeFileSync(durationFile, `${String(seconds)}\n`)
+    },
+    holdRestore: (on) => {
+      writeFileSync(holdFile, on ? '1\n' : '0\n')
     },
   }
 }

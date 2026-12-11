@@ -89,6 +89,12 @@ describe('Job detail: snapshots and file restores', () => {
     ])
     expect(within(at(rows, 0)).getByText('Bases')).toBeInTheDocument()
 
+    await user.selectOptions(screen.getByLabelText('Contenu'), 'database')
+    await waitFor(() => {
+      expect(screen.getAllByTestId('snapshot-row')).toHaveLength(1)
+    })
+    // kind=database needs an instance: the whole list is read and filtered by tag.
+    expect(calls.some((c) => c.url.includes('kind=database'))).toBe(false)
     await user.selectOptions(screen.getByLabelText('Contenu'), 'paths')
     await waitFor(() => {
       expect(screen.getAllByTestId('snapshot-row')).toHaveLength(2)

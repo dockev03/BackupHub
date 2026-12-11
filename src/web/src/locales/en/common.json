@@ -1593,7 +1593,8 @@
       "label": "Content of the snapshot of {{time}}",
       "back": "Back to the snapshots",
       "snapshot": "Snapshot of {{time}}",
-      "notice": "Metadata only: no file content is read. A ticked folder includes everything in it."
+      "notice": "Metadata only: no file content is read. A ticked folder includes everything in it.",
+      "root": "Snapshot root"
     },
     "diff": {
       "loading": "The agent is comparing…",

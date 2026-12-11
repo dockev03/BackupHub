@@ -38,14 +38,18 @@ export function SnapshotList({
   const formatBytes = useFormatBytes()
   const { integer } = useFormatters()
   const kindId = useId()
-  const list = useSnapshots(jobId, { kind })
+  // The API asks for an instance with kind=database: "Databases" reads every snapshot and keeps those of a database.
+  const list = useSnapshots(jobId, { kind: kind === 'database' ? 'all' : kind })
   const dateTime = useMemo(
     () => new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }),
     [i18n.language],
   )
   const snapshots = useMemo(
-    () => [...(list.data?.snapshots ?? [])].sort((a, b) => b.time.localeCompare(a.time)),
-    [list.data],
+    () =>
+      (list.data?.snapshots ?? [])
+        .filter((s) => kind !== 'database' || snapshotKindOf(s) === 'database')
+        .sort((a, b) => b.time.localeCompare(a.time)),
+    [list.data, kind],
   )
 
   let content

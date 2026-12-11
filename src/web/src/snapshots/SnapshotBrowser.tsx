@@ -1,17 +1,70 @@
-import { ArrowLeft, Info, RotateCcw } from 'lucide-react'
-import { useMemo } from 'react'
+import { ArrowLeft, ChevronRight, HardDrive, Info, RotateCcw } from 'lucide-react'
+import { Fragment, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
-import { Breadcrumb } from '@/files/Breadcrumb'
 import { FileList } from '@/files/FileList'
 import { SelectionPanel } from '@/files/selection/SelectionPanel'
 import type { Selection } from '@/files/selection/useSelection'
 import { SnapshotError } from './SnapshotError'
 import { useSnapshotTree, type Snapshot } from './snapshotsApi'
 
-/** The tree of a snapshot is always written with `/`, also for a Windows agent (`/C/Users/...`). */
-const roots = ['/'] as const
-const treeOs = 'linux'
+/** The trail from the snapshot's root (always `/`, also for a Windows agent: `/C/Users/...`) down to `path`. */
+function SnapshotTrail({ path, onNavigate }: { path: string; onNavigate: (path: string) => void }) {
+  const { t } = useTranslation()
+  const segments = path.split('/').filter((part) => part !== '')
+  const link = 'hover:text-accent rounded px-1 py-0.5 font-medium'
+  const crumbs = [
+    { label: '/', path: '/' },
+    ...segments.map((segment, index) => ({
+      label: segment,
+      path: `/${segments.slice(0, index + 1).join('/')}`,
+    })),
+  ]
+  return (
+    <nav aria-label={t('agents.files.breadcrumbLabel')}>
+      <ol className="text-muted-foreground flex flex-wrap items-center gap-1 text-sm">
+        {crumbs.map((crumb, index) => {
+          const last = index === crumbs.length - 1
+          const label =
+            index === 0 ? (
+              <span className="flex items-center gap-1.5">
+                <HardDrive aria-hidden className="size-4" />
+                {t('snapshots.tree.root')}
+              </span>
+            ) : (
+              crumb.label
+            )
+          return (
+            <Fragment key={crumb.path}>
+              {index > 0 && (
+                <li aria-hidden>
+                  <ChevronRight className="size-4" />
+                </li>
+              )}
+              <li className="min-w-0">
+                {last ? (
+                  <span aria-current="page" className="text-foreground px-1 font-semibold break-all">
+                    {label}
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className={`${link} break-all`}
+                    onClick={() => {
+                      onNavigate(crumb.path)
+                    }}
+                  >
+                    {label}
+                  </button>
+                )}
+              </li>
+            </Fragment>
+          )
+        })}
+      </ol>
+    </nav>
+  )
+}
 
 /**
  * One snapshot, folder by folder (metadata only, as the file browser). The selection is what a restore takes; with
@@ -105,14 +158,7 @@ export function SnapshotBrowser({
             <span className="font-mono">{snapshot.shortId}</span>
           </span>
         </div>
-        <Breadcrumb
-          path={path}
-          roots={roots}
-          os={treeOs}
-          onNavigate={(next) => {
-            onNavigate(next === '' ? '/' : next)
-          }}
-        />
+        <SnapshotTrail path={path} onNavigate={onNavigate} />
         <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
           <Info aria-hidden className="size-3.5 shrink-0" />
           {t('snapshots.tree.notice')}
