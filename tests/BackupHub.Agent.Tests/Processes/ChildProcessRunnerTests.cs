@@ -206,4 +206,50 @@ public sealed class ChildProcessRunnerTests : IDisposable
         lines.Take(3).Should().Equal("one", "two", string.Empty);
         lines[3].Should().StartWith("last0").And.HaveLength(ChildProcessRunner.MaxLineLength);
     }
+
+    /// <summary>06d: the MongoDB tools read their password on their input; nothing else is there, then the end of it.</summary>
+    [Fact]
+    public async Task TheInput_IsWrittenFirst_ThenClosed()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var path = FakeTool.Script(_directory, "tool", "read -r line\nprintf '[%s]' \"$line\"\n/bin/cat");
+
+        var result = await ChildProcessRunner.RunAsync(Start(path) with { Input = "pw with spaces\n" }, Ct);
+
+        result.ExitCode.Should().Be(0);
+        result.StandardOutput.Should().Be("[pw with spaces]");
+        (Start(path) with { Input = "pw with spaces\n" }).ToString().Should().NotContain("pw with");
+    }
+
+    /// <summary>06d: a SQLite copy fed to restic: the stream follows the input text, to its end.</summary>
+    [Fact]
+    public async Task AStream_FollowsTheInput_ToItsEnd()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var received = Path.Combine(_directory, "received");
+        var path = FakeTool.Script(_directory, "tool", $"/bin/cat > '{received}'");
+        var content = new byte[300_000];
+        Random.Shared.NextBytes(content);
+        using var input = new MemoryStream(content);
+
+        var result = await ChildProcessRunner.RunAsync(Start(path) with { Input = "head\n" }, input, Ct);
+
+        result.ExitCode.Should().Be(0);
+        (await File.ReadAllBytesAsync(received, Ct)).Should().Equal([.. "head\n"u8.ToArray(), .. content]);
+    }
+
+    /// <summary>06d: the consumer of a pipe reads its input text first (mongorestore: the password, then the archive).</summary>
+    [Fact]
+    public async Task APipesConsumer_ReadsItsInputBeforeTheStream()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        var producer = FakeTool.Script(_directory, "producer", "read -r pw\nprintf 'stream-after-%s' \"$pw\"");
+        var consumer = FakeTool.Script(_directory, "consumer", "/bin/cat");
+
+        var result = await ChildProcessRunner.PipeAsync(Start(producer) with { Input = "p1\n" }, Start(consumer) with { Input = "p2\n" }, Ct);
+
+        result.Consumer.ExitCode.Should().Be(0);
+        result.Consumer.StandardOutput.Should().Be("p2\nstream-after-p1");
+        result.ConsumerKilled.Should().BeFalse();
+    }
 }

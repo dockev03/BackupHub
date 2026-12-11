@@ -55,6 +55,12 @@ internal sealed class EfDatabaseRestores(
             return DatabaseRestorePreparation.Of(DatabaseRestoreOutcome.NotFound);
         }
 
+        // Redis and SQLite are restored by hand (06d): refused whatever the request holds.
+        if (!DatabaseNames.SupportedEngines.Contains(source.Engine) || !DatabaseNames.CanRestore(source.Engine))
+        {
+            return DatabaseRestorePreparation.Of(DatabaseRestoreOutcome.EngineNotSupported);
+        }
+
         var now = timeProvider.GetUtcNow();
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (input.JobId is not { } jobId || jobId == Guid.Empty)
@@ -88,10 +94,6 @@ internal sealed class EfDatabaseRestores(
         }
 
         var database = input.Database!;
-        if (!DatabaseNames.SupportedEngines.Contains(source.Engine))
-        {
-            return DatabaseRestorePreparation.Of(DatabaseRestoreOutcome.EngineNotSupported);
-        }
 
         var agentStatus = await db.Agents.AsNoTracking().Where(a => a.Id == source.AgentId).Select(a => (AgentStatus?)a.Status).SingleOrDefaultAsync(cancellationToken);
         if (agentStatus != AgentStatus.Active)

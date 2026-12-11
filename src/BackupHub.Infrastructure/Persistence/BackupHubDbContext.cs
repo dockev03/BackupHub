@@ -335,6 +335,7 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             instance.Property(i => i.Host).HasMaxLength(DatabaseNames.MaxHostLength);
             instance.Property(i => i.Username).HasMaxLength(DatabaseNames.MaxUsernameLength);
             instance.Property(i => i.EncryptedPassword).HasColumnType("text");
+            instance.Property(i => i.FilePath).HasMaxLength(DatabaseNames.MaxFilePathLength);
             instance.Ignore(i => i.HasStoredPassword);
             // Agents are revoked, not deleted; the cascade only keeps the database consistent if one ever is.
             instance.HasOne<Agent>().WithMany().HasForeignKey(i => i.AgentId).OnDelete(DeleteBehavior.Cascade);

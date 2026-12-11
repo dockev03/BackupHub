@@ -70,12 +70,10 @@ public sealed class DumpCommandsTests
         }
     }
 
-    [Theory]
-    [InlineData(DbEngine.Mongodb)]
-    [InlineData(DbEngine.Redis)]
-    public void AnEngineOfALaterSubStep_IsRefused(DbEngine engine)
+    [Fact]
+    public void AnEngineUnknownToThisAgent_IsRefused()
     {
-        Refusal(Source(engine)).Should().Contain("update the agent");
+        Refusal(Source((DbEngine)42)).Should().Contain("update the agent");
     }
 
     [Fact]

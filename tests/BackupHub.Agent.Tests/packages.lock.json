@@ -17,6 +17,15 @@
           "Testcontainers": "4.17.0"
         }
       },
+      "Testcontainers.MongoDb": {
+        "type": "Direct",
+        "requested": "[4.17.0, )",
+        "resolved": "4.17.0",
+        "contentHash": "cUI7zr+p7DMzsCHCA70Z1XYpu3O9PU+HDibpOrVtruI1ZYKiuH6p+APb+zcGGMHxOFyvHNNfSYeGzV9RMqnqow==",
+        "dependencies": {
+          "Testcontainers": "4.17.0"
+        }
+      },
       "Testcontainers.MySql": {
         "type": "Direct",
         "requested": "[4.17.0, )",
@@ -31,6 +40,15 @@
         "requested": "[4.17.0, )",
         "resolved": "4.17.0",
         "contentHash": "fRb6dVf6QCOkNYmPp0x1MHJFkjBtomV4dpU1YinO87Yw8t5qSzKbSmJ9EsP0CUUZTi5zNjYSkhQ5wBxkvDHrgA==",
+        "dependencies": {
+          "Testcontainers": "4.17.0"
+        }
+      },
+      "Testcontainers.Redis": {
+        "type": "Direct",
+        "requested": "[4.17.0, )",
+        "resolved": "4.17.0",
+        "contentHash": "4AEr8/FE4myGzo7SkCXUpGH+7OrflIio1amGxAf1oeLFEYRgfr4crrdiRRE4DgqVzNa4dyqdfpPGu5N4JObD+Q==",
         "dependencies": {
           "Testcontainers": "4.17.0"
         }

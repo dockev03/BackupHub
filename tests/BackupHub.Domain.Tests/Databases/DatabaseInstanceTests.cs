@@ -56,11 +56,78 @@ public sealed class DatabaseInstanceTests
     }
 
     [Theory]
-    [InlineData("mongodb")]
-    [InlineData("redis")]
-    public void AnEngineOfALaterSubStep_IsRefused(string engine)
+    [InlineData("mongodb", DatabaseEngine.MongoDb)]
+    [InlineData("redis", DatabaseEngine.Redis)]
+    public void MongoDbAndRedis_AreAccepted_InAContainer(string engine, DatabaseEngine expected)
     {
-        Errors(Docker() with { Engine = engine }).Should().ContainKey("engine");
+        Valid(Docker() with { Engine = engine }).Engine.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Redis_MayStoreAPasswordWithoutAUser_UnlikeTheOthers()
+    {
+        Valid(new DatabaseInstanceInput("cache", "redis", "local", Password: "s3cret")).Username.Should().BeNull();
+        Errors(new DatabaseInstanceInput("docs", "mongodb", "local", Password: "s3cret")).Should().ContainKey("username");
+    }
+
+    [Theory]
+    [InlineData("/srv/app/app.db")]
+    [InlineData(@"C:\data\app.db")]
+    [InlineData("D:/data/app.db")]
+    public void ASqliteInstance_IsAFileOfTheAgent_InLocalMode(string path)
+    {
+        var settings = Valid(new DatabaseInstanceInput("app", "sqlite", "local", FilePath: path));
+
+        settings.Engine.Should().Be(DatabaseEngine.Sqlite);
+        settings.FilePath.Should().Be(path);
+    }
+
+    [Theory]
+    [InlineData("app.db")]
+    [InlineData("/srv/../etc/shadow")]
+    [InlineData("/srv/./app.db")]
+    [InlineData("/srv/app/")]
+    [InlineData("/srv/a\nb")]
+    [InlineData("file:/srv/app.db")]
+    [InlineData(@"\\server\share\app.db")]
+    [InlineData(null)]
+    public void ASqlitePath_MustBePlainAndAbsolute(string? path)
+    {
+        Errors(new DatabaseInstanceInput("app", "sqlite", "local", FilePath: path)).Should().ContainKey("filePath");
+    }
+
+    [Fact]
+    public void ASqliteInstance_HasNothingOfAServer()
+    {
+        Errors(new DatabaseInstanceInput("app", "sqlite", "dockerContainer", ContainerId, FilePath: "/srv/app.db")).Should().ContainKey("mode");
+        Errors(new DatabaseInstanceInput("app", "sqlite", "local", Port: 1, FilePath: "/srv/app.db")).Should().ContainKey("port");
+        Errors(new DatabaseInstanceInput("app", "sqlite", "local", Username: "app", FilePath: "/srv/app.db")).Should().ContainKey("username");
+        Errors(new DatabaseInstanceInput("app", "sqlite", "local", Password: "x", FilePath: "/srv/app.db")).Should().ContainKey("password");
+    }
+
+    [Fact]
+    public void AFilePath_IsOnlyForSqlite()
+    {
+        Errors(new DatabaseInstanceInput("db", "postgresql", "local", FilePath: "/srv/app.db")).Should().ContainKey("filePath");
+    }
+
+    [Fact]
+    public void RedisAndSqlite_AreSavedWhole_AndRestoredByHand()
+    {
+        DatabaseNames.IsSavedWhole(DatabaseEngine.Redis).Should().BeTrue();
+        DatabaseNames.IsSavedWhole(DatabaseEngine.Sqlite).Should().BeTrue();
+        DatabaseNames.IsSavedWhole(DatabaseEngine.MongoDb).Should().BeFalse();
+        DatabaseNames.CanRestore(DatabaseEngine.MongoDb).Should().BeTrue();
+        DatabaseNames.CanRestore(DatabaseEngine.Redis).Should().BeFalse();
+        DatabaseNames.CanRestore(DatabaseEngine.Sqlite).Should().BeFalse();
+    }
+
+    [Fact]
+    public void TheInstance_KeepsItsFilePath()
+    {
+        var instance = DatabaseInstance.Create(Guid.NewGuid(), Guid.NewGuid(), Valid(new DatabaseInstanceInput("app", "sqlite", "local", FilePath: "/srv/app.db")), null, Now);
+
+        instance.FilePath.Should().Be("/srv/app.db");
     }
 
     [Theory]

@@ -173,7 +173,7 @@ enum DbAccessMode {
 // bh-db:<instance_id>/<database>. Never a secret: a stored password comes with GetJobSecrets.
 message DatabaseSource {
   string instance_id = 1;               // the DatabaseInstance, a GUID
-  DbEngine engine = 2;                  // MARIADB | MYSQL | POSTGRESQL so far
+  DbEngine engine = 2;                  // MARIADB | MYSQL | POSTGRESQL | MONGODB | REDIS | SQLITE (06d)
   DbAccessMode mode = 3;
   string container_id = 4;              // DOCKER_CONTAINER: full id, must be in the agent's registry
   string host = 5;                      // REMOTE: host name or IP address
@@ -182,6 +182,8 @@ message DatabaseSource {
   repeated string databases = 8;        // empty: every database the agent lists, system ones excepted
   string username = 9;                  // empty: read in the container, or the engine's administrator
   bool has_password = 10;               // the server stores a password: GetJobSecrets carries it
+  string file_path = 11;                // SQLITE (LOCAL only, 06d): absolute path of the database file, checked
+                                        // by the agent against its roots and exclusions like a path source (S4)
 }
 
 // restic forget --tag bh-job:<job_id> --keep-*: only the counts above 0 are passed.
@@ -343,6 +345,7 @@ enum DbEngine {
   DB_ENGINE_POSTGRESQL = 3;
   DB_ENGINE_MONGODB = 4;
   DB_ENGINE_REDIS = 5;
+  DB_ENGINE_SQLITE = 6;                 // 06d: never discovered, a file on the agent's host
 }
 
 message DockerDiscoveryResult {

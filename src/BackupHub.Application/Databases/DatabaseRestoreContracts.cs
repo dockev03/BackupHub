@@ -80,7 +80,7 @@ public enum DatabaseRestoreOutcome
     /// <summary>The target instance runs another engine than the source.</summary>
     EngineMismatch,
 
-    /// <summary>The engine cannot be restored yet (MongoDB, Redis: 06d).</summary>
+    /// <summary>The engine is restored by hand (Redis, SQLite: docs/DATABASES.md).</summary>
     EngineNotSupported,
 
     /// <summary>The target is the source database itself, without the overwrite confirmation.</summary>

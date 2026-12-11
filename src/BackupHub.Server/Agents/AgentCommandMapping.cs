@@ -156,6 +156,7 @@ internal static class AgentCommandMapping
             Domain.Databases.DatabaseEngine.PostgreSql => DbEngine.Postgresql,
             Domain.Databases.DatabaseEngine.MongoDb => DbEngine.Mongodb,
             Domain.Databases.DatabaseEngine.Redis => DbEngine.Redis,
+            Domain.Databases.DatabaseEngine.Sqlite => DbEngine.Sqlite,
             _ => DbEngine.Unspecified,
         };
         message.Mode = instance.Mode switch
@@ -171,6 +172,7 @@ internal static class AgentCommandMapping
         message.CredentialsFromContainer = instance.CredentialsFromContainer;
         message.Username = instance.Username ?? string.Empty;
         message.HasPassword = instance.HasStoredPassword;
+        message.FilePath = instance.FilePath ?? string.Empty;
         return message;
     }
 

@@ -12,8 +12,8 @@ public sealed record DatabaseCredentials(string User, string? Password)
 /// <summary>
 /// « Credentials from the container » (docs/DATABASES.md, SECURITY.md S9): at the time of the dump, the agent reads the
 /// values of a closed list of variables of the container with a fixed <c>docker inspect</c> template, picks one
-/// complete set, and passes the password to <c>docker exec -e MYSQL_PWD</c> or <c>-e PGPASSWORD</c> through the
-/// environment of the docker process. The value never leaves the machine and is never an argument. A set of user and
+/// complete set, and passes the password to <c>docker exec -e MYSQL_PWD</c>, <c>-e PGPASSWORD</c> or
+/// <c>-e REDISCLI_AUTH</c> through the environment of the docker process (MongoDB: on the tool's standard input). The value never leaves the machine and is never an argument. A set of user and
 /// password comes first, then the administrator's; a user set on the instance picks the set of that user. Variables
 /// ending in <c>_FILE</c> are not read (a file inside the container would need <c>docker exec cat</c>, S10).
 /// </summary>
@@ -39,6 +39,17 @@ public static class ContainerCredentials
             new("POSTGRES_USER", "postgres", "POSTGRES_PASSWORD"),
             new("POSTGRESQL_USERNAME", null, "POSTGRESQL_PASSWORD"),
             new(null, "postgres", "POSTGRESQL_POSTGRES_PASSWORD"),
+        ],
+        [DbEngine.Mongodb] =
+        [
+            new("MONGO_INITDB_ROOT_USERNAME", null, "MONGO_INITDB_ROOT_PASSWORD"),
+            // Bitnami: MONGODB_ROOT_USER is optional and defaults to root.
+            new("MONGODB_ROOT_USER", "root", "MONGODB_ROOT_PASSWORD"),
+        ],
+        [DbEngine.Redis] =
+        [
+            // Bitnami: requirepass, the « default » user. The official image has no password unless its command sets one.
+            new(null, DumpCommands.RedisDefaultUser, "REDIS_PASSWORD"),
         ],
     };
 

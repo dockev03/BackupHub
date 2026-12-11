@@ -20,14 +20,27 @@ public sealed partial record DatabaseTarget(
     bool CredentialsFromContainer,
     IReadOnlyList<string> Databases,
     string? Username,
-    bool HasPassword)
+    bool HasPassword,
+    string? FilePath = null)
 {
     public const int MaxDatabases = 64;
 
     public const int MaxPasswordLength = 1024;
 
-    /// <summary>The engines this agent dumps; MongoDB and Redis come with 06d.</summary>
-    public static bool IsSupported(DbEngine engine) => engine is DbEngine.Mariadb or DbEngine.Mysql or DbEngine.Postgresql;
+    public const int MaxFilePathLength = 4096;
+
+    /// <summary>The engines this agent dumps (F01, F03).</summary>
+    public static bool IsSupported(DbEngine engine) =>
+        engine is DbEngine.Mariadb or DbEngine.Mysql or DbEngine.Postgresql or DbEngine.Mongodb or DbEngine.Redis or DbEngine.Sqlite;
+
+    /// <summary>
+    /// Redis (one RDB file) and SQLite (one file) are saved whole, as a single snapshot named <see cref="WholeName"/>:
+    /// a source lists no database for them.
+    /// </summary>
+    public static bool IsSavedWhole(DbEngine engine) => engine is DbEngine.Redis or DbEngine.Sqlite;
+
+    /// <summary>The database name of the single snapshot of an engine saved whole: <c>_all</c> for Redis, <c>main</c> for SQLite.</summary>
+    public static string WholeName(DbEngine engine) => engine == DbEngine.Sqlite ? "main" : "_all";
 
     /// <summary>The name of the engine in the snapshot's file name (<c>mariadb/&lt;instance&gt;/&lt;base&gt;.sql</c>).</summary>
     public string EngineName => Engine switch
@@ -35,8 +48,14 @@ public sealed partial record DatabaseTarget(
         DbEngine.Mariadb => "mariadb",
         DbEngine.Mysql => "mysql",
         DbEngine.Postgresql => "postgresql",
+        DbEngine.Mongodb => "mongodb",
+        DbEngine.Redis => "redis",
+        DbEngine.Sqlite => "sqlite",
         _ => "unknown",
     };
+
+    /// <summary>The databases to back up when the source names them; for an engine saved whole, its single name.</summary>
+    public IReadOnlyList<string> NamedDatabases => IsSavedWhole(Engine) ? [WholeName(Engine)] : Databases;
 
     /// <returns>Null with <paramref name="error"/> when anything does not fit: the run is refused before any secret is asked.</returns>
     public static DatabaseTarget? TryCreate(DatabaseSource source, out string error)
@@ -76,7 +95,10 @@ public sealed partial record DatabaseTarget(
                 : source.Username.Length > 0 && !IsUsername(source.Username) ? "a valid user name"
                 : source.CredentialsFromContainer && source.HasPassword ? "either the container's credentials or a stored password"
                 : source.Databases.Count > MaxDatabases ? $"at most {MaxDatabases} databases"
-                : source.Databases.Any(d => !IsDatabaseName(d)) ? "valid database names"
+                : source.Databases.Any(d => !IsDatabaseName(source.Engine, d)) ? "valid database names"
+                : IsSavedWhole(source.Engine) && source.Databases.Count > 0 ? "no list of databases (the instance is saved whole)"
+                : source.Engine == DbEngine.Sqlite ? SqliteError(source)
+                : source.FilePath.Length > 0 ? "no file path (SQLite only)"
                 : string.Empty;
         }
 
@@ -96,8 +118,44 @@ public sealed partial record DatabaseTarget(
             source.CredentialsFromContainer,
             [.. source.Databases.Distinct(StringComparer.Ordinal)],
             source.Username.Length > 0 ? source.Username : null,
-            source.HasPassword);
+            source.HasPassword,
+            source.Engine == DbEngine.Sqlite ? source.FilePath : null);
     }
+
+    /// <summary>
+    /// The database names an engine accepts: <see cref="IsDatabaseName(string)"/>, and no <c>$</c> for MongoDB (forbidden
+    /// in its names, and the variable mark of <c>mongorestore --nsFrom</c> / <c>--nsTo</c>).
+    /// </summary>
+    public static bool IsDatabaseName(DbEngine engine, string? name) =>
+        IsDatabaseName(name) && (engine != DbEngine.Mongodb || !name!.Contains('$', StringComparison.Ordinal));
+
+    /// <summary>
+    /// The absolute path of a file, Unix or Windows (<c>C:\...</c>): no control character, no <c>.</c> or <c>..</c>
+    /// segment. The roots and exclusions are checked by the backup itself (<c>PathGuard.ResolveSource</c>, S4).
+    /// </summary>
+    public static bool IsFilePath(string? path)
+    {
+        if (string.IsNullOrEmpty(path) || path.Length > MaxFilePathLength || path.Any(char.IsControl))
+        {
+            return false;
+        }
+
+        var windows = WindowsAbsolute().IsMatch(path);
+        if (!windows && path[0] != '/')
+        {
+            return false;
+        }
+
+        var separators = windows ? new[] { '\\', '/' } : ['/'];
+        return path[(windows ? 3 : 1)..].Split(separators).All(segment => segment.Length > 0 && segment is not "." and not "..");
+    }
+
+    /// <summary>A SQLite instance is a file on this host: local mode and a path, nothing a server connection would need.</summary>
+    private static string SqliteError(DatabaseSource source) =>
+        source.Mode != DbAccessMode.Local ? "the local mode (a SQLite file is on this host)"
+        : !IsFilePath(source.FilePath) ? "the absolute path of the database file"
+        : source.Port > 0 || source.Username.Length > 0 || source.HasPassword ? "no port, user nor password (SQLite)"
+        : string.Empty;
 
     /// <summary>
     /// Letters, digits, <c>_</c>, <c>$</c> and <c>-</c>, 64 characters at most, never starting with <c>-</c> (an option)
@@ -121,6 +179,9 @@ public sealed partial record DatabaseTarget(
 
     public static bool IsPassword(string? password) =>
         password is { Length: > 0 and <= MaxPasswordLength } && !password.Contains('\0', StringComparison.Ordinal);
+
+    [GeneratedRegex(@"\A[A-Za-z]:[\\/]", RegexOptions.CultureInvariant)]
+    private static partial Regex WindowsAbsolute();
 
     [GeneratedRegex(@"\A[A-Za-z0-9$][A-Za-z0-9_$-]{0,63}\z", RegexOptions.CultureInvariant)]
     private static partial Regex DatabaseName();

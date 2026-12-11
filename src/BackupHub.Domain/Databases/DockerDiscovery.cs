@@ -10,6 +10,9 @@ public enum DatabaseEngine
     PostgreSql,
     MongoDb,
     Redis,
+
+    /// <summary>A database file on the agent's host (06d): never discovered, always <see cref="DatabaseAccessMode.Local"/>.</summary>
+    Sqlite,
 }
 
 /// <summary>

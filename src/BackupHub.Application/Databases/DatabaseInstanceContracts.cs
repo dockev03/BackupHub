@@ -16,6 +16,7 @@ public sealed record DatabaseInstanceDto(
     string? Username,
     bool CredentialsFromContainer,
     bool HasStoredPassword,
+    string? FilePath,
     int Revision,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt)
@@ -36,6 +37,7 @@ public sealed record DatabaseInstanceDto(
             instance.Username,
             instance.CredentialsFromContainer,
             instance.HasStoredPassword,
+            instance.FilePath,
             instance.Revision,
             instance.CreatedAt,
             instance.UpdatedAt);
