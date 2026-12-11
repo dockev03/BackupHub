@@ -1,3 +1,4 @@
+using BackupHub.Application.Dashboard;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Jobs;
@@ -20,6 +21,7 @@ public static class JobsServiceCollectionExtensions
         services.AddSingleton<IScheduleSync, ScheduleSync>();
         services.AddSingleton<LostRunSweeper>();
         services.AddHostedService(sp => sp.GetRequiredService<LostRunSweeper>());
+        services.AddScoped<IDashboard, EfDashboard>();
         services.AddScoped<EfStorageStats>();
         services.AddScoped<IStorageStats>(sp => sp.GetRequiredService<EfStorageStats>());
         services.AddSingleton<RepositoryStatsCollector>();

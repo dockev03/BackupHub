@@ -15,6 +15,7 @@ using BackupHub.Server.Audit;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Branding;
 using BackupHub.Server.Configuration;
+using BackupHub.Server.Dashboard;
 using BackupHub.Server.Destinations;
 using BackupHub.Server.Events;
 using BackupHub.Server.Jobs;
@@ -167,6 +168,7 @@ internal static class ServerSetup
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapAlertEndpoints();
+        app.MapDashboardEndpoints();
         app.MapScheduleEndpoints();
         app.MapRunEndpoints();
         app.MapRepositoryEndpoints();

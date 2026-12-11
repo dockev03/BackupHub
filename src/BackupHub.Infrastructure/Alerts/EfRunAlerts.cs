@@ -113,15 +113,8 @@ internal sealed class EfRunAlerts(
             var queued = 0;
             foreach (var job in jobs)
             {
-                var upcoming = job.Schedule!.NextOccurrences(cron, now, 2);
-                if (upcoming.Count < 2)
-                {
-                    continue;
-                }
-
-                var lateAfter = job.Alerts.LateAfter(upcoming[1] - upcoming[0], factor);
-                var since = lastSuccess.GetValueOrDefault(job.Id) ?? job.CreatedAt;
-                if (now - since <= lateAfter || !job.MarkLateNotified(now))
+                var lastSuccessAt = lastSuccess.GetValueOrDefault(job.Id);
+                if (JobLateness.LateSince(job, lastSuccessAt, now, factor, cron, out var lateAfter) is not { } since || !job.MarkLateNotified(now))
                 {
                     continue;
                 }
