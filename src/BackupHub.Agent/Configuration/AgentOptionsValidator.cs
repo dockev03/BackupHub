@@ -50,6 +50,12 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
         {
             failures.Add("restoreDirectory must be an absolute, normalized path.");
         }
+        else if (options.RestoreDirectory is not null && IsAbsoluteNormalized(options.DataDirectory)
+            && (IsSameOrUnder(options.RestoreDirectory, options.DataDirectory) || IsSameOrUnder(options.DataDirectory, options.RestoreDirectory)))
+        {
+            // Restored files never mix with the agent's keys and caches (07a-2).
+            failures.Add("restoreDirectory must be outside dataDirectory (and must not contain it).");
+        }
 
         if (options.AllowedRoots.Count > MaxAllowedRoots)
         {
@@ -140,6 +146,15 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
 
         var trimmed = Path.TrimEndingDirectorySeparator(path);
         return string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), trimmed, StringComparison.Ordinal);
+    }
+
+    private static bool IsSameOrUnder(string path, string folder)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var a = Path.TrimEndingDirectorySeparator(path);
+        var b = Path.TrimEndingDirectorySeparator(folder);
+        return string.Equals(a, b, comparison)
+            || a.StartsWith(b.EndsWith(Path.DirectorySeparatorChar) ? b : b + Path.DirectorySeparatorChar, comparison);
     }
 
     /// <summary>Letters, digits, '.', '_' or '-', 64 characters at most, as the server checks it too.</summary>

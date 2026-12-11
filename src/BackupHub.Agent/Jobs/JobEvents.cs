@@ -74,6 +74,29 @@ public static class JobEvents
         return succeeded;
     }
 
+    /// <summary>
+    /// The end of a file restore (07a-2): SUCCEEDED with the entries (files and folders) and bytes written and the
+    /// duration, or FAILED with its message.
+    /// </summary>
+    public static JobEvent FileRestoreFinished(Guid restoreId, Guid jobId, DateTimeOffset at, Restores.FileRestoreOutcome outcome)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (!outcome.Succeeded)
+        {
+            return Failed(restoreId, jobId, RunTrigger.FileRestore, at, outcome.Message ?? "The restore failed.");
+        }
+
+        var succeeded = Event(restoreId, jobId, JobEventType.Succeeded, RunTrigger.FileRestore, at);
+        succeeded.Summary = new RunSummary
+        {
+            TotalFilesProcessed = outcome.Entries,
+            TotalBytesProcessed = outcome.Bytes,
+            DurationMs = (long)Math.Round(Math.Max(0, outcome.Duration.TotalMilliseconds)),
+        };
+        succeeded.ErrorMessage = outcome.Message ?? string.Empty;
+        return succeeded;
+    }
+
     public static JobEvent Failed(Guid runId, Guid jobId, RunTrigger trigger, DateTimeOffset at, string message)
     {
         var failed = Event(runId, jobId, JobEventType.Failed, trigger, at);

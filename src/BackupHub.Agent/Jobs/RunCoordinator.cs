@@ -109,6 +109,32 @@ public sealed partial class RunCoordinator(
     public bool TryStartRestore(Guid restoreId, Guid jobId, Func<CancellationToken, Task<Databases.DatabaseRestoreOutcome>> restore)
     {
         ArgumentNullException.ThrowIfNull(restore);
+        return TryStartOperation(restoreId, jobId, RunTrigger.DatabaseRestore, directory: null, async cancellation =>
+        {
+            var outcome = await restore(cancellation);
+            return at => JobEvents.RestoreFinished(restoreId, jobId, at, outcome);
+        });
+    }
+
+    /// <summary>
+    /// Starts a file restore (07a-2) in the run slot unless a run or another restore is in progress, like
+    /// <see cref="TryStartRestore"/>, with the trigger <c>FILE_RESTORE</c>; every event names the restore folder.
+    /// </summary>
+    /// <param name="directory">The folder the restore writes into, named by the agent.</param>
+    /// <returns>False when the agent is busy or stopping.</returns>
+    public bool TryStartFileRestore(Guid restoreId, Guid jobId, string directory, Func<CancellationToken, Task<Restores.FileRestoreOutcome>> restore)
+    {
+        ArgumentNullException.ThrowIfNull(directory);
+        ArgumentNullException.ThrowIfNull(restore);
+        return TryStartOperation(restoreId, jobId, RunTrigger.FileRestore, directory, async cancellation =>
+        {
+            var outcome = await restore(cancellation);
+            return at => JobEvents.FileRestoreFinished(restoreId, jobId, at, outcome);
+        });
+    }
+
+    private bool TryStartOperation(Guid restoreId, Guid jobId, RunTrigger trigger, string? directory, Func<CancellationToken, Task<Func<DateTimeOffset, JobEvent>>> restore)
+    {
         lock (_gate)
         {
             if (_current is not null || _stopping)
@@ -118,39 +144,45 @@ public sealed partial class RunCoordinator(
 
             var run = new ActiveRun(restoreId, new CancellationTokenSource());
             _current = run;
-            run.Completion = Task.Run(() => RestoreAsync(run, jobId, restore), CancellationToken.None);
-            LogRestoreStarted(logger, restoreId, jobId);
+            run.Completion = Task.Run(() => RestoreAsync(run, jobId, trigger, directory, restore), CancellationToken.None);
+            LogRestoreStarted(logger, restoreId, jobId, trigger);
             return true;
         }
     }
 
-    private async Task RestoreAsync(ActiveRun run, Guid jobId, Func<CancellationToken, Task<Databases.DatabaseRestoreOutcome>> restore)
+    private async Task RestoreAsync(ActiveRun run, Guid jobId, RunTrigger trigger, string? directory, Func<CancellationToken, Task<Func<DateTimeOffset, JobEvent>>> restore)
     {
         var cancellation = run.Cancellation.Token;
+        JobEvent Named(JobEvent jobEvent)
+        {
+            jobEvent.RestoreDirectory = directory ?? string.Empty;
+            return jobEvent;
+        }
+
         try
         {
-            events.Publish(JobEvents.Started(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow()));
+            events.Publish(Named(JobEvents.Started(run.RunId, jobId, trigger, timeProvider.GetUtcNow())));
             JobEvent final;
             try
             {
-                var outcome = await restore(cancellation);
-                final = JobEvents.RestoreFinished(run.RunId, jobId, timeProvider.GetUtcNow(), outcome);
+                var finish = await restore(cancellation);
+                final = finish(timeProvider.GetUtcNow());
             }
             catch (Exception e) when (cancellation.IsCancellationRequested
                 && e is OperationCanceledException or RpcException { StatusCode: StatusCode.Cancelled })
             {
-                final = JobEvents.Cancelled(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow());
+                final = JobEvents.Cancelled(run.RunId, jobId, trigger, timeProvider.GetUtcNow());
             }
 #pragma warning disable CA1031 // A restore always ends with an event; the details stay in the agent's log.
             catch (Exception e)
 #pragma warning restore CA1031
             {
-                final = JobEvents.Failed(run.RunId, jobId, RunTrigger.DatabaseRestore, timeProvider.GetUtcNow(), "The restore failed on the agent.");
+                final = JobEvents.Failed(run.RunId, jobId, trigger, timeProvider.GetUtcNow(), "The restore failed on the agent.");
                 LogCrashed(logger, jobId, run.RunId, e);
             }
 
             LogFinished(logger, jobId, run.RunId, final.Type);
-            events.Publish(final);
+            events.Publish(Named(final));
         }
         finally
         {
@@ -373,8 +405,8 @@ public sealed partial class RunCoordinator(
     [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId}: run {RunId} started ({Trigger})")]
     private static partial void LogStarted(ILogger logger, Guid jobId, Guid runId, RunTrigger trigger);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Database restore {RestoreId} from the repository of job {JobId} started")]
-    private static partial void LogRestoreStarted(ILogger logger, Guid restoreId, Guid jobId);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Restore {RestoreId} from the repository of job {JobId} started ({Trigger})")]
+    private static partial void LogRestoreStarted(ILogger logger, Guid restoreId, Guid jobId, RunTrigger trigger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Run {RunId}: upload limited to {KiBPerSecond} KiB/s")]
     private static partial void LogUploadLimit(ILogger logger, Guid runId, int kiBPerSecond);
