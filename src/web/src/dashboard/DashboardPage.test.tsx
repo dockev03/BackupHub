@@ -27,6 +27,7 @@ const dashboard: Dashboard = {
       { os: 'linux', total: 1, online: 1 },
       { os: 'windows', total: 1, online: 0 },
     ],
+    databases: { total: 3, online: 2 },
     lastFailure: {
       runId: 'r1',
       jobId: 'j1',
@@ -137,6 +138,10 @@ describe('dashboard', () => {
     expect(await screen.findByText('60,0 %')).toBeInTheDocument()
     expect(screen.getByText('sur 5 exécutions')).toBeInTheDocument()
     expect(screen.getByLabelText('Windows : 0 en ligne sur 1')).toBeInTheDocument()
+    // The databases chip (06e) counts the instances and leads to their page.
+    const databases = screen.getByLabelText('Bases : 2 en ligne sur 3')
+    expect(databases).toHaveTextContent('3')
+    expect(screen.getByTestId('databases-chip')).toHaveAttribute('href', '/databases')
     expect(screen.getByLabelText('Linux : 1 en ligne sur 1')).toBeInTheDocument()
   })
 

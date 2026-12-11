@@ -8,6 +8,7 @@ import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '@/a
 import { useMe } from '@/auth/session'
 import { Card } from '@/components/ui/card'
 import { Dialog } from '@/components/ui/dialog'
+import { useDatabaseInstances } from '@/databases/databasesApi'
 import { useDestinations } from '@/destinations/destinationsApi'
 import { cn } from '@/lib/utils'
 import { RunProgressBar } from '@/runs/RunProgressBar'
@@ -45,6 +46,7 @@ export function JobsPage() {
   const jobs = useJobs()
   const agents = useAgents({})
   const destinations = useDestinations()
+  const instances = useDatabaseInstances()
   const runs = useRuns({}, 200)
   const [params, setParams] = useSearchParams()
   const [editing, setEditing] = useState<BackupJob | 'new' | null>(() =>
@@ -53,7 +55,12 @@ export function JobsPage() {
   const [prefill] = useState<JobPrefill>(() => {
     const agentId = params.get('agent')
     const sources = params.getAll('source')
-    return { ...(agentId === null ? {} : { agentId }), sources }
+    return {
+      ...(agentId === null ? {} : { agentId }),
+      sources,
+      databases: params.getAll('database'),
+      compose: params.getAll('compose'),
+    }
   })
   const [deleting, setDeleting] = useState<BackupJob | null>(null)
   const [revealed, setRevealed] = useState<NewRepository | null>(null)
@@ -64,6 +71,10 @@ export function JobsPage() {
   )
 
   const agentName = useMemo(() => new Map((agents.data ?? []).map((a) => [a.id, a.name])), [agents.data])
+  const instanceName = useMemo(
+    () => new Map((instances.data ?? []).map((i) => [i.id, i.name])),
+    [instances.data],
+  )
   const destinationName = useMemo(
     () => new Map((destinations.data ?? []).map((d) => [d.id, d.name])),
     [destinations.data],
@@ -83,7 +94,7 @@ export function JobsPage() {
       setParams(
         (current) => {
           const next = new URLSearchParams(current)
-          for (const key of [newJobParam, 'agent', 'source']) next.delete(key)
+          for (const key of [newJobParam, 'agent', 'source', 'database', 'compose']) next.delete(key)
           return next
         },
         { replace: true },
@@ -168,6 +179,45 @@ export function JobsPage() {
                 <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
                   <dt className="text-muted-foreground">{t('jobs.fields.sources')}</dt>
                   <dd className="font-mono break-all">{sourcePaths(job.sources).join('  ')}</dd>
+                  {job.sources.some((s) => s.type === 'database') && (
+                    <>
+                      <dt className="text-muted-foreground">{t('jobs.fields.databases')}</dt>
+                      <dd data-testid="job-databases" className="font-mono break-all">
+                        {job.sources
+                          .flatMap((s) =>
+                            s.type === 'database'
+                              ? [
+                                  `${instanceName.get(s.instanceId) ?? t('jobs.unknownInstance')} : ${
+                                    s.databases.length === 0
+                                      ? t('jobs.typed.allDatabases')
+                                      : s.databases.join(', ')
+                                  }`,
+                                ]
+                              : [],
+                          )
+                          .join('  ')}
+                      </dd>
+                    </>
+                  )}
+                  {job.sources.some((s) => s.type === 'compose') && (
+                    <>
+                      <dt className="text-muted-foreground">{t('jobs.fields.compose')}</dt>
+                      <dd data-testid="job-compose" className="font-mono break-all">
+                        {job.sources.flatMap((s) => (s.type === 'compose' ? [s.project] : [])).join('  ')}
+                      </dd>
+                    </>
+                  )}
+                  {job.dockerConsistency !== null && job.dockerConsistency !== undefined && (
+                    <>
+                      <dt className="text-muted-foreground">{t('jobs.fields.consistency')}</dt>
+                      <dd data-testid="job-consistency">
+                        {t('jobs.typed.consistencySummary', {
+                          project: job.dockerConsistency.project,
+                          seconds: job.dockerConsistency.maxStopSeconds,
+                        })}
+                      </dd>
+                    </>
+                  )}
                   <dt className="text-muted-foreground">{t('jobs.fields.schedule')}</dt>
                   <dd data-testid="job-schedule">{scheduleSummary(t, job.schedule)}</dd>
                   {job.nextRunAt !== null && job.schedule !== null && (

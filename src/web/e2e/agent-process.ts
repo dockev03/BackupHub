@@ -79,6 +79,8 @@ export function startAgent(options: {
   root: string
   /** Absolute paths of restic and rclone (the stand-ins of `createFakeTools`), else the agent finds none. */
   tools?: { restic: string; rclone: string }
+  /** The stand-in of `createFakeDocker`: turns the Docker integration on (discovery, exec, stop and start). */
+  docker?: { path: string }
 }): RunningAgent {
   if (process.env.E2E_NO_BUILD !== '1') {
     execFileSync('dotnet', ['build', agentProject, '--configuration', 'Release', '--nologo', '-v', 'q'], {
@@ -99,6 +101,11 @@ export function startAgent(options: {
       ...(options.tools === undefined
         ? {}
         : { resticPath: options.tools.restic, rclonePath: options.tools.rclone }),
+      ...(options.docker === undefined
+        ? {}
+        : {
+            docker: { enabled: true, path: options.docker.path, allowExec: true, allowStopContainers: true },
+          }),
     }),
   )
   chmodSync(home, 0o755)
@@ -181,6 +188,71 @@ exit 0
     rclone,
     setDuration: (seconds) => {
       writeFileSync(durationFile, `${String(seconds)}\n`)
+    },
+  }
+}
+
+/** The id of the only container of `createFakeDocker`. */
+export const fakeContainerId = 'a'.repeat(64)
+
+/**
+ * A stand-in for the `docker` CLI: one MariaDB container, `shop-db`, of the Compose project `shop` (whose folder is
+ * `composeDir`), with a root password in its environment (its value only ever printed for the credentials template,
+ * as the real daemon does). `exec` answers the fixed queries of a restore; while `hold(true)` is on, the import of a
+ * dump waits, so a test can cancel it. Every call is appended to a log the test reads back. Shell builtins and
+ * absolute paths only: the agent starts it with an empty environment.
+ */
+export function createFakeDocker(composeDir: string): {
+  path: string
+  calls: () => string[]
+  hold: (on: boolean) => void
+} {
+  const dir = mkdtempSync(join(tmpdir(), 'e2e-docker-'))
+  const docker = join(dir, 'docker')
+  const log = join(dir, 'calls.log')
+  const holdFile = join(dir, 'hold')
+  writeFileSync(log, '')
+  writeFileSync(
+    docker,
+    `#!/bin/sh
+echo "$*" >> "\${0%/*}/calls.log"
+case "$1" in
+  version) echo "29.0.1"; exit 0 ;;
+  ps) echo "${fakeContainerId}"; exit 0 ;;
+  stop|start) exit 0 ;;
+  inspect)
+    case "$*" in
+      *'[{{json .Id}}'*)
+        printf '["%s","/shop-db","mariadb:11.4","shop","%s",{"3306/tcp":{}},["MARIADB_ROOT_PASSWORD"]]\\n' "${fakeContainerId}" "${composeDir}"
+        exit 0 ;;
+      *) printf '"MARIADB_ROOT_PASSWORD=e2e-root-pw"\\n'; exit 0 ;;
+    esac ;;
+  exec)
+    case "$*" in
+      *'SHOW DATABASES'*) echo shop; exit 0 ;;
+      *'CREATE DATABASE'*) exit 0 ;;
+      *'--binary-mode'*)
+        /bin/cat > /dev/null
+        [ -e "\${0%/*}/hold" ] && /bin/sleep 120
+        exit 0 ;;
+    esac
+    exit 0 ;;
+esac
+exit 0
+`,
+  )
+  chmodSync(docker, 0o755)
+  chmodSync(log, 0o666)
+  chmodSync(dir, 0o755)
+  return {
+    path: docker,
+    calls: () =>
+      readFileSync(log, 'utf8')
+        .split('\n')
+        .filter((line) => line !== ''),
+    hold: (on) => {
+      if (on) writeFileSync(holdFile, '')
+      else rmSync(holdFile, { force: true })
     },
   }
 }

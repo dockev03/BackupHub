@@ -1,6 +1,13 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { agentRunsAsRoot, createFakeTools, createFixtures, startAgent } from './agent-process.ts'
+import {
+  agentRunsAsRoot,
+  createFakeDocker,
+  createFakeTools,
+  createFixtures,
+  startAgent,
+} from './agent-process.ts'
 import { freshTotpCode } from './totp.ts'
 
 // A real server, a real database, the built front. The scenarios build on each other (one account, created once by
@@ -690,4 +697,219 @@ test('jobs and runs: a job with an upload limit, run now, live progress, cancel,
   await expect(table).toContainText('Exécution lancée')
   await expect(table).toContainText("Annulation d'exécution demandée")
   await expect(page.locator('body')).not.toContainText('GOCSPX-jobs-secret')
+})
+
+test('docker and databases: discovery, a database job with Compose and a stop, restores, cancellation and the manual procedure', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+  const apiInFlight = trackApiRequests(page)
+
+  // A real agent with stand-ins for restic, rclone and docker (one MariaDB container of the Compose project `shop`).
+  const root = createFixtures(2)
+  const composeDir = join(root, 'shop')
+  mkdirSync(composeDir)
+  writeFileSync(join(composeDir, 'compose.yaml'), 'services: {}\n')
+  chmodSync(composeDir, 0o755)
+  const tools = createFakeTools()
+  tools.setDuration(2)
+  const docker = createFakeDocker(composeDir)
+  await page.getByRole('link', { name: 'Agents' }).click()
+  await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+  await wizard.getByLabel('Libellé du jeton').fill('Docker E2E')
+  await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+  await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+  const text = await wizard.getByTestId('install-command').innerText()
+  const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+  const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+  const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+  expect(token && fingerprint && server).toBeTruthy()
+  const agent = startAgent({
+    serverUrl: server ?? '',
+    caFingerprint: fingerprint ?? '',
+    token: token ?? '',
+    root,
+    tools,
+    docker,
+  })
+  try {
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    // Several agents run on this machine: a name of its own tells them apart.
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill('agent-docker')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name: 'agent-docker' })).toBeVisible()
+
+    // Docker tab (F02): nothing is discovered until an administrator asks.
+    await page.getByRole('tab', { name: 'Docker' }).click()
+    const empty = page.getByTestId('docker-empty')
+    await expect(empty).toContainText('docker.enabled')
+    await shot('bases-1-docker-vide')
+    await empty.getByRole('button', { name: 'Lancer la découverte' }).click()
+    const container = page.getByTestId('docker-container')
+    await expect(container).toHaveCount(1, { timeout: 30_000 })
+    await expect(container).toContainText('shop-db')
+    await expect(container).toContainText('MariaDB')
+    await expect(container).toContainText('Détectés')
+    await expect(page.getByTestId('docker-project')).toContainText(composeDir)
+    // No value of the container's environment is on the page.
+    await expect(page.locator('body')).not.toContainText('e2e-root-pw')
+    await page.waitForTimeout(900) // the cards' entrance animation
+    await shot('bases-2-docker-decouverte')
+
+    // "Back up this database": the instance is created in one click, then the job editor opens with it.
+    await container.getByRole('button', { name: 'Sauvegarder la base du conteneur shop-db' }).click()
+    const editor = page.getByRole('dialog', { name: 'Nouveau job' })
+    await expect(editor.getByLabel('Instance de la source de base 1')).toHaveValue(/.+/, { timeout: 15_000 })
+    await editor.getByLabel('Nom', { exact: true }).fill('Bases E2E')
+    await editor.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await editor.getByLabel('Bases de la source 1 (vide : toutes)').fill('shop')
+    await editor.getByRole('button', { name: 'Ajouter un projet Compose' }).click()
+    await editor.getByLabel('Projet de la source Compose 1').selectOption('shop')
+    await editor.getByLabel('Arrêter un projet Compose pendant la sauvegarde').check()
+    await editor.getByLabel('Projet à arrêter').selectOption('shop')
+    await editor.getByLabel('Durée d’arrêt maximale (secondes)').fill('120')
+    await editor.getByTestId('database-sources').scrollIntoViewIfNeeded()
+    await shot('bases-3-editeur-sources-typees')
+    await editor.getByTestId('docker-consistency').scrollIntoViewIfNeeded()
+    await shot('bases-4-editeur-coherence-docker')
+    await editor.getByRole('button', { name: 'Créer le job' }).click()
+    await page
+      .getByRole('dialog', { name: 'Mot de passe du dépôt' })
+      .getByRole('button', { name: 'Je l’ai noté' })
+      .click()
+
+    const card = page.getByTestId('job-card').filter({ hasText: 'Bases E2E' })
+    await expect(card.getByTestId('job-databases')).toContainText('shop-db : shop')
+    await expect(card.getByTestId('job-compose')).toHaveText('shop')
+    await expect(card.getByTestId('job-consistency')).toContainText('Arrête « shop » (au plus 120 s)')
+    await page.waitForTimeout(900)
+    await shot('bases-5-job-liste')
+
+    // Run now: the database is dumped first, the project stopped for the files, then started again.
+    await card.getByRole('button', { name: 'Exécuter maintenant le job Bases E2E' }).click()
+    await page.getByRole('link', { name: 'Exécutions' }).click()
+    await expect(page.getByTestId('run-row').first().getByText('Réussie')).toBeVisible({ timeout: 60_000 })
+    const calls = docker.calls()
+    const stop = calls.findIndex((c) => c.startsWith('stop'))
+    const start = calls.findIndex((c) => c.startsWith('start'))
+    expect(stop, calls.join('\n')).toBeGreaterThanOrEqual(0)
+    expect(start, calls.join('\n')).toBeGreaterThan(stop)
+
+    // Databases page: the instance reads the container's credentials; none is stored on the server.
+    await page.getByRole('link', { name: 'Bases', exact: true }).click()
+    const instance = page.getByTestId('database-card').filter({ hasText: 'shop-db' })
+    await expect(instance.getByTestId('database-credentials')).toContainText('Lus dans le conteneur')
+    await expect(page.locator('body')).not.toContainText('e2e-root-pw')
+    await page.waitForTimeout(900)
+    await shot('bases-6-page-bases')
+
+    // The dashboard counts the instance.
+    await page.getByRole('link', { name: 'Tableau de bord' }).click()
+    await expect(page.getByTestId('databases-chip')).toBeVisible()
+    await expect(page.getByLabel('Bases : 1 en ligne sur 1')).toBeVisible()
+    await expect.poll(apiInFlight).toBe(0)
+    await page.waitForTimeout(1500)
+    await shot('bases-7-tableau-de-bord')
+
+    // Restore into a NEW database (the default): nothing is overwritten.
+    await page.getByRole('link', { name: 'Bases', exact: true }).click()
+    await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
+    const dialog = page.getByRole('dialog', { name: /Restaurer une base de/ })
+    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await expect(dialog.getByLabel('Nom de la base cible (facultatif)')).toHaveAttribute(
+      'placeholder',
+      /^shop_restore_\d{8}$/,
+    )
+    await shot('bases-8-restauration-nouvelle-base')
+    await dialog.getByRole('button', { name: 'Restaurer dans une nouvelle base' }).click()
+    const progress = dialog.getByTestId('restore-progress')
+    await expect(progress).toContainText('Réussie', { timeout: 60_000 })
+    await expect(progress).toContainText(/shop → shop_restore_\d{8}/)
+    await shot('bases-9-restauration-reussie')
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+
+    // Overwriting needs the name typed again and the current authenticator code: a wrong one is refused.
+    await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
+    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await dialog.getByRole('radio', { name: /Par-dessus une base existante/ }).click()
+    await dialog.getByLabel('Base à écraser').fill('shop')
+    await dialog.getByLabel('Retapez le nom de la base à écraser').fill('shop')
+    await dialog.getByLabel('Code de l’application d’authentification').fill('000000')
+    await dialog.getByTestId('overwrite-confirmation').scrollIntoViewIfNeeded()
+    await shot('bases-10-ecrasement-confirmation')
+    await dialog.getByRole('button', { name: 'Écraser la base' }).click()
+    await expect(dialog.getByRole('alert').filter({ hasText: 'Code invalide' })).toBeVisible()
+    await dialog
+      .getByLabel('Code de l’application d’authentification')
+      .fill(await freshTotpCode(account.sharedKey))
+    await dialog.getByRole('button', { name: 'Écraser la base' }).click()
+    await expect(dialog.getByTestId('restore-progress')).toContainText('Réussie', { timeout: 60_000 })
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+
+    // A restore in progress can be cancelled (the import is held until then).
+    docker.hold(true)
+    await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
+    await expect(dialog.getByLabel('Base à restaurer')).toHaveValue('shop')
+    await dialog.getByRole('button', { name: 'Restaurer dans une nouvelle base' }).click()
+    await expect(dialog.getByTestId('restore-progress')).toContainText('En cours', { timeout: 60_000 })
+    await shot('bases-11-restauration-en-cours')
+    await dialog.getByRole('button', { name: 'Annuler la restauration' }).click()
+    await expect(dialog.getByTestId('restore-progress')).toContainText('Annulée', { timeout: 60_000 })
+    docker.hold(false)
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+    const history = page.getByTestId('restore-row')
+    await expect(history).toHaveCount(3)
+    await expect(history.filter({ hasText: 'Annulée' })).toHaveCount(1)
+    await expect(history.filter({ hasText: 'Écrasement d’une base existante' })).toHaveCount(1)
+    await page.waitForTimeout(900)
+    await shot('bases-12-historique-restaurations')
+
+    // Redis is restored by hand: the procedure replaces the form.
+    await page.getByRole('button', { name: 'Nouvelle instance' }).click()
+    const creation = page.getByRole('dialog', { name: 'Nouvelle instance de base de données' })
+    await creation.getByLabel('Agent').selectOption({ label: 'agent-docker' })
+    await creation.getByLabel('Nom', { exact: true }).fill('cache')
+    await creation.getByLabel('Moteur').selectOption('redis')
+    await shot('bases-13-nouvelle-instance')
+    await creation.getByRole('button', { name: 'Créer l’instance' }).click()
+    await expect(page.getByTestId('database-card').filter({ hasText: 'cache' })).toBeVisible()
+    await page.getByRole('button', { name: 'Restaurer une base de cache' }).click()
+    const manual = page.getByTestId('manual-restore')
+    await expect(manual).toContainText('--tag bh-db:cache/_all')
+    await shot('bases-14-procedure-manuelle-redis')
+    await page.getByRole('dialog').getByRole('button', { name: 'Fermer' }).click()
+
+    // Dark theme.
+    await page.getByRole('button', { name: 'Thème sombre' }).click()
+    await instance.getByRole('button', { name: 'Restaurer une base de shop-db' }).click()
+    await dialog.getByRole('radio', { name: /Par-dessus une base existante/ }).click()
+    await dialog.getByTestId('overwrite-confirmation').scrollIntoViewIfNeeded()
+    await shot('bases-15-ecrasement-sombre')
+    await dialog.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await page.waitForTimeout(900)
+    await shot('bases-16-page-bases-sombre')
+    await page.getByRole('button', { name: 'Thème clair' }).click()
+  } catch (error) {
+    console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    console.log(`--- docker calls ---\n${docker.calls().join('\n')}`)
+    throw error
+  } finally {
+    docker.hold(false)
+    agent.cleanup()
+  }
+
+  // The requests, the confirmations and the cancellation were audited; no secret appears.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Instance de base de données créée')
+  await expect(table).toContainText('Restauration de base demandée')
+  await expect(table).toContainText('Annulation de restauration de base demandée')
+  await expect(page.locator('body')).not.toContainText('e2e-root-pw')
 })

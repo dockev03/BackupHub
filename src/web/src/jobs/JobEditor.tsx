@@ -4,7 +4,9 @@ import { ApiError } from '@/api/client'
 import { useAgent, useAgents } from '@/agents/agentsApi'
 import { primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
 import { Dialog } from '@/components/ui/dialog'
+import { useDatabaseInstances } from '@/databases/databasesApi'
 import { useDestinations } from '@/destinations/destinationsApi'
+import { isNotDiscovered, useDockerDiscovery } from '@/docker/dockerApi'
 import { cn } from '@/lib/utils'
 import { Field, FormMessage, inputClass } from '@/pages/auth/fields'
 import { BandwidthEditor } from './BandwidthEditor'
@@ -14,7 +16,6 @@ import { toAlertsDraft, toAlertsRequest, validateAlerts, type AlertsDraft } from
 import { toDraft, toRequest, validateBandwidth, type BandwidthDraft } from './bandwidth'
 import { jobLimits, lines, validateJob } from './jobRules'
 import {
-  otherSources,
   pathSources,
   sourcePaths,
   useCreateJob,
@@ -36,10 +37,29 @@ import {
   type ScheduleDraft,
 } from './schedule'
 import { RetentionEditor, ScheduleEditor } from './ScheduleEditor'
+import { TypedSourcesEditor } from './TypedSourcesEditor'
+import {
+  newComposeDraft,
+  newDatabaseDraft,
+  toComposeDrafts,
+  toComposeSources,
+  toConsistencyDraft,
+  toConsistencyRequest,
+  toDatabaseDrafts,
+  toDatabaseSources,
+  validateTypedSources,
+  type ComposeDraft,
+  type ConsistencyDraft,
+  type DatabaseDraft,
+} from './typedSources'
 
 export interface JobPrefill {
   agentId?: string
   sources?: string[]
+  /** Ids of database instances of the agent (the Docker tab's "Back up this database"). */
+  databases?: string[]
+  /** Compose projects of the agent's last discovery. */
+  compose?: string[]
 }
 
 /** The codes of the API a job write can answer with; any other answer gets the generic text. */
@@ -51,6 +71,8 @@ const knownCodes = [
   'destination_not_connected',
   'source_outside_roots',
   'hook_unknown',
+  'database_instance_unknown',
+  'compose_project_unknown',
 ] as const
 
 const sourceIssues = ['sources', 'sourceRelative', 'tooManySources'] as const
@@ -106,6 +128,15 @@ export function JobEditor({
   const [sources, setSources] = useState(
     (job === undefined ? (prefill?.sources ?? []) : sourcePaths(job.sources)).join('\n'),
   )
+  const [databases, setDatabases] = useState<DatabaseDraft[]>(() =>
+    job === undefined ? (prefill?.databases ?? []).map(newDatabaseDraft) : toDatabaseDrafts(job.sources),
+  )
+  const [compose, setCompose] = useState<ComposeDraft[]>(() =>
+    job === undefined ? (prefill?.compose ?? []).map(newComposeDraft) : toComposeDrafts(job.sources),
+  )
+  const [consistency, setConsistency] = useState<ConsistencyDraft | null>(() =>
+    toConsistencyDraft(job?.dockerConsistency),
+  )
   const [excludes, setExcludes] = useState((job?.excludes ?? []).join('\n'))
   const [bandwidth, setBandwidth] = useState<BandwidthDraft>(() => toDraft(job?.bandwidth ?? null))
   const [schedule, setSchedule] = useState<ScheduleDraft>(() =>
@@ -119,13 +150,22 @@ export function JobEditor({
   const [alerts, setAlerts] = useState<AlertsDraft>(() => toAlertsDraft(job?.alerts ?? defaultAlerts))
   const [submitted, setSubmitted] = useState(false)
   const agent = useAgent(agentId === '' ? undefined : agentId)
+  const allInstances = useDatabaseInstances()
+  const discovery = useDockerDiscovery(agentId === '' ? undefined : agentId)
+  const instances = useMemo(
+    () => (allInstances.data ?? []).filter((i) => i.agentId === agentId),
+    [allInstances.data, agentId],
+  )
 
   const sourceList = useMemo(() => lines(sources), [sources])
   const excludeList = useMemo(() => lines(excludes), [excludes])
-  // Database and Compose sources, and the Compose project to stop, are not edited here yet (06e): they are sent back
-  // as they are.
-  const kept = useMemo(() => (job === undefined ? [] : otherSources(job.sources)), [job])
-  const jobIssues = validateJob(name, sourceList, excludeList, kept.length)
+  const jobIssues = validateJob(name, sourceList, excludeList, databases.length + compose.length)
+  const typedIssues = validateTypedSources(
+    databases,
+    compose,
+    consistency,
+    (id) => instances.find((i) => i.id === id)?.engine,
+  )
   const bandwidthIssues = validateBandwidth(bandwidth)
   const scheduleIssues = validateSchedule(schedule)
   const retentionIssues = validateRetention(retention)
@@ -133,6 +173,7 @@ export function JobEditor({
   const missingTarget = job === undefined && (agentId === '' || destinationId === '')
   const invalid =
     jobIssues.length > 0 ||
+    typedIssues.length > 0 ||
     bandwidthIssues.length > 0 ||
     scheduleIssues.length > 0 ||
     retentionIssues.length > 0 ||
@@ -153,14 +194,14 @@ export function JobEditor({
     const fields = {
       name: name.trim(),
       enabled,
-      sources: [...pathSources(sourceList), ...kept],
+      sources: [...pathSources(sourceList), ...toDatabaseSources(databases), ...toComposeSources(compose)],
       excludes: excludeList,
       bandwidth: toRequest(bandwidth),
       schedule: toScheduleRequest(schedule),
       retention: toRetentionRequest(retention),
       hooks,
       alerts: toAlertsRequest(alerts),
-      dockerConsistency: job?.dockerConsistency ?? null,
+      dockerConsistency: toConsistencyRequest(consistency),
     }
     if (job === undefined) {
       create.mutate({ ...fields, agentId, destinationId }, { onSuccess: onCreated })
@@ -210,6 +251,10 @@ export function JobEditor({
               disabled={job !== undefined}
               onChange={(event) => {
                 setAgentId(event.target.value)
+                // Instances and Compose projects belong to an agent.
+                setDatabases([])
+                setCompose([])
+                setConsistency(null)
               }}
             >
               <option value="">{t('jobs.editor.chooseAgent')}</option>
@@ -279,6 +324,19 @@ export function JobEditor({
               ),
           )}
         </div>
+        <TypedSourcesEditor
+          agentId={agentId}
+          instances={instances}
+          discovery={discovery.data}
+          discoveryMissing={isNotDiscovered(discovery.error)}
+          databases={databases}
+          compose={compose}
+          consistency={consistency}
+          issues={submitted ? typedIssues : []}
+          onDatabases={setDatabases}
+          onCompose={setCompose}
+          onConsistency={setConsistency}
+        />
         <div className="flex flex-col gap-1.5">
           <label htmlFor={ids.excludes} className="text-sm font-medium">
             {t('jobs.fields.excludes')}

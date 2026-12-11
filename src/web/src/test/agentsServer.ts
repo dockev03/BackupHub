@@ -11,10 +11,11 @@ import type { Destination, OAuthAvailability, StorageOverview } from '@/destinat
 import type { BackupJob } from '@/jobs/jobsApi'
 import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
+import { emptyDatabasesState, handleDatabases, type FakeDatabasesState } from './databasesServer'
 import { respond, stubApi, type RecordedCall } from './renderApp'
 
 /** A tiny in-memory server for the agents endpoints (list, detail, rename, revoke, labels, enrollment tokens). */
-export interface FakeAgentsServer {
+export interface FakeAgentsServer extends FakeDatabasesState {
   role: 'Admin' | 'Viewer'
   agents: AgentDetail[]
   groups: AgentLabel[]
@@ -174,6 +175,7 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
     storage: { warningPercent: 85, trendDays: 30, destinations: [] },
     refreshErrors: {},
+    ...emptyDatabasesState(),
     ...overrides,
   }
 }
@@ -254,6 +256,9 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
         nextPageToken: next < all.length ? String(next) : null,
       })
     }
+
+    const databasesHandled = handleDatabases(server, method, path, params, body)
+    if (databasesHandled !== undefined) return databasesHandled
 
     const jobsHandled = handleJobs(server, method, path, params, body)
     if (jobsHandled !== undefined) return jobsHandled

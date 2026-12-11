@@ -15,7 +15,7 @@ export type JobIssue =
 /** Absolute POSIX path or drive path; the agent and the server check the rest (roots, canonical form). */
 const absolutePath = /^(\/|[A-Za-z]:[\\/])/
 
-/** @param otherSources Sources of another kind kept with the paths (databases): they count in the limits. */
+/** @param otherSources Sources of another kind next to the paths (databases, Compose projects): they count in the limits. */
 export function validateJob(
   name: string,
   sources: string[],

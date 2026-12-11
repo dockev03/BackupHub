@@ -7,7 +7,8 @@
     "runs": "Runs",
     "destinations": "Destinations",
     "audit": "Audit",
-    "settings": "Settings"
+    "settings": "Settings",
+    "databases": "Databases"
   },
   "actions": {
     "notifications": "Notifications",
@@ -432,7 +433,8 @@
       "DatabaseInstanceDeleted": "Database instance deleted",
       "DatabaseRestoreRequested": "Database restore requested",
       "DatabaseRestoreFinished": "Database restore finished",
-      "RestoreSecretsIssued": "Restore secrets issued to an agent"
+      "RestoreSecretsIssued": "Restore secrets issued to an agent",
+      "DatabaseRestoreCancelRequested": "Database restore cancellation requested"
     },
     "total_one": "{{count}} event"
   },
@@ -524,7 +526,8 @@
       "tabsLabel": "Agent sections",
       "tabs": {
         "overview": "Overview",
-        "files": "Files"
+        "files": "Files",
+        "docker": "Docker"
       }
     },
     "labels": {
@@ -836,7 +839,10 @@
       "bandwidth": "Upload limit",
       "schedule": "Schedule",
       "nextRun": "Next run",
-      "retention": "Retention"
+      "retention": "Retention",
+      "databases": "Databases",
+      "compose": "Compose projects",
+      "consistency": "Docker consistency"
     },
     "actions": {
       "run": "Run now",
@@ -892,7 +898,19 @@
         "destination_not_found": "This destination does not exist.",
         "destination_not_connected": "This destination has no token yet: authorize it first.",
         "source_outside_roots": "A source is outside the agent's allowed folders.",
-        "hook_unknown": "A hook is not declared in this agent’s agent.json."
+        "hook_unknown": "A hook is not declared in this agent’s agent.json.",
+        "database_instance_unknown": "A database instance does not exist, or belongs to another agent than the job's.",
+        "compose_project_unknown": "A Compose project is missing from the agent's last discovery, has no known folder or lies outside the allowed folders: run the discovery again in the Docker tab."
+      },
+      "typed": {
+        "databaseInstance": "Choose an instance for each database source.",
+        "databaseDuplicate": "An instance can appear once: list its databases in a single source.",
+        "databaseName": "A database name holds only letters, digits, “_”, “$” and “-”, and starts with neither “-” nor “_” (64 characters at most).",
+        "databaseWhole": "Redis and SQLite are backed up whole: no list of databases.",
+        "composeProject": "Choose a Compose project for each source.",
+        "composeDuplicate": "A project can appear once.",
+        "consistencyProject": "Choose the project to stop during the backup.",
+        "consistencySeconds": "The longest stop goes from {{min}} to {{max}} seconds."
       }
     },
     "days": {
@@ -1066,6 +1084,37 @@
       "lateInvalid": "Enter a number of hours between 1 and 8760.",
       "help": "A job is late when it has not succeeded within this delay. One late e-mail is sent, then a recovery e-mail on the next success.",
       "noRecipient": "No recipient: no e-mail will be sent."
+    },
+    "unknownInstance": "Unknown instance",
+    "typed": {
+      "databasesTitle": "Databases",
+      "databasesHelp": "One snapshot per database, streamed: no temporary file. Leave the list empty to back up every database of the instance.",
+      "addDatabase": "Add a database source",
+      "noInstances": "No database instance for this agent.",
+      "openDatabases": "Open the Databases page",
+      "chooseInstance": "Choose an instance",
+      "instanceN": "Instance of database source {{n}}",
+      "databaseNamesN": "Databases of source {{n}} (empty: all)",
+      "databaseNamesPlaceholder": "shop, crm (empty: every database)",
+      "wholeInstance": "This instance is backed up whole, as a single snapshot.",
+      "allDatabases": "all databases",
+      "removeDatabase": "Remove database source {{n}}",
+      "composeTitle": "Docker Compose projects",
+      "composeHelp": "Backs up the project's folder (configuration files). .env files are included by default: restic encrypts the data.",
+      "addCompose": "Add a Compose project",
+      "chooseProject": "Choose a project",
+      "projectN": "Project of Compose source {{n}}",
+      "includeEnv": "Include .env files (source {{n}})",
+      "removeCompose": "Remove Compose source {{n}}",
+      "notDiscovered": "No Docker discovery for this agent: run it first.",
+      "openDockerTab": "Open the Docker tab",
+      "consistencyTitle": "Docker consistency",
+      "consistencyEnable": "Stop a Compose project during the backup",
+      "consistencyHelp": "The project's containers are stopped, then started again in every case (success, failure or cancellation). A streamed database backup is preferable when it is enough: it stops nothing.",
+      "consistencyProject": "Project to stop",
+      "consistencySeconds": "Longest stop (seconds)",
+      "consistencySecondsHelp": "From {{min}} to {{max}} seconds. Beyond it, the containers start again and the run fails.",
+      "consistencySummary": "Stops “{{project}}” (at most {{seconds}} s)"
     }
   },
   "runs": {
@@ -1215,7 +1264,8 @@
     },
     "health": {
       "platform": "{{os}}: {{online}} online of {{total}}",
-      "failedAt": "Last failure {{when}}"
+      "failedAt": "Last failure {{when}}",
+      "databases": "Databases: {{online}} online of {{total}}"
     },
     "os": {
       "linux": "Linux",
@@ -1234,6 +1284,266 @@
     },
     "storage": {
       "noQuota": "No quota measured yet."
+    }
+  },
+  "docker": {
+    "loading": "Loading the Docker discovery...",
+    "failed": "The last discovery could not be loaded.",
+    "notDiscovered": "The agent has not been asked yet. The discovery lists database containers and Compose projects. It needs the Docker integration enabled in the agent's local configuration (docker.enabled): the server cannot enable it.",
+    "discover": "Run the discovery",
+    "rediscover": "Run the discovery again",
+    "discovering": "Discovery in progress...",
+    "summary": "Docker {{version}} · discovered {{when}}",
+    "truncated": "The agent truncated the list.",
+    "errors": {
+      "docker_disabled": "The Docker integration is disabled in the agent's local configuration (docker.enabled).",
+      "agent_offline": "The agent is offline.",
+      "agent_timeout": "The agent did not answer in time.",
+      "agent_busy": "The agent is busy: try again in a moment.",
+      "docker_error": "Docker could not be queried on the agent.",
+      "name_taken": "An instance of this agent already has this container's name: rename it in the Databases page.",
+      "container_not_discovered": "This container is no longer in the last discovery: run it again.",
+      "engine_not_supported": "This container's engine cannot be backed up yet.",
+      "agent_revoked": "This agent is revoked.",
+      "generic": "The operation failed."
+    },
+    "containers": {
+      "title": "Database containers",
+      "none": "No database container is running.",
+      "columns": {
+        "name": "Container",
+        "image": "Image",
+        "engine": "Engine",
+        "project": "Compose project",
+        "port": "Port",
+        "credentials": "Credentials",
+        "actions": "Actions"
+      },
+      "credentialsYes": "Detected",
+      "credentialsNo": "Not usable",
+      "instance": "Instance “{{name}}”",
+      "backUp": "Back up this database",
+      "backUpNamed": "Back up the database of container {{name}}",
+      "hint": "Only the names of environment variables leave the agent, never their values. With detected credentials, the instance reads them in the container when it dumps: no password is stored on the server."
+    },
+    "projects": {
+      "title": "Docker Compose projects",
+      "none": "No Compose project found.",
+      "noFolder": "Unknown folder",
+      "running_one": "{{count}} container running",
+      "running_other": "{{count}} containers running",
+      "backUp": "Back up this project",
+      "backUpNamed": "Back up project {{name}}"
+    }
+  },
+  "databases": {
+    "title": "Databases",
+    "intro": "The engines your agents can stream-backup: MariaDB, MySQL, PostgreSQL, MongoDB, Redis and SQLite. An instance describes how the agent reaches the engine; jobs pick their databases in it.",
+    "loading": "Loading databases...",
+    "failed": "The database instances could not be loaded.",
+    "empty": "No instance yet. Create one here, or in one click from an agent's Docker tab.",
+    "add": "New instance",
+    "cancel": "Cancel",
+    "unknownAgent": "Unknown agent",
+    "unknownInstance": "Unknown instance",
+    "engines": {
+      "mariadb": "MariaDB",
+      "mysql": "MySQL",
+      "postgresql": "PostgreSQL",
+      "mongodb": "MongoDB",
+      "redis": "Redis",
+      "sqlite": "SQLite"
+    },
+    "modes": {
+      "dockerContainer": "Docker container",
+      "local": "Local (agent's host)",
+      "remote": "Remote (network)",
+      "file": "File"
+    },
+    "modeHelp": {
+      "dockerContainer": "The dump runs inside the container (docker exec), with the tools of its image. It needs a Docker discovery of the agent.",
+      "local": "The engine runs on the agent's host (socket, or 127.0.0.1 with a port). The engine's client must be installed on the host.",
+      "remote": "The engine is reachable over the network from the agent. The engine's client must be installed on the agent's host.",
+      "sqlite": "A SQLite file on the agent's host. It is copied consistently (sqlite3 .backup) into a private folder of the agent, deleted right after the upload."
+    },
+    "credentials": {
+      "container": "Read in the container when the dump runs",
+      "stored": "Stored password (user {{user}})",
+      "none": "No password (socket or passwordless access)"
+    },
+    "fields": {
+      "agent": "Agent",
+      "name": "Name",
+      "engine": "Engine",
+      "mode": "Access",
+      "container": "Container",
+      "host": "Host",
+      "port": "Port",
+      "username": "User",
+      "password": "Password",
+      "newPassword": "New password",
+      "removePassword": "Remove the stored password",
+      "credentialsFromContainer": "Use the container's credentials",
+      "filePath": "SQLite file path",
+      "target": "Access",
+      "composeProject": "Compose project",
+      "credentials": "Credentials",
+      "lastRestore": "Last restore"
+    },
+    "dialog": {
+      "createTitle": "New database instance",
+      "editTitle": "Edit the instance",
+      "create": "Create the instance",
+      "save": "Save",
+      "chooseAgent": "Choose an agent",
+      "chooseContainer": "Choose a container",
+      "noContainer": "No container of this engine in the agent's last discovery: run it in the Docker tab.",
+      "credentialsFromContainerHelp": "Recommended: the password never leaves the machine and is not stored on the server.",
+      "passwordHelp": "Encrypted with the tenant key, never shown again. Leave empty for passwordless access.",
+      "passwordKept": "A password is stored. Type a new one to replace it, or tick the removal.",
+      "readOnlyAdvice": "Tip: use a dedicated read-only account for backups.",
+      "filePathPlaceholder": "/var/lib/app/app.db",
+      "filePathHelp": "Absolute path on the agent's host, inside its allowed folders."
+    },
+    "errors": {
+      "agent": "Choose an agent.",
+      "name": "The name has 1 to {{max}} characters.",
+      "container": "Choose a container of the last discovery.",
+      "host": "Enter a host name or an IP address.",
+      "port": "The port goes from 1 to 65535.",
+      "username": "Letters, digits, “_”, “.”, “@” and “-” (63 characters at most), not starting with “-”.",
+      "usernameRequired": "A stored password needs the user it belongs to (except for Redis).",
+      "password": "The password has 1 to 1,024 characters.",
+      "filePath": "Enter the absolute path of the file (no “.” or “..”).",
+      "api": {
+        "generic": "The instance could not be saved.",
+        "invalid": "The server refused a field: check the input.",
+        "name_taken": "Another instance of this agent already has this name.",
+        "agent_not_found": "This agent does not exist.",
+        "agent_revoked": "This agent is revoked.",
+        "container_not_discovered": "This container is not in the agent's last discovery: run it again.",
+        "engine_not_supported": "This container's engine cannot be backed up yet."
+      }
+    },
+    "actions": {
+      "restore": "Restore",
+      "edit": "Edit",
+      "delete": "Delete",
+      "restoreNamed": "Restore a database of {{name}}",
+      "editNamed": "Edit {{name}}",
+      "deleteNamed": "Delete {{name}}"
+    },
+    "delete": {
+      "title": "Delete the instance",
+      "confirm": "Delete the instance “{{name}}”? The snapshots already made stay in the repository.",
+      "inUse": "Jobs use this instance: remove it from their sources before deleting it.",
+      "failed": "The instance could not be deleted.",
+      "submit": "Delete"
+    },
+    "restores": {
+      "title": "Recent restores",
+      "none": "No restore yet.",
+      "overwrite": "Overwrites an existing database"
+    },
+    "restore": {
+      "title": "Restore a database of “{{name}}”",
+      "intro": "Restores a database backed up by a job of the instance “{{name}}”. By default it is written into a new database: nothing is overwritten.",
+      "noJob": "No job backs up a database of this instance: add it to a job's sources first.",
+      "job": "Job (snapshot repository)",
+      "database": "Database to restore",
+      "databaseHelp": "The job backs up every database: type the name of the one to restore.",
+      "target": "Target instance",
+      "sameInstance": "the same instance",
+      "destination": "Destination",
+      "modeNew": "Into a new database (recommended)",
+      "modeNewHelp": "The content is restored next to the existing data.",
+      "modeOverwrite": "Over an existing database",
+      "modeOverwriteHelp": "Risky: needs the name typed again and the code of your authenticator app.",
+      "targetDatabase": "Target database name (optional)",
+      "targetDatabaseOverwrite": "Database to overwrite",
+      "targetDatabaseHelp": "Leave empty for the proposed name: <database>_restore_<YYYYMMDD>.",
+      "overwriteWarning": "The target database's content will be replaced by the snapshot's. For {{engine}}, objects missing from the snapshot are not all removed (see the documentation).",
+      "confirmName": "Type the name of the database to overwrite again",
+      "code": "Authenticator app code",
+      "codeHelp": "Six digits. A wrong code counts as a failed sign-in.",
+      "advanced": "Choose a specific snapshot (default: the latest)",
+      "snapshot": "Snapshot id",
+      "snapshotHelp": "8 to 64 hexadecimal digits, as restic shows them.",
+      "submit": "Restore into a new database",
+      "submitOverwrite": "Overwrite the database",
+      "cancel": "Cancel the restore",
+      "cancelFailed": "The cancellation could not be requested: the restore may have ended.",
+      "close": "Close",
+      "inProgress": "The restore is running on the agent. This window follows its progress.",
+      "done": "Database “{{database}}” restored ({{size}} in {{duration}}).",
+      "status": {
+        "pending": "Pending",
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "failed": "Failed",
+        "cancelled": "Cancelled",
+        "lost": "Lost"
+      },
+      "errors": {
+        "job": "No job backs up this instance.",
+        "database": "Enter a valid database name.",
+        "snapshot": "An id of 8 to 64 hexadecimal digits.",
+        "targetDatabase": "Invalid database name (letters, digits, “_”, “$” and “-”).",
+        "confirm": "The name typed again must be identical to the database to overwrite.",
+        "code": "Enter the six-digit code.",
+        "api": {
+          "generic": "The restore could not be requested.",
+          "invalid": "The server refused a value: check the input.",
+          "database_not_backed_up": "This job does not back up this database of this instance.",
+          "restore_target_not_found": "The target instance does not exist on the source's agent.",
+          "restore_engine_mismatch": "The target instance runs another engine than the source.",
+          "restore_not_supported": "This engine is restored by hand.",
+          "overwrite_required": "Restoring over the original database needs the overwrite option, with confirmation.",
+          "agent_revoked": "This agent is revoked.",
+          "run_in_progress": "The agent is already running a backup or a restore: try again when it ends.",
+          "agent_too_old": "This agent cannot restore databases: update it.",
+          "invalid_code": "Invalid code. Enter the current code of your authenticator app.",
+          "locked_out": "The account is locked: try again later.",
+          "agent_offline": "The agent is offline.",
+          "agent_timeout": "The agent did not answer in time.",
+          "agent_error": "The agent refused the request."
+        }
+      }
+    },
+    "manual": {
+      "title": "Restore “{{name}}” by hand",
+      "footer": "Automatic restore is not available for this engine. The commands above run on a machine that can reach the restic repository; replace <repository> with the job's one.",
+      "redis": {
+        "intro": "Redis does not reload an RDB file while it runs: the restore replaces its data file.",
+        "dump": {
+          "text": "Extract the RDB file from the instance's latest snapshot.",
+          "command": "restic -r <repository> dump --tag bh-db:{{instance}}/_all --target dump.rdb latest /redis/{{instance}}/_all.rdb"
+        },
+        "stop": {
+          "text": "Stop Redis."
+        },
+        "replace": {
+          "text": "Replace the dump.rdb file in Redis's data folder (the dir setting of its configuration), then start it again."
+        },
+        "aof": {
+          "text": "If AOF is on, turn it off for the first start, then turn it back on.",
+          "command": "CONFIG SET appendonly yes"
+        }
+      },
+      "sqlite": {
+        "intro": "Restoring a SQLite file would write on the agent's host: the restore stays manual.",
+        "dump": {
+          "text": "Extract the database from the latest snapshot into a new file.",
+          "command": "restic -r <repository> dump --tag bh-db:{{instance}}/main --target <new file> latest /sqlite/{{instance}}/main.sqlite"
+        },
+        "check": {
+          "text": "Check its integrity.",
+          "command": "sqlite3 <new file> \"PRAGMA integrity_check;\""
+        },
+        "replace": {
+          "text": "Replace the original file only with the application stopped, and delete its -wal and -shm files."
+        }
+      }
     }
   }
 }
