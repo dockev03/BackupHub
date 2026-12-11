@@ -6,6 +6,7 @@ import { ApiError } from '@/api/client'
 import { useMe } from '@/auth/session'
 import { Dialog } from '@/components/ui/dialog'
 import { Tabs } from '@/components/ui/tabs'
+import { DockerTab } from '@/docker/DockerTab'
 import { FilesTab, pathParam } from '@/files/FilesTab'
 import { pathStyle } from '@/files/paths'
 import { useSelection } from '@/files/selection/useSelection'
@@ -28,6 +29,7 @@ import { PresenceBadge } from './PresenceBadge'
 const tabParam = 'tab'
 const overviewTab = 'overview'
 const filesTab = 'files'
+const dockerTab = 'docker'
 
 /** Product names, the same in every language. */
 const toolNames = { restic: 'restic', rclone: 'rclone' } as const
@@ -77,7 +79,8 @@ function Detail({ detail }: { detail: AgentDetail }) {
   const selection = useSelection(pathStyle(summary.os))
   // Phones and tablets have no file tree to browse (UI.md): they sync on their own schedule.
   const canBrowse = summary.os !== 'android' && summary.os !== 'ios'
-  const tab = canBrowse && params.get(tabParam) === filesTab ? filesTab : overviewTab
+  const requested = params.get(tabParam)
+  const tab = canBrowse && (requested === filesTab || requested === dockerTab) ? requested : overviewTab
   const dateTime = new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })
   const revoked = summary.presence === 'Revoked'
   const os = [osName(summary.os, t), detail.osVersion].filter((part) => part !== '').join(' ')
@@ -132,6 +135,7 @@ function Detail({ detail }: { detail: AgentDetail }) {
             ? [
                 { id: overviewTab, label: t('agents.detail.tabs.overview') },
                 { id: filesTab, label: t('agents.detail.tabs.files') },
+                { id: dockerTab, label: t('agents.detail.tabs.docker') },
               ]
             : [{ id: overviewTab, label: t('agents.detail.tabs.overview') }]
         }
@@ -151,6 +155,8 @@ function Detail({ detail }: { detail: AgentDetail }) {
       >
         {tab === filesTab ? (
           <FilesTab agent={detail} selection={selection} />
+        ) : tab === dockerTab ? (
+          <DockerTab agentId={summary.id} isAdmin={isAdmin} />
         ) : (
           <div className="grid gap-4 min-[900px]:grid-cols-2">
             <Section title={t('agents.detail.info')}>

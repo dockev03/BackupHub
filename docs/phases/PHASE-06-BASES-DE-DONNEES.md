@@ -33,7 +33,7 @@ Sauvegarder et restaurer proprement les bases de données (sur l'hôte, en conte
 - Source `ComposeProject` : dossier du projet, `.env` inclus par défaut avec option d'exclusion.
 
 ### Front
-- Onglet « Docker » du détail agent, sélecteurs de sources typées dans l'éditeur de job, écran de restauration de base.
+- Onglet « Docker » du détail agent, sélecteurs de sources typées dans l'éditeur de job, page Bases (instances) et écran de restauration de base, annulation d'une restauration, pastille Bases du tableau de bord.
 
 ## Critères d'acceptation
 
@@ -55,7 +55,7 @@ Sauvegarder et restaurer proprement les bases de données (sur l'hôte, en conte
 | 06b | `RestoreDatabase` : `restic dump` vers l'outil du moteur, nouvelle base par défaut, écrasement avec nom saisi + TOTP + audit (F22) |
 | 06c | Arrêt du projet Compose pendant la sauvegarde avec redémarrage garanti (F04), source `ComposeProject` avec `.env` (F05) |
 | 06d | MongoDB, Redis, SQLite (F03) |
-| 06e | Front (onglet Docker, sources typées, instances, restauration, pastille Bases), E2E, tag `v0.6.0` |
+| 06e | Front (onglet Docker, sources typées, instances, restauration, annulation, pastille Bases), E2E, tag `v0.6.0` |
 
 Décisions du découpage (2026-12-11) :
 
@@ -119,3 +119,14 @@ Décisions du découpage (2026-12-11) :
 - Écart : un dump MongoDB en échec est rapporté avec un code de sortie neutre, pour qu'un code 12 du client ne soit pas lu comme « mauvais mot de passe du dépôt ».
 - Tests : domaine (`DatabaseInstanceTests`), agent (`MoreEnginesCommandsTests`, `MoreEnginesBackupTests` avec faux restic et faux clients, `RestoreCommandsTests`, `ChildProcessRunnerTests`), serveur (`DatabaseInstanceTests.SqliteAndRedis_AreSavedWhole_AndTheAgentGetsTheSqliteFile`), vrais moteurs (`RealMoreEnginesTests` : MongoDB 8.0 et Redis 7.4 par Testcontainers, `sqlite3` de l'hôte, vrai restic 0.20.0). La CI Linux installe `sqlite3` s'il manque. Images de test non distribuées : `mongo:8.0` (SSPL), `redis:7.4-alpine` (BSD-3, avant Redis 8).
 - À valider à la main : clients MongoDB, Redis et `sqlite3` sur l'hôte sous Windows 11 et macOS (emplacements par défaut, `databases.tools`), chemins SQLite Windows, Redis managé (droit `SYNC`), MongoDB avec un utilisateur authentifié sur une autre base que `admin` (non pris en charge, à documenter si besoin).
+
+### Notes de la sous-étape 6e
+
+- Décisions validées le 2026-12-11 : instances sur une page `/databases` (entrée « Bases » de la barre) ; l'annulation d'une restauration (renvoyée à 06e par 6b) et la pastille « Bases » du tableau de bord sont faites dans cette sous-étape, au-delà des 3 fonctionnalités, à la demande du propriétaire. Aucun nouveau paquet.
+- Serveur (petit) : `POST /api/v1/databases/restores/{restoreId}/cancel` (administrateur, `CancelRun` avec l'identifiant de la restauration, 202 une fois acquitté, 409 `restore_not_running`, audit `DatabaseRestoreCancelRequested`) ; `health.databases { total, online }` dans `GET /api/v1/dashboard` (instances des agents actifs). Tests : `DatabaseRestoreTests.Cancel_SendsCancelRun_ForARunningRestoreOnly_AndIsAudited`, `DashboardTests.TheKpis_AndTheHealth_AreExact`.
+- Front : `src/docker/` (`dockerApi`, `DockerTab`), `src/databases/` (`databasesApi`, `engines`, `instanceDraft`, `InstanceDialog`, `DatabasesPage`, `RestoreDialog`, `ManualRestore`, `RestoreStatusBadge`), `src/jobs/` (`typedSources`, `TypedSourcesEditor`, prérempli par `?new=1&agent=&database=&compose=`). Détail dans `DATABASES.md`, « Interface (06e) ».
+- Choix : la restauration par défaut va vers une **nouvelle base** ; l'écrasement n'est jamais préselectionné et le code TOTP est vidé après un refus ; les valeurs de variables d'environnement n'atteignent jamais l'écran ; les listes de bases d'une source se saisissent en texte (le serveur ne liste pas les bases d'une instance) ; les erreurs sont expliquées par leur `code`, jamais par le texte du serveur.
+- Tests : vitest (`DockerTab.test`, `DatabasesPage.test`, `RestoreDialog.test`, `TypedSources.test`, tableau de bord), E2E (`docker and databases`, faux `docker`, faux restic et rclone ; découverte, job avec base, Compose et arrêt, deux restaurations dont un écrasement avec vrai TOTP, annulation, procédure Redis, audit).
+- Reste hors périmètre : la légende Fichiers / Bases des prochaines exécutions du tableau de bord ; la liste des snapshots d'une base (phase 07).
+- À valider à la main : l'ensemble avec un vrai Docker et de vrais moteurs (agent Linux), puis Windows 11 et macOS.
+

@@ -162,4 +162,7 @@ public enum AuditAction
 
     /// <summary>An agent asked for a restore's secrets (granted, or refused with <c>Details.reason</c>). <c>Details.restoreId</c>.</summary>
     RestoreSecretsIssued,
+
+    /// <summary>A user asked to cancel a database restore; <c>Success</c> is the agent's acknowledgement. <c>Details.restoreId</c>, <c>Details.result</c>.</summary>
+    DatabaseRestoreCancelRequested,
 }

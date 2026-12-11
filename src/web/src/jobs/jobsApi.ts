@@ -37,14 +37,14 @@ export interface PathSource {
   path: string
 }
 
-/** Databases of an instance of the agent (06a-3); an empty list means all of them. Edited from 06e. */
+/** Databases of an instance of the agent (06a-3); an empty list means all of them. */
 export interface DatabaseSource {
   type: 'database'
   instanceId: string
   databases: string[]
 }
 
-/** The folder of a discovered Compose project (06c, F05), `.env` files included unless told otherwise. Edited from 06e. */
+/** The folder of a discovered Compose project (06c, F05), `.env` files included unless told otherwise. */
 export interface ComposeSource {
   type: 'compose'
   project: string
@@ -53,7 +53,7 @@ export interface ComposeSource {
 
 export type JobSource = PathSource | DatabaseSource | ComposeSource
 
-/** The Compose project a job stops while it backs up (06c, F04), and the longest stop in seconds. Edited from 06e. */
+/** The Compose project a job stops while it backs up (06c, F04), and the longest stop in seconds. */
 export interface DockerConsistency {
   project: string
   maxStopSeconds: number
@@ -62,11 +62,6 @@ export interface DockerConsistency {
 /** The paths of a job's path sources, in order. */
 export function sourcePaths(sources: readonly JobSource[]): string[] {
   return sources.flatMap((s) => (s.type === 'path' ? [s.path] : []))
-}
-
-/** The sources that are not paths: kept as they are when the paths are edited. */
-export function otherSources(sources: readonly JobSource[]): JobSource[] {
-  return sources.filter((s) => s.type !== 'path')
 }
 
 /** Path sources for a job request. */
@@ -121,7 +116,7 @@ export interface JobFields {
   retention: Retention
   hooks: JobHooks
   alerts: JobAlerts
-  /** Absent or null = the job stops nothing; sent back as it is until 06e edits it. */
+  /** Absent or null = the job stops nothing. */
   dockerConsistency?: DockerConsistency | null
 }
 

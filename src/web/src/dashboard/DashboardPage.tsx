@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpRight, LayoutGrid, Monitor, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, ArrowUpRight, Database, LayoutGrid, Monitor, type LucideIcon } from 'lucide-react'
 import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
@@ -178,6 +178,19 @@ function HealthCard({ data }: { data: Dashboard }) {
             })}
           />
         ))}
+        {health.databases.total > 0 && (
+          <Link to="/databases" data-testid="databases-chip">
+            <PlatformChip
+              icon={Database}
+              count={health.databases.total}
+              healthy={health.databases.online === health.databases.total}
+              label={t('dashboard.health.databases', {
+                online: health.databases.online,
+                total: health.databases.total,
+              })}
+            />
+          </Link>
+        )}
         {failure !== null && (
           <Link to={`/runs?job=${failure.jobId}&run=${failure.runId}`}>
             <ToastPill

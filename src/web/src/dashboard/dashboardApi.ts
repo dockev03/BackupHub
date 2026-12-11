@@ -20,6 +20,12 @@ export interface PlatformCount {
   online: number
 }
 
+/** Database instances of the active agents; `online` counts those whose agent is connected. */
+export interface DatabaseCount {
+  total: number
+  online: number
+}
+
 export interface LastFailure {
   runId: string
   jobId: string
@@ -35,6 +41,7 @@ export interface DashboardHealth {
   /** Percent, one decimal; null when no run ended in the period. */
   successRate7d: number | null
   platforms: PlatformCount[]
+  databases: DatabaseCount
   lastFailure: LastFailure | null
 }
 

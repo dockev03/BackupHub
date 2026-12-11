@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AgentDetailPage } from '@/agents/AgentDetailPage'
 import { AgentsPage } from '@/agents/AgentsPage'
+import { DatabasesPage } from '@/databases/DatabasesPage'
 import { JobsPage } from '@/jobs/JobsPage'
 import { RunsPage } from '@/runs/RunsPage'
 import { DestinationsPage } from '@/destinations/DestinationsPage'
@@ -85,6 +86,7 @@ export function AppRoutes() {
             <Route path="agents" element={<AgentsPage />} />
             <Route path="agents/:id" element={<AgentDetailPage />} />
             <Route path="jobs" element={<JobsPage />} />
+            <Route path="databases" element={<DatabasesPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="destinations" element={<DestinationsPage />} />
             <Route path="audit" element={<AuditPage />} />

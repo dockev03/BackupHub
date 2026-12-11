@@ -35,7 +35,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Volume ajouté** : histogramme hachuré sur 14 jours, barre du jour pleine en orange avec infobulle.
 - **Prochaines exécutions** : bandeau de jours en pilules, grille heures x jours en pastilles dont l'intensité reflète le volume attendu, popover sombre sur la prochaine exécution, légende Fichiers / Bases.
 - **Exécutions récentes** : tableau avec statuts en pilules, progression des runs en cours en temps réel.
-- Réalisation 05c : une seule réponse `GET /api/v1/dashboard` plus la liste des runs ; la pastille Bases et la légende Fichiers / Bases arrivent en phase 06.
+- Réalisation 05c : une seule réponse `GET /api/v1/dashboard` plus la liste des runs. Réalisation 06e : la pastille Bases (instances en ligne sur total, lien vers la page Bases) ; la légende Fichiers / Bases des prochaines exécutions reste à faire.
 
 ### Agents
 - Tableau : nom (et nom d'hôte s'il diffère), statut (en ligne / hors ligne / révoqué, temps réel par SSE), système, version agent, dernière activité relative, groupes et étiquettes. Nombre de jobs et dernier run arrivent avec les phases 05 et suivantes. Filtres (recherche, statut, groupe, étiquette) conservés dans l'URL.
@@ -65,6 +65,11 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Liste de cartes (nom, statut, dossier racine, client OAuth) et création guidée d'une destination Google Drive en deux étapes : client OAuth et dossier racine, puis autorisation. Actions (administrateurs) : tester (choix d'un agent en ligne, résultat selon les codes stables de l'API), autoriser ou ré-autoriser, renommer, supprimer avec confirmation. Le flux intégré n'est proposé que si `GET /api/v1/destinations/oauth/availability` répond `available` ; sinon (`public_url_missing`, `not_https`, `host_is_ip`) l'interface guide le repli `rclone authorize` (client OAuth « Application de bureau »). Après le flux, le navigateur revient sur `/destinations?oauth=ok|<code>&id=<destination>`.
 - Dépôts associés par agent, avec action « Révéler le mot de passe du dépôt » (réauthentification 2FA requise, auditée).
 
+### Bases de données (06e)
+- Page `/databases` (entrée « Bases » de la barre) : cartes des instances de tous les agents (moteur, accès, origine des identifiants, dernière restauration), création et modification en dialogue (accès conteneur découvert, local, distant ou fichier SQLite ; mot de passe en écriture seule), suppression avec confirmation, puis « Restaurations récentes » avec annulation d'une restauration en cours.
+- Dialogue de restauration : nouvelle base par défaut ; écrasement sur choix explicite, avec avertissement, nom retapé et code TOTP ; Redis et SQLite renvoient vers la procédure manuelle (`DATABASES.md`).
+- Onglet « Docker » du détail agent : conteneurs de bases et projets Compose découverts, « Sauvegarder cette base » et « Sauvegarder ce projet ».
+
 ### Audit
 - Journal filtrable, export CSV.
 
@@ -83,7 +88,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Assistant « Ajouter un agent »** : choix de la plateforme (Linux, Windows, macOS, Android, iOS) ; commande d'installation prête à copier pour les postes, **QR code** pour les mobiles (URL, jeton, empreinte CA), lien de téléchargement de l'APK.
 - **Agents** : icône de plateforme ; pour les mobiles, dernière synchronisation, batterie et réseau, préférences locales affichées en lecture seule, pas d'onglet Fichiers.
 - Bandeau d'avertissement permanent si l'interface est servie en HTTP pur.
-- **Éditeur de job** : sources typées (Fichiers, Base de données, Projet Compose), option de cohérence Docker (F04), limite de bande passante avec plages horaires (F12), création depuis un modèle (F40).
+- **Éditeur de job** : sources typées (Fichiers, Base de données, Projet Compose, 06e), option de cohérence Docker (F04, 06e), limite de bande passante avec plages horaires (F12), création depuis un modèle (F40).
 - **Snapshots** (détail d'un job) : liste chronologique, navigation dans un snapshot, comparaison de deux snapshots avec vue ajouts / modifications / suppressions (F24), restauration de fichiers vers le même agent ou un autre (F21, F25), restauration de base vers une cible (F22).
 - **Intégrité** : historique des vérifications et des tests de restauration automatiques, rapport téléchargeable (F20, F23).
 - **Suppressions en attente** : demandes de suppression différées, annulation (F26).

@@ -7,7 +7,8 @@
     "runs": "Exécutions",
     "destinations": "Destinations",
     "audit": "Audit",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "databases": "Bases"
   },
   "actions": {
     "notifications": "Notifications",
@@ -432,7 +433,8 @@
       "DatabaseInstanceDeleted": "Instance de base de données supprimée",
       "DatabaseRestoreRequested": "Restauration de base demandée",
       "DatabaseRestoreFinished": "Restauration de base terminée",
-      "RestoreSecretsIssued": "Secrets de restauration remis à un agent"
+      "RestoreSecretsIssued": "Secrets de restauration remis à un agent",
+      "DatabaseRestoreCancelRequested": "Annulation de restauration de base demandée"
     },
     "total_one": "{{count}} événement"
   },
@@ -524,7 +526,8 @@
       "tabsLabel": "Sections de l'agent",
       "tabs": {
         "overview": "Aperçu",
-        "files": "Fichiers"
+        "files": "Fichiers",
+        "docker": "Docker"
       }
     },
     "labels": {
@@ -836,7 +839,10 @@
       "bandwidth": "Limite d’envoi",
       "schedule": "Planification",
       "nextRun": "Prochaine exécution",
-      "retention": "Rétention"
+      "retention": "Rétention",
+      "databases": "Bases",
+      "compose": "Projets Compose",
+      "consistency": "Cohérence Docker"
     },
     "actions": {
       "run": "Exécuter maintenant",
@@ -892,7 +898,19 @@
         "destination_not_found": "Cette destination n’existe pas.",
         "destination_not_connected": "Cette destination n’a pas encore de token : autorisez-la d’abord.",
         "source_outside_roots": "Une source est en dehors des dossiers autorisés de l’agent.",
-        "hook_unknown": "Un hook n’est pas déclaré dans le agent.json de cet agent."
+        "hook_unknown": "Un hook n’est pas déclaré dans le agent.json de cet agent.",
+        "database_instance_unknown": "Une instance de base n’existe pas, ou n’appartient pas à l’agent du job.",
+        "compose_project_unknown": "Un projet Compose est absent de la dernière découverte de l’agent, sans dossier connu ou hors des dossiers autorisés : relancez la découverte dans l’onglet Docker."
+      },
+      "typed": {
+        "databaseInstance": "Choisissez une instance pour chaque source de base de données.",
+        "databaseDuplicate": "Une instance ne peut apparaître qu’une fois : listez ses bases dans une seule source.",
+        "databaseName": "Un nom de base ne contient que des lettres, chiffres, « _ », « $ » et « - », et ne commence ni par « - » ni par « _ » (64 caractères au plus).",
+        "databaseWhole": "Redis et SQLite sont sauvegardés en entier : aucune liste de bases.",
+        "composeProject": "Choisissez un projet Compose pour chaque source.",
+        "composeDuplicate": "Un projet ne peut apparaître qu’une fois.",
+        "consistencyProject": "Choisissez le projet à arrêter pendant la sauvegarde.",
+        "consistencySeconds": "La durée d’arrêt maximale va de {{min}} à {{max}} secondes."
       }
     },
     "days": {
@@ -1066,6 +1084,37 @@
       "lateInvalid": "Indiquez un nombre d’heures entre 1 et 8760.",
       "help": "Un job est en retard quand il n’a pas réussi depuis ce délai. Un seul e-mail de retard est envoyé, puis un e-mail de reprise au succès suivant.",
       "noRecipient": "Aucun destinataire : aucun e-mail ne sera envoyé."
+    },
+    "unknownInstance": "Instance inconnue",
+    "typed": {
+      "databasesTitle": "Bases de données",
+      "databasesHelp": "Un snapshot par base, en flux : aucun fichier temporaire. Laissez la liste vide pour sauvegarder toutes les bases de l’instance.",
+      "addDatabase": "Ajouter une base de données",
+      "noInstances": "Aucune instance de base de données pour cet agent.",
+      "openDatabases": "Ouvrir la page Bases",
+      "chooseInstance": "Choisir une instance",
+      "instanceN": "Instance de la source de base {{n}}",
+      "databaseNamesN": "Bases de la source {{n}} (vide : toutes)",
+      "databaseNamesPlaceholder": "shop, crm (vide : toutes les bases)",
+      "wholeInstance": "Cette instance est sauvegardée en entier, en un seul snapshot.",
+      "allDatabases": "toutes les bases",
+      "removeDatabase": "Retirer la source de base {{n}}",
+      "composeTitle": "Projets Docker Compose",
+      "composeHelp": "Sauvegarde le dossier du projet (fichiers de configuration). Les fichiers .env sont inclus par défaut : les données sont chiffrées par restic.",
+      "addCompose": "Ajouter un projet Compose",
+      "chooseProject": "Choisir un projet",
+      "projectN": "Projet de la source Compose {{n}}",
+      "includeEnv": "Inclure les fichiers .env (source {{n}})",
+      "removeCompose": "Retirer la source Compose {{n}}",
+      "notDiscovered": "Aucune découverte Docker pour cet agent : lancez-la d’abord.",
+      "openDockerTab": "Ouvrir l’onglet Docker",
+      "consistencyTitle": "Cohérence Docker",
+      "consistencyEnable": "Arrêter un projet Compose pendant la sauvegarde",
+      "consistencyHelp": "Les conteneurs du projet sont arrêtés, puis redémarrés dans tous les cas (succès, échec ou annulation). Une sauvegarde de base en flux est préférable quand elle suffit : elle n’interrompt rien.",
+      "consistencyProject": "Projet à arrêter",
+      "consistencySeconds": "Durée d’arrêt maximale (secondes)",
+      "consistencySecondsHelp": "De {{min}} à {{max}} secondes. Au-delà, les conteneurs redémarrent et l’exécution échoue.",
+      "consistencySummary": "Arrête « {{project}} » (au plus {{seconds}} s)"
     }
   },
   "runs": {
@@ -1215,7 +1264,8 @@
     },
     "health": {
       "platform": "{{os}} : {{online}} en ligne sur {{total}}",
-      "failedAt": "Dernier échec {{when}}"
+      "failedAt": "Dernier échec {{when}}",
+      "databases": "Bases : {{online}} en ligne sur {{total}}"
     },
     "os": {
       "linux": "Linux",
@@ -1234,6 +1284,266 @@
     },
     "storage": {
       "noQuota": "Aucun quota mesuré pour l’instant."
+    }
+  },
+  "docker": {
+    "loading": "Chargement de la découverte Docker...",
+    "failed": "La dernière découverte n’a pas pu être chargée.",
+    "notDiscovered": "L’agent n’a pas encore été interrogé. La découverte liste les conteneurs de bases de données et les projets Compose. Elle demande que l’intégration Docker soit activée dans la configuration locale de l’agent (docker.enabled) : le serveur ne peut pas l’activer.",
+    "discover": "Lancer la découverte",
+    "rediscover": "Relancer la découverte",
+    "discovering": "Découverte en cours...",
+    "summary": "Docker {{version}} · découverte {{when}}",
+    "truncated": "La liste a été tronquée par l’agent.",
+    "errors": {
+      "docker_disabled": "L’intégration Docker est désactivée dans la configuration locale de l’agent (docker.enabled).",
+      "agent_offline": "L’agent est hors ligne.",
+      "agent_timeout": "L’agent n’a pas répondu à temps.",
+      "agent_busy": "L’agent est occupé : réessayez dans quelques instants.",
+      "docker_error": "Docker n’a pas pu être interrogé sur l’agent.",
+      "name_taken": "Une instance de cet agent porte déjà le nom de ce conteneur : renommez-la dans la page Bases.",
+      "container_not_discovered": "Ce conteneur n’est plus dans la dernière découverte : relancez-la.",
+      "engine_not_supported": "Le moteur de ce conteneur ne peut pas encore être sauvegardé.",
+      "agent_revoked": "Cet agent est révoqué.",
+      "generic": "L’opération a échoué."
+    },
+    "containers": {
+      "title": "Conteneurs de bases de données",
+      "none": "Aucun conteneur de base de données en cours d’exécution.",
+      "columns": {
+        "name": "Conteneur",
+        "image": "Image",
+        "engine": "Moteur",
+        "project": "Projet Compose",
+        "port": "Port",
+        "credentials": "Identifiants",
+        "actions": "Actions"
+      },
+      "credentialsYes": "Détectés",
+      "credentialsNo": "Non exploitables",
+      "instance": "Instance « {{name}} »",
+      "backUp": "Sauvegarder cette base",
+      "backUpNamed": "Sauvegarder la base du conteneur {{name}}",
+      "hint": "Seuls les noms des variables d’environnement sortent de l’agent, jamais leurs valeurs. Avec des identifiants détectés, l’instance les lit dans le conteneur au moment du dump : aucun mot de passe n’est stocké côté serveur."
+    },
+    "projects": {
+      "title": "Projets Docker Compose",
+      "none": "Aucun projet Compose trouvé.",
+      "noFolder": "Dossier inconnu",
+      "running_one": "{{count}} conteneur en cours d’exécution",
+      "running_other": "{{count}} conteneurs en cours d’exécution",
+      "backUp": "Sauvegarder ce projet",
+      "backUpNamed": "Sauvegarder le projet {{name}}"
+    }
+  },
+  "databases": {
+    "title": "Bases de données",
+    "intro": "Les moteurs que vos agents savent sauvegarder en flux : MariaDB, MySQL, PostgreSQL, MongoDB, Redis et SQLite. Une instance décrit comment l’agent joint le moteur ; les jobs y choisissent leurs bases.",
+    "loading": "Chargement des bases de données...",
+    "failed": "Les instances de bases de données n’ont pas pu être chargées.",
+    "empty": "Aucune instance. Créez-en une ici, ou en un clic depuis l’onglet Docker d’un agent.",
+    "add": "Nouvelle instance",
+    "cancel": "Annuler",
+    "unknownAgent": "Agent inconnu",
+    "unknownInstance": "Instance inconnue",
+    "engines": {
+      "mariadb": "MariaDB",
+      "mysql": "MySQL",
+      "postgresql": "PostgreSQL",
+      "mongodb": "MongoDB",
+      "redis": "Redis",
+      "sqlite": "SQLite"
+    },
+    "modes": {
+      "dockerContainer": "Conteneur Docker",
+      "local": "Local (hôte de l’agent)",
+      "remote": "Distant (réseau)",
+      "file": "Fichier"
+    },
+    "modeHelp": {
+      "dockerContainer": "Le dump s’exécute dans le conteneur (docker exec), avec les outils de son image. Il faut une découverte Docker de l’agent.",
+      "local": "Le moteur tourne sur l’hôte de l’agent (socket, ou 127.0.0.1 avec un port). Le client du moteur doit être installé sur l’hôte.",
+      "remote": "Le moteur est joignable par le réseau depuis l’agent. Le client du moteur doit être installé sur l’hôte de l’agent.",
+      "sqlite": "Un fichier SQLite sur l’hôte de l’agent. Il est copié de façon cohérente (sqlite3 .backup) dans un dossier privé de l’agent, supprimé juste après l’envoi."
+    },
+    "credentials": {
+      "container": "Lus dans le conteneur au moment du dump",
+      "stored": "Mot de passe enregistré (utilisateur {{user}})",
+      "none": "Aucun mot de passe (socket ou accès sans mot de passe)"
+    },
+    "fields": {
+      "agent": "Agent",
+      "name": "Nom",
+      "engine": "Moteur",
+      "mode": "Accès",
+      "container": "Conteneur",
+      "host": "Hôte",
+      "port": "Port",
+      "username": "Utilisateur",
+      "password": "Mot de passe",
+      "newPassword": "Nouveau mot de passe",
+      "removePassword": "Supprimer le mot de passe enregistré",
+      "credentialsFromContainer": "Utiliser les identifiants du conteneur",
+      "filePath": "Chemin du fichier SQLite",
+      "target": "Accès",
+      "composeProject": "Projet Compose",
+      "credentials": "Identifiants",
+      "lastRestore": "Dernière restauration"
+    },
+    "dialog": {
+      "createTitle": "Nouvelle instance de base de données",
+      "editTitle": "Modifier l’instance",
+      "create": "Créer l’instance",
+      "save": "Enregistrer",
+      "chooseAgent": "Choisir un agent",
+      "chooseContainer": "Choisir un conteneur",
+      "noContainer": "Aucun conteneur de ce moteur dans la dernière découverte de l’agent : lancez-la dans l’onglet Docker.",
+      "credentialsFromContainerHelp": "Recommandé : le mot de passe ne quitte jamais la machine et n’est pas stocké côté serveur.",
+      "passwordHelp": "Chiffré avec la clé de l’instance, jamais réaffiché. Laissez vide pour un accès sans mot de passe.",
+      "passwordKept": "Un mot de passe est enregistré. Saisissez-en un nouveau pour le remplacer, ou cochez la suppression.",
+      "readOnlyAdvice": "Conseil : utilisez un compte dédié en lecture seule pour les sauvegardes.",
+      "filePathPlaceholder": "/var/lib/app/app.db",
+      "filePathHelp": "Chemin absolu sur l’hôte de l’agent, dans ses dossiers autorisés."
+    },
+    "errors": {
+      "agent": "Choisissez un agent.",
+      "name": "Le nom compte de 1 à {{max}} caractères.",
+      "container": "Choisissez un conteneur de la dernière découverte.",
+      "host": "Indiquez un nom d’hôte ou une adresse IP.",
+      "port": "Le port va de 1 à 65535.",
+      "username": "Lettres, chiffres, « _ », « . », « @ » et « - » (63 caractères au plus), sans commencer par « - ».",
+      "usernameRequired": "Un mot de passe enregistré demande l’utilisateur auquel il appartient (sauf pour Redis).",
+      "password": "Le mot de passe compte de 1 à 1 024 caractères.",
+      "filePath": "Indiquez le chemin absolu du fichier (sans « . » ni « .. »).",
+      "api": {
+        "generic": "Impossible d’enregistrer l’instance.",
+        "invalid": "Un champ est refusé par le serveur : vérifiez la saisie.",
+        "name_taken": "Une autre instance de cet agent porte déjà ce nom.",
+        "agent_not_found": "Cet agent n’existe pas.",
+        "agent_revoked": "Cet agent est révoqué.",
+        "container_not_discovered": "Ce conteneur n’est pas dans la dernière découverte de l’agent : relancez-la.",
+        "engine_not_supported": "Le moteur de ce conteneur ne peut pas encore être sauvegardé."
+      }
+    },
+    "actions": {
+      "restore": "Restaurer",
+      "edit": "Modifier",
+      "delete": "Supprimer",
+      "restoreNamed": "Restaurer une base de {{name}}",
+      "editNamed": "Modifier {{name}}",
+      "deleteNamed": "Supprimer {{name}}"
+    },
+    "delete": {
+      "title": "Supprimer l’instance",
+      "confirm": "Supprimer l’instance « {{name}} » ? Les snapshots déjà faits restent dans le dépôt.",
+      "inUse": "Des jobs utilisent cette instance : retirez-la de leurs sources avant de la supprimer.",
+      "failed": "L’instance n’a pas pu être supprimée.",
+      "submit": "Supprimer"
+    },
+    "restores": {
+      "title": "Restaurations récentes",
+      "none": "Aucune restauration pour le moment.",
+      "overwrite": "Écrasement d’une base existante"
+    },
+    "restore": {
+      "title": "Restaurer une base de « {{name}} »",
+      "intro": "Restaure une base sauvegardée par un job de l’instance « {{name}} ». Par défaut elle est écrite dans une nouvelle base : rien n’est écrasé.",
+      "noJob": "Aucun job ne sauvegarde de base de cette instance : ajoutez-la d’abord aux sources d’un job.",
+      "job": "Job (dépôt du snapshot)",
+      "database": "Base à restaurer",
+      "databaseHelp": "Le job sauvegarde toutes les bases : saisissez le nom de celle à restaurer.",
+      "target": "Instance cible",
+      "sameInstance": "la même instance",
+      "destination": "Destination",
+      "modeNew": "Dans une nouvelle base (recommandé)",
+      "modeNewHelp": "Le contenu est restauré à côté de l’existant.",
+      "modeOverwrite": "Par-dessus une base existante",
+      "modeOverwriteHelp": "Opération à risque : confirmation du nom et du code de votre application d’authentification.",
+      "targetDatabase": "Nom de la base cible (facultatif)",
+      "targetDatabaseOverwrite": "Base à écraser",
+      "targetDatabaseHelp": "Laissez vide pour utiliser le nom proposé : <base>_restore_<AAAAMMJJ>.",
+      "overwriteWarning": "Le contenu de la base cible sera remplacé par celui du snapshot. Pour {{engine}}, les objets absents du snapshot ne sont pas tous supprimés (voir la documentation).",
+      "confirmName": "Retapez le nom de la base à écraser",
+      "code": "Code de l’application d’authentification",
+      "codeHelp": "Six chiffres. Un mauvais code compte comme une connexion échouée.",
+      "advanced": "Choisir un snapshot précis (par défaut : le dernier)",
+      "snapshot": "Identifiant du snapshot",
+      "snapshotHelp": "8 à 64 chiffres hexadécimaux, tels qu’affichés par restic.",
+      "submit": "Restaurer dans une nouvelle base",
+      "submitOverwrite": "Écraser la base",
+      "cancel": "Annuler la restauration",
+      "cancelFailed": "L’annulation n’a pas pu être demandée : la restauration est peut-être terminée.",
+      "close": "Fermer",
+      "inProgress": "La restauration s’exécute sur l’agent. Cette fenêtre suit son avancement.",
+      "done": "Base « {{database}} » restaurée ({{size}} en {{duration}}).",
+      "status": {
+        "pending": "En attente",
+        "running": "En cours",
+        "succeeded": "Réussie",
+        "failed": "Échec",
+        "cancelled": "Annulée",
+        "lost": "Perdue"
+      },
+      "errors": {
+        "job": "Aucun job ne sauvegarde cette instance.",
+        "database": "Indiquez un nom de base valide.",
+        "snapshot": "Un identifiant de 8 à 64 chiffres hexadécimaux.",
+        "targetDatabase": "Nom de base invalide (lettres, chiffres, « _ », « $ » et « - »).",
+        "confirm": "Le nom retapé doit être identique à celui de la base à écraser.",
+        "code": "Saisissez le code à six chiffres.",
+        "api": {
+          "generic": "La restauration n’a pas pu être demandée.",
+          "invalid": "Une valeur est refusée par le serveur : vérifiez la saisie.",
+          "database_not_backed_up": "Ce job ne sauvegarde pas cette base de cette instance.",
+          "restore_target_not_found": "L’instance cible n’existe pas sur l’agent de la source.",
+          "restore_engine_mismatch": "L’instance cible utilise un autre moteur que la source.",
+          "restore_not_supported": "Ce moteur se restaure à la main.",
+          "overwrite_required": "Restaurer sur la base d’origine demande de choisir l’écrasement, avec confirmation.",
+          "agent_revoked": "Cet agent est révoqué.",
+          "run_in_progress": "L’agent exécute déjà une sauvegarde ou une restauration : réessayez à la fin.",
+          "agent_too_old": "Cet agent ne sait pas restaurer de bases : mettez-le à jour.",
+          "invalid_code": "Code invalide. Saisissez le code courant de votre application d’authentification.",
+          "locked_out": "Le compte est verrouillé : réessayez plus tard.",
+          "agent_offline": "L’agent est hors ligne.",
+          "agent_timeout": "L’agent n’a pas répondu à temps.",
+          "agent_error": "L’agent a refusé la demande."
+        }
+      }
+    },
+    "manual": {
+      "title": "Restaurer « {{name}} » à la main",
+      "footer": "La restauration automatique n’est pas disponible pour ce moteur. Les commandes ci-dessus s’exécutent sur la machine qui a accès au dépôt restic ; remplacez <dépôt> par celui du job.",
+      "redis": {
+        "intro": "Redis ne recharge pas un fichier RDB pendant qu’il tourne : la restauration se fait en remplaçant son fichier de données.",
+        "dump": {
+          "text": "Extrayez le fichier RDB du dernier snapshot de l’instance.",
+          "command": "restic -r <dépôt> dump --tag bh-db:{{instance}}/_all --target dump.rdb latest /redis/{{instance}}/_all.rdb"
+        },
+        "stop": {
+          "text": "Arrêtez Redis."
+        },
+        "replace": {
+          "text": "Remplacez le fichier dump.rdb du dossier de données de Redis (paramètre dir de sa configuration), puis relancez-le."
+        },
+        "aof": {
+          "text": "Si l’AOF est activée, désactivez-la le temps du premier démarrage, puis réactivez-la.",
+          "command": "CONFIG SET appendonly yes"
+        }
+      },
+      "sqlite": {
+        "intro": "Restaurer un fichier SQLite écrirait sur l’hôte de l’agent : la restauration reste manuelle.",
+        "dump": {
+          "text": "Extrayez la base du dernier snapshot vers un nouveau fichier.",
+          "command": "restic -r <dépôt> dump --tag bh-db:{{instance}}/main --target <nouveau fichier> latest /sqlite/{{instance}}/main.sqlite"
+        },
+        "check": {
+          "text": "Vérifiez son intégrité.",
+          "command": "sqlite3 <nouveau fichier> \"PRAGMA integrity_check;\""
+        },
+        "replace": {
+          "text": "Remplacez le fichier d’origine uniquement application arrêtée, et supprimez ses fichiers -wal et -shm."
+        }
+      }
     }
   }
 }
