@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.RegularExpressions;
 
 namespace BackupHub.Agent.Tests;
@@ -9,10 +10,36 @@ internal static partial class FakeTool
     public static string Script(string directory, string name, string body)
     {
         var path = Path.Combine(directory, name);
-        File.WriteAllText(path, "#!/bin/sh\n" + body.ReplaceLineEndings("\n") + "\n");
-        if (!OperatingSystem.IsWindows())
+        var content = "#!/bin/sh\n" + body.ReplaceLineEndings("\n") + "\n";
+        if (OperatingSystem.IsWindows())
         {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            File.WriteAllText(path, content);
+            return path;
+        }
+
+        // A write descriptor opened by this process would be inherited by a child that another test forks at that
+        // moment; executing the script then fails with ETXTBSY ("Text file busy"). The executable is therefore written
+        // by a child process from a plain source file, then moved into place.
+        var source = Path.Combine(directory, $".{name}.{Guid.NewGuid():N}.src");
+        File.WriteAllText(source, content);
+        try
+        {
+            var start = new ProcessStartInfo("/bin/sh") { UseShellExecute = false };
+            foreach (var argument in new[] { "-c", "cat \"$1\" > \"$2.new\" && chmod 700 \"$2.new\" && mv -f \"$2.new\" \"$2\"", "sh", source, path })
+            {
+                start.ArgumentList.Add(argument);
+            }
+
+            using var writer = Process.Start(start)!;
+            writer.WaitForExit();
+            if (writer.ExitCode != 0)
+            {
+                throw new IOException($"The fake tool {path} could not be written.");
+            }
+        }
+        finally
+        {
+            File.Delete(source);
         }
 
         return path;
