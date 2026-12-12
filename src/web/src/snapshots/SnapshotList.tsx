@@ -73,7 +73,7 @@ export function SnapshotList({
     content = <p className="text-muted-foreground text-sm">{t('snapshots.empty')}</p>
   } else {
     content = (
-      <div className="overflow-x-auto">
+      <div className="relative overflow-x-auto">
         <table className="w-full text-sm" aria-label={t('snapshots.listLabel')}>
           <thead>
             <tr className="text-muted-foreground border-border border-b text-left text-xs font-semibold">
