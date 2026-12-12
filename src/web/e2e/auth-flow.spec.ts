@@ -32,10 +32,11 @@ async function signInWithPassword(page: Page) {
 }
 
 /**
- * Counts the API requests a page has in flight, so a test can wait until none is left. The event stream
+ * Lists the API requests a page has in flight (method and URL), so a test can wait until none is left and, when one
+ * never ends, the failure names it. The event stream
  * (/api/v1/events) is left out: it stays open for minutes, and its headers (a renewed cookie included) are sent when
  * it opens, never afterwards. A new document in the main frame (page.goto, a reload) drops the requests of the old
- * one: Chromium may abandon them without a `requestfinished` or `requestfailed` event, which left the count stuck.
+ * one: Chromium may abandon them without a `requestfinished` or `requestfailed` event, which left them listed for good.
  */
 function trackApiRequests(page: Page) {
   const pending = new Set<Request>()
@@ -52,7 +53,7 @@ function trackApiRequests(page: Page) {
   }
   page.on('requestfinished', done)
   page.on('requestfailed', done)
-  return () => pending.size
+  return () => [...pending].map((request) => `${request.method()} ${request.url()}`)
 }
 
 /**
@@ -60,12 +61,12 @@ function trackApiRequests(page: Page) {
  * checked, and the cookie re-issued, on each request), so a response still in flight would put it back: the cookie
  * is removed once no API request is pending, then the removal is checked after the requests started meanwhile.
  */
-async function expireSession(context: BrowserContext, apiInFlight: () => number) {
+async function expireSession(context: BrowserContext, apiInFlight: () => string[]) {
   await expect
     .poll(async () => {
-      await expect.poll(apiInFlight).toBe(0)
+      await expect.poll(apiInFlight).toEqual([])
       await context.clearCookies({ name: '__Host-session' })
-      await expect.poll(apiInFlight).toBe(0)
+      await expect.poll(apiInFlight).toEqual([])
       return (await context.cookies()).some((cookie) => cookie.name === '__Host-session')
     })
     .toBe(false)
@@ -219,8 +220,8 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
   const apiInFlight = trackApiRequests(page)
   await signIn(page)
   // The dashboard loads its data on arrival: leave it only once those requests are over, so that a navigation never
-  // cancels one (the counter above would then keep it as pending).
-  await expect.poll(apiInFlight).toBe(0)
+  // cancels one (the list above would then keep it as pending).
+  await expect.poll(apiInFlight).toEqual([])
   await page.goto('/settings')
   await page.getByRole('link', { name: 'Marque' }).click()
   await expect(page).toHaveURL(/\/admin\/brand$/)
@@ -826,7 +827,7 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
     await page.getByRole('link', { name: 'Tableau de bord' }).click()
     await expect(page.getByTestId('databases-chip')).toBeVisible()
     await expect(page.getByLabel('Bases : 1 en ligne sur 1')).toBeVisible()
-    await expect.poll(apiInFlight).toBe(0)
+    await expect.poll(apiInFlight).toEqual([])
     await page.waitForTimeout(1500)
     await shot('bases-7-tableau-de-bord')
 
