@@ -1,10 +1,12 @@
 using BackupHub.Application.Dashboard;
 using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
+using BackupHub.Application.Maintenance;
 using BackupHub.Application.Restores;
 using BackupHub.Domain.Jobs;
 using BackupHub.Infrastructure.Databases;
 using BackupHub.Infrastructure.Jobs;
+using BackupHub.Infrastructure.Maintenance;
 using BackupHub.Infrastructure.Restores;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -34,6 +36,9 @@ public static class JobsServiceCollectionExtensions
         services.AddSingleton<RepositoryStatsCollector>();
         services.AddSingleton<IRepositoryStatsRequests>(sp => sp.GetRequiredService<RepositoryStatsCollector>());
         services.AddHostedService(sp => sp.GetRequiredService<RepositoryStatsCollector>());
+        services.AddScoped<IMaintenance, EfMaintenance>();
+        services.AddSingleton<MaintenanceScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<MaintenanceScheduler>());
         return services;
     }
 }

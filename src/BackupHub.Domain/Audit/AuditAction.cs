@@ -196,4 +196,64 @@ public enum AuditAction
 
     /// <summary>A user asked to cancel a file restore; <c>Success</c> is the agent's acknowledgement. <c>Details.restoreId</c>, <c>Details.result</c>.</summary>
     FileRestoreCancelRequested,
+
+    /// <summary>
+    /// An integrity check was asked (07b, F20): by a user (<c>UserId</c>) or by the maintenance pass (none);
+    /// <c>Success</c> is the agent's acceptance. <c>Details.checkId</c>, <c>repositoryId</c>, <c>jobId</c>,
+    /// <c>readDataPercent</c>, <c>trigger</c>, <c>result</c>.
+    /// </summary>
+    IntegrityCheckRequested,
+
+    /// <summary>
+    /// An integrity check ended. <c>Success</c> false when the repository is damaged or the check could not run.
+    /// <c>Details.checkId</c>, <c>repositoryId</c>, <c>status</c>, <c>damaged</c>, <c>errorCount</c>.
+    /// </summary>
+    IntegrityCheckFinished,
+
+    /// <summary>A user changed how a repository is checked (07b, F20). <c>Details.repositoryId</c> and the new values.</summary>
+    IntegritySettingsChanged,
+
+    /// <summary>
+    /// A restore test was asked (07b, F23), by a user or by the maintenance pass; <c>Success</c> is the agent's
+    /// acceptance. <c>Details.testId</c>, <c>jobId</c>, <c>sampleSize</c>, <c>trigger</c>, <c>result</c>.
+    /// </summary>
+    RestoreTestRequested,
+
+    /// <summary>
+    /// A restore test ended. <c>Success</c> false when it did not pass or could not run. <c>Details.testId</c>,
+    /// <c>jobId</c>, <c>status</c>, <c>passed</c>, <c>files</c>.
+    /// </summary>
+    RestoreTestFinished,
+
+    /// <summary>A user changed how a job's restores are tested (07b, F23). <c>Details.jobId</c> and the new values.</summary>
+    RestoreTestSettingsChanged,
+
+    /// <summary>A user asked to cancel an integrity check or a restore test; <c>Success</c> is the agent's acknowledgement. <c>Details.operationId</c>, <c>kind</c>, <c>result</c>.</summary>
+    MaintenanceCancelRequested,
+
+    /// <summary>
+    /// A user asked to delete snapshots of a job (07b, F26, S15), with a TOTP code; <c>Success</c> false for a refusal
+    /// (wrong code, snapshot too young or unknown). <c>Details.deletionId</c>, <c>jobId</c>, <c>snapshots</c> (the
+    /// ids), <c>effectiveAt</c>, or <c>reason</c>.
+    /// </summary>
+    SnapshotDeletionRequested,
+
+    /// <summary>A user cancelled a deletion during its grace period. <c>Details.deletionId</c>, <c>jobId</c>.</summary>
+    SnapshotDeletionCancelled,
+
+    /// <summary>
+    /// A deletion went to the agent once its grace period was over (<c>Success</c>: accepted), or ended
+    /// (<see cref="SnapshotDeletionFinished"/>). <c>Details.deletionId</c>, <c>jobId</c>, <c>result</c>.
+    /// </summary>
+    SnapshotDeletionSent,
+
+    /// <summary>A deletion ended on the agent. <c>Success</c> for a success. <c>Details.deletionId</c>, <c>jobId</c>, <c>status</c>.</summary>
+    SnapshotDeletionFinished,
+
+    /// <summary>
+    /// A user changed the deletion protection of the tenant (07b, F26, S15), with a TOTP code; <c>Success</c> false for
+    /// a refusal. <c>Details.minimumRetentionDays</c>, <c>deletionGraceHours</c>, <c>unlock</c> (true when below the
+    /// defaults), or <c>reason</c>.
+    /// </summary>
+    ProtectionSettingsChanged,
 }

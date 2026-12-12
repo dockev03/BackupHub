@@ -3,6 +3,7 @@ using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Databases;
 using BackupHub.Application.Jobs;
+using BackupHub.Application.Maintenance;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Jobs;
@@ -79,6 +80,7 @@ internal static class RunEndpoints
         ITenantContext tenant,
         IAuditLog audit,
         IDatabaseInstances databases,
+        IMaintenance maintenance,
         CancellationToken cancellationToken)
     {
         if (!TryUserId(context, out var userId))
@@ -98,7 +100,8 @@ internal static class RunEndpoints
 
         // A database source carries its instance's parameters (06a-3); a path-only job needs none.
         var instances = job.Sources.Any(s => s.InstanceId is not null) ? await databases.ListAsync(job.AgentId, cancellationToken) : [];
-        var request = new RunJobNowRequest(job, instances);
+        // Every retention keeps the snapshots younger than the tenant's minimum (07b, S15).
+        var request = new RunJobNowRequest(job, instances) { MinimumRetentionDays = await maintenance.MinimumRetentionDaysAsync(cancellationToken) };
         var result = await commands.RunJobNowAsync(tenant.TenantId, job.AgentId, request, cancellationToken);
         var runId = result.Reply?.Status == AgentReplyStatus.Ok ? result.Reply.RunId : null;
         if (runId is { } accepted)

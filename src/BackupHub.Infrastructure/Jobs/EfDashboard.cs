@@ -4,6 +4,7 @@ using BackupHub.Application.Dashboard;
 using BackupHub.Application.Jobs;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Jobs;
+using BackupHub.Domain.Maintenance;
 using BackupHub.Infrastructure.Alerts;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -50,8 +51,11 @@ internal sealed class EfDashboard(
 
         var kpis = await KpisAsync(agents, recent, overview, now, cancellationToken);
         var databaseAgents = await db.DatabaseInstances.AsNoTracking().Select(i => i.AgentId).ToListAsync(cancellationToken);
-        var health = Health(agents, recent, jobs, agentNames, databaseAgents, now);
+        var integrity = await IntegrityAsync(cancellationToken);
+        var health = Health(agents, recent, jobs, agentNames, databaseAgents, now) with { Integrity = integrity.Counts };
         var attention = await AttentionAsync(agents, jobs, overview, lateFactor, now, cancellationToken);
+        attention = [.. attention, .. await MaintenanceAttentionAsync(jobs, integrity.Damaged, agentNames, cancellationToken)];
+        attention = [.. attention.OrderBy(i => i.Severity == "danger" ? 0 : 1).ThenBy(i => i.Kind, StringComparer.Ordinal).ThenBy(i => i.Name, StringComparer.Ordinal)];
         return new DashboardDto(
             now,
             kpis,
@@ -121,6 +125,71 @@ internal sealed class EfDashboard(
                 last.FinishedAt!.Value,
                 last.ErrorMessage);
         return new DashboardHealthDto(succeeded, failed, rate, platforms, databases, lastFailure);
+    }
+
+    /// <summary>What the last finished check of each repository says (07b, F20); the damaged ones for the attention list.</summary>
+    private async Task<(IntegrityHealthDto Counts, List<(Guid RepositoryId, Guid AgentId, Guid DestinationId, DateTimeOffset? At)> Damaged)> IntegrityAsync(
+        CancellationToken cancellationToken)
+    {
+        var repositories = await db.Repositories.AsNoTracking().Select(r => new { r.Id, r.AgentId, r.DestinationId }).ToListAsync(cancellationToken);
+        var last = await db.IntegrityChecks.AsNoTracking()
+            .Where(c => c.Status == OperationStatus.Succeeded || c.Status == OperationStatus.Failed || c.Status == OperationStatus.Lost)
+            .GroupBy(c => c.RepositoryId)
+            .Select(g => g.OrderByDescending(c => c.RequestedAt).Select(c => new { c.RepositoryId, c.Status, c.Damaged, c.FinishedAt }).First())
+            .ToListAsync(cancellationToken);
+        var byRepository = last.ToDictionary(c => c.RepositoryId);
+        int healthy = 0, damagedCount = 0, failed = 0, unknown = 0;
+        var damaged = new List<(Guid, Guid, Guid, DateTimeOffset?)>();
+        foreach (var repository in repositories)
+        {
+            if (!byRepository.TryGetValue(repository.Id, out var check))
+            {
+                unknown++;
+            }
+            else if (check.Status != OperationStatus.Succeeded)
+            {
+                failed++;
+            }
+            else if (check.Damaged == true)
+            {
+                damagedCount++;
+                damaged.Add((repository.Id, repository.AgentId, repository.DestinationId, check.FinishedAt));
+            }
+            else
+            {
+                healthy++;
+            }
+        }
+
+        return (new IntegrityHealthDto(healthy, damagedCount, failed, unknown), damaged);
+    }
+
+    /// <summary>A damaged repository (danger) and a job whose last finished restore test did not pass (warning), 07b.</summary>
+    private async Task<List<AttentionDto>> MaintenanceAttentionAsync(
+        List<BackupJob> jobs,
+        List<(Guid RepositoryId, Guid AgentId, Guid DestinationId, DateTimeOffset? At)> damaged,
+        Dictionary<Guid, string> agentNames,
+        CancellationToken cancellationToken)
+    {
+        var items = damaged
+            .Select(d => new AttentionDto("repositoryDamaged", "danger", agentNames.GetValueOrDefault(d.AgentId, string.Empty), null, d.AgentId, d.DestinationId, d.At, null, null))
+            .ToList();
+        var lastTests = await db.RestoreTests.AsNoTracking()
+            .Where(t => t.Status == OperationStatus.Succeeded || t.Status == OperationStatus.Failed || t.Status == OperationStatus.Lost)
+            .GroupBy(t => t.JobId)
+            .Select(g => g.OrderByDescending(t => t.RequestedAt).Select(t => new { t.JobId, t.Status, t.Passed, t.FinishedAt }).First())
+            .ToListAsync(cancellationToken);
+        var testByJob = lastTests.ToDictionary(t => t.JobId);
+        foreach (var job in jobs.Where(j => j.Enabled && j.RestoreTestEnabled))
+        {
+            // A test that could not run (agent busy, offline) is not a failed restore: only a test that ran and did not pass.
+            if (testByJob.TryGetValue(job.Id, out var test) && test.Status == OperationStatus.Succeeded && test.Passed == false)
+            {
+                items.Add(new AttentionDto("restoreTestFailed", "warning", job.Name, job.Id, job.AgentId, null, test.FinishedAt, null, null));
+            }
+        }
+
+        return items;
     }
 
     private async Task<IReadOnlyList<AttentionDto>> AttentionAsync(

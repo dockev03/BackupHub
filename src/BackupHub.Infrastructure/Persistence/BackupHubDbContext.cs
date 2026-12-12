@@ -7,11 +7,13 @@ using BackupHub.Domain.Branding;
 using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
+using BackupHub.Domain.Maintenance;
 using BackupHub.Domain.Restores;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Infrastructure.Jobs;
+using BackupHub.Infrastructure.Maintenance;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -80,6 +82,14 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<MailMessage> MailMessages => Set<MailMessage>();
 
     public DbSet<AlertThresholds> AlertThresholds => Set<AlertThresholds>();
+
+    public DbSet<IntegrityCheck> IntegrityChecks => Set<IntegrityCheck>();
+
+    public DbSet<RestoreTest> RestoreTests => Set<RestoreTest>();
+
+    public DbSet<DeletionRequest> DeletionRequests => Set<DeletionRequest>();
+
+    public DbSet<ProtectionSettings> ProtectionSettings => Set<ProtectionSettings>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -245,6 +255,7 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.Ignore(j => j.Hooks);
             job.Ignore(j => j.DockerConsistency);
             job.Ignore(j => j.Alerts);
+            job.Ignore(j => j.RestoreTest);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
             job.HasOne<Destination>().WithMany().HasForeignKey(j => j.DestinationId).OnDelete(DeleteBehavior.Restrict);
@@ -262,6 +273,7 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             repository.Property(r => r.Id).ValueGeneratedNever();
             repository.Property(r => r.Path).HasMaxLength(Destination.RootFolderMaxLength + 37);
             repository.Property(r => r.EncryptedPassword).HasColumnType("text");
+            repository.Ignore(r => r.Integrity);
             repository.HasOne<Agent>().WithMany().HasForeignKey(r => r.AgentId).OnDelete(DeleteBehavior.Restrict);
             repository.HasOne<Destination>().WithMany().HasForeignKey(r => r.DestinationId).OnDelete(DeleteBehavior.Restrict);
             repository.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
@@ -418,6 +430,79 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             thresholds.Property(t => t.TenantId).ValueGeneratedNever();
             thresholds.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
             thresholds.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<IntegrityCheck>(check =>
+        {
+            check.ToTable("IntegrityChecks");
+            check.HasKey(c => c.Id);
+            // Chosen by the server and echoed by the agent as the run id.
+            check.Property(c => c.Id).ValueGeneratedNever();
+            check.Property(c => c.Trigger).HasConversion<string>().HasMaxLength(16);
+            check.Property(c => c.Status).HasConversion<string>().HasMaxLength(16);
+            check.Property(c => c.Message).HasMaxLength(MaintenanceOperation.MessageMaxLength);
+            check.Property(c => c.BrokenPacks).HasColumnType("text[]");
+            check.Property(c => c.Errors).HasColumnType("text[]");
+            // The history stays when the job is deleted; the repository and the agent are never deleted while they have one.
+            check.HasOne<Repository>().WithMany().HasForeignKey(c => c.RepositoryId).OnDelete(DeleteBehavior.Cascade);
+            check.HasOne<Agent>().WithMany().HasForeignKey(c => c.AgentId).OnDelete(DeleteBehavior.Restrict);
+            check.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+            check.HasIndex(c => new { c.RepositoryId, c.RequestedAt });
+            check.HasIndex(c => c.TenantId);
+            // The sweep of lost operations reads the pending and running ones only.
+            check.HasIndex(c => new { c.Status, c.LastSeenAt });
+            check.HasQueryFilter(c => c.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<RestoreTest>(test =>
+        {
+            test.ToTable("RestoreTests");
+            test.HasKey(t => t.Id);
+            test.Property(t => t.Id).ValueGeneratedNever();
+            test.Property(t => t.Trigger).HasConversion<string>().HasMaxLength(16);
+            test.Property(t => t.Status).HasConversion<string>().HasMaxLength(16);
+            test.Property(t => t.Message).HasMaxLength(MaintenanceOperation.MessageMaxLength);
+            test.Property(t => t.SnapshotId).HasMaxLength(64);
+            test.Property(t => t.Files)
+                .HasConversion(new RestoreTestFilesConverter(), RestoreTestFilesConverter.Comparer)
+                .HasColumnType("jsonb");
+            // No key to the job: the history stays when it is deleted. Agents are never deleted.
+            test.HasOne<Agent>().WithMany().HasForeignKey(t => t.AgentId).OnDelete(DeleteBehavior.Restrict);
+            test.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            test.HasIndex(t => new { t.JobId, t.RequestedAt });
+            test.HasIndex(t => t.TenantId);
+            test.HasIndex(t => new { t.Status, t.LastSeenAt });
+            test.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<DeletionRequest>(deletion =>
+        {
+            deletion.ToTable("DeletionRequests");
+            deletion.HasKey(d => d.Id);
+            deletion.Property(d => d.Id).ValueGeneratedNever();
+            deletion.Property(d => d.Trigger).HasConversion<string>().HasMaxLength(16);
+            deletion.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
+            deletion.Property(d => d.Message).HasMaxLength(MaintenanceOperation.MessageMaxLength);
+            deletion.Property(d => d.SnapshotIds).HasColumnType("text[]");
+            deletion.HasOne<Agent>().WithMany().HasForeignKey(d => d.AgentId).OnDelete(DeleteBehavior.Restrict);
+            deletion.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).OnDelete(DeleteBehavior.Restrict);
+            deletion.HasIndex(d => new { d.JobId, d.RequestedAt });
+            deletion.HasIndex(d => d.TenantId);
+            // The maintenance pass reads the scheduled ones past their grace period; the sweep the pending and running ones.
+            deletion.HasIndex(d => new { d.Status, d.EffectiveAt });
+            deletion.HasIndex(d => new { d.Status, d.LastSeenAt });
+            deletion.HasQueryFilter(d => d.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<ProtectionSettings>(protection =>
+        {
+            protection.ToTable("ProtectionSettings");
+            protection.HasKey(p => p.TenantId);
+            protection.Property(p => p.TenantId).ValueGeneratedNever();
+            protection.Ignore(p => p.EffectiveMinimumRetentionDays);
+            protection.Ignore(p => p.EffectiveDeletionGraceHours);
+            protection.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
+            protection.HasQueryFilter(p => p.TenantId == CurrentTenantId);
         });
 
         builder.Entity<MailMessage>(mail =>

@@ -20,6 +20,7 @@ using BackupHub.Server.Databases;
 using BackupHub.Server.Destinations;
 using BackupHub.Server.Events;
 using BackupHub.Server.Jobs;
+using BackupHub.Server.Maintenance;
 using BackupHub.Server.Restores;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -45,6 +46,8 @@ internal static class ServerSetup
         services.AddOptions<AgentsOptions>().BindConfiguration(AgentsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<IValidateOptions<AgentsOptions>, AgentsOptionsValidator>();
         services.AddOptions<RunsOptions>().BindConfiguration(RunsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<Infrastructure.Maintenance.MaintenanceOptions>()
+            .BindConfiguration(Infrastructure.Maintenance.MaintenanceOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddSingleton<ServerEventsLimiter>();
 
@@ -180,6 +183,7 @@ internal static class ServerSetup
         app.MapSnapshotEndpoints();
         app.MapRepositoryEndpoints();
         app.MapStorageEndpoints();
+        app.MapMaintenanceEndpoints();
         app.MapServerEventsEndpoints();
         // Reached without a client certificate nor a session; the token is the credential (S3).
         app.MapGrpcService<EnrollmentGrpcService>().AllowAnonymous();

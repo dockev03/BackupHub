@@ -136,6 +136,17 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> StartMaintenanceAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request is not (CheckRepositoryRequest or VerifyRestoreRequest or ForgetSnapshotsRequest))
+        {
+            throw new ArgumentException("Not a maintenance operation.", nameof(request));
+        }
+
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
     {
         ArgumentNullException.ThrowIfNull(correlationId);

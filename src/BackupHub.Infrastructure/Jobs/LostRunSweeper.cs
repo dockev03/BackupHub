@@ -45,6 +45,8 @@ internal sealed partial class LostRunSweeper(
             lost += await scope.ServiceProvider.GetRequiredService<IDatabaseRestores>().MarkLostAsync(silentSince, cancellationToken);
             // File restores too (07a-2).
             lost += await scope.ServiceProvider.GetRequiredService<Application.Restores.IFileRestores>().MarkLostAsync(silentSince, cancellationToken);
+            // And the maintenance operations (07b).
+            lost += await scope.ServiceProvider.GetRequiredService<Application.Maintenance.IMaintenance>().MarkLostAsync(silentSince, cancellationToken);
             if (lost > 0)
             {
                 LogLost(logger, lost, tenantId);

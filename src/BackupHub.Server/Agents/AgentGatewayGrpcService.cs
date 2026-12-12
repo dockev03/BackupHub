@@ -5,6 +5,7 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Databases;
 using BackupHub.Application.Destinations;
 using BackupHub.Application.Jobs;
+using BackupHub.Application.Maintenance;
 using BackupHub.Application.Restores;
 using BackupHub.Application.Tenants;
 using BackupHub.Contracts;
@@ -47,6 +48,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IAuditLog audit,
     IDatabaseRestores restores,
     IFileRestores fileRestores,
+    IMaintenance maintenance,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
@@ -146,7 +148,8 @@ internal sealed partial class AgentGatewayGrpcService(
                             {
                                 // News of the running run, or of the restore in the run slot (06b, 07a-2): it is not lost.
                                 if (!await restores.ReportRunningAsync(agentId, runningRunId, stream.Token)
-                                    && !await fileRestores.ReportRunningAsync(agentId, runningRunId, stream.Token))
+                                    && !await fileRestores.ReportRunningAsync(agentId, runningRunId, stream.Token)
+                                    && !await maintenance.ReportRunningAsync(agentId, runningRunId, stream.Token))
                                 {
                                     await jobRuns.ReportRunningAsync(agentId, runningRunId, stream.Token);
                                 }
@@ -309,6 +312,12 @@ internal sealed partial class AgentGatewayGrpcService(
         }
 
         var secrets = result.Secrets!;
+        if (await maintenance.IsOperationAsync(owner.AgentId, runId, context.CancellationToken))
+        {
+            // A maintenance operation (07b) uses the repository only: never the passwords of the job's database instances.
+            secrets = secrets with { DatabasePasswords = new Dictionary<Guid, string>() };
+        }
+
         LogJobSecretsIssued(logger, owner.AgentId, jobId, runId);
         var response = new GetJobSecretsResponse { ResticPassword = secrets.ResticPassword, Repository = secrets.Repository };
         foreach (var (name, value) in secrets.RcloneEnvironment)
@@ -544,6 +553,12 @@ internal sealed partial class AgentGatewayGrpcService(
             return;
         }
 
+        if (jobEvent.Trigger is Contracts.V1.RunTrigger.IntegrityCheck or Contracts.V1.RunTrigger.RestoreTest or Contracts.V1.RunTrigger.SnapshotDeletion)
+        {
+            await HandleMaintenanceEventAsync(tenantId, agentId, runId, jobId, jobEvent, cancellationToken);
+            return;
+        }
+
         if (jobEvent.Type == JobEventType.Progress)
         {
             LogJobProgress(logger, agentId, jobId, runId);
@@ -657,6 +672,33 @@ internal sealed partial class AgentGatewayGrpcService(
         LogRestoreEvent(logger, agentId, restoreId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
     }
 
+    /// <summary>
+    /// An event of a maintenance operation (07b): the run id is the operation's. Recorded idempotently on the operation of
+    /// this agent and job only; progress is not stored. Neither the message nor the findings are logged.
+    /// </summary>
+    private async Task HandleMaintenanceEventAsync(Guid tenantId, Guid agentId, Guid operationId, Guid jobId, JobEvent jobEvent, CancellationToken cancellationToken)
+    {
+        if (jobEvent.Type == JobEventType.Progress)
+        {
+            return;
+        }
+
+        var maintenanceEvent = MaintenanceEventMapping.From(operationId, jobId, jobEvent);
+        var recorded = await maintenance.RecordEventAsync(agentId, maintenanceEvent, cancellationToken);
+        if (recorded == RunEventOutcome.Refused)
+        {
+            LogRefusedJobEvent(logger, agentId, jobId, operationId);
+            return;
+        }
+
+        LogMaintenanceEvent(logger, agentId, maintenanceEvent.Kind, operationId, jobEvent.Type, recorded == RunEventOutcome.Unchanged);
+        // Snapshots deleted and pruned: measure the repository again now rather than at the daily pass (F13).
+        if (recorded == RunEventOutcome.Recorded && maintenanceEvent is { Kind: MaintenanceKind.SnapshotDeletion, Status: Domain.Maintenance.OperationStatus.Succeeded })
+        {
+            statsRequests.Request(tenantId, jobId);
+        }
+    }
+
     private static JobRunEvent ToRunEvent(Guid runId, Guid jobId, JobEvent jobEvent)
     {
         var status = jobEvent.Type switch
@@ -723,6 +765,9 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the secrets of database restore {RestoreId}, which does not wait for it: refused")]
     private static partial void LogRestoreSecretsRefused(ILogger logger, Guid agentId, Guid restoreId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}: {Kind} {OperationId} {Type} (already known: {Replayed})")]
+    private static partial void LogMaintenanceEvent(ILogger logger, Guid agentId, MaintenanceKind kind, Guid operationId, JobEventType type, bool replayed);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}: database restore {RestoreId} {Type} (already known: {Replayed})")]
     private static partial void LogRestoreEvent(ILogger logger, Guid agentId, Guid restoreId, JobEventType type, bool replayed);

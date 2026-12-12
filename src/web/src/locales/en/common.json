@@ -439,7 +439,19 @@
       "SnapshotsCompared": "Snapshots compared",
       "FileRestoreRequested": "File restore requested",
       "FileRestoreFinished": "File restore finished",
-      "FileRestoreCancelRequested": "File restore cancellation requested"
+      "FileRestoreCancelRequested": "File restore cancellation requested",
+      "IntegrityCheckRequested": "Integrity check requested",
+      "IntegrityCheckFinished": "Integrity check finished",
+      "IntegritySettingsChanged": "Integrity settings changed",
+      "RestoreTestRequested": "Restore test requested",
+      "RestoreTestFinished": "Restore test finished",
+      "RestoreTestSettingsChanged": "Restore test settings changed",
+      "MaintenanceCancelRequested": "Maintenance cancellation requested",
+      "SnapshotDeletionRequested": "Snapshot deletion requested",
+      "SnapshotDeletionCancelled": "Snapshot deletion cancelled",
+      "SnapshotDeletionSent": "Snapshot deletion sent to the agent",
+      "SnapshotDeletionFinished": "Snapshot deletion finished",
+      "ProtectionSettingsChanged": "Deletion protection changed"
     },
     "total_one": "{{count}} event"
   },
@@ -1285,7 +1297,9 @@
       "jobLate": "{{name}} is late",
       "agentOffline": "Agent {{name}} is offline",
       "certificateExpiring": "{{name}} certificate expires on {{date}}",
-      "quotaWarning": "{{name}}: {{percent}}% of the space used"
+      "quotaWarning": "{{name}}: {{percent}}% of the space used",
+      "repositoryDamaged": "A repository of {{name}} is damaged",
+      "restoreTestFailed": "The restore test of {{name}} failed"
     },
     "storage": {
       "noQuota": "No quota measured yet."
