@@ -96,6 +96,26 @@ public sealed class BackupJob
     public RetentionPolicy Retention => RetentionPolicy.Restore(KeepLast, KeepDaily, KeepWeekly, KeepMonthly, KeepYearly, PruneMode);
 
     /// <summary>Incremented by each change: part of the schedule revision sent to the agent (<c>SyncSchedule</c>).</summary>
+    /// <summary>07b (F23): the maintenance pass tests the restores of the job periodically (default: on). Not part of the agent's schedule.</summary>
+    public bool RestoreTestEnabled { get; private set; } = true;
+
+    /// <summary>Days between two successful restore tests (1 to 90, default 7).</summary>
+    public int RestoreTestIntervalDays { get; private set; } = Maintenance.RestoreTestSettings.DefaultIntervalDays;
+
+    /// <summary>Files restored by a test (1 to 100, default 10).</summary>
+    public int RestoreTestSampleSize { get; private set; } = Maintenance.RestoreTestSettings.DefaultSampleSize;
+
+    public Maintenance.RestoreTestSettings RestoreTest => new(RestoreTestEnabled, RestoreTestIntervalDays, RestoreTestSampleSize);
+
+    /// <summary>Applies settings already validated; the schedule revision does not change (the server alone plans the tests).</summary>
+    public void ConfigureRestoreTest(Maintenance.RestoreTestSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        RestoreTestEnabled = settings.Enabled;
+        RestoreTestIntervalDays = settings.IntervalDays;
+        RestoreTestSampleSize = settings.SampleSize;
+    }
+
     public int Revision { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private init; }

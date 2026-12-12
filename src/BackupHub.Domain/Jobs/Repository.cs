@@ -33,6 +33,31 @@ public sealed class Repository
     /// <summary>When a run first created the repository with <c>restic init</c>; null until then.</summary>
     public DateTimeOffset? InitializedAt { get; private set; }
 
+    /// <summary>07b (F20): the maintenance pass checks the repository periodically (default: on).</summary>
+    public bool IntegrityEnabled { get; private set; } = true;
+
+    /// <summary>Days between two successful checks (1 to 90, default 7).</summary>
+    public int IntegrityIntervalDays { get; private set; } = Maintenance.IntegritySettings.DefaultIntervalDays;
+
+    /// <summary>Share of the data a periodic check reads (0 to 100, default 5).</summary>
+    public int IntegritySubsetPercent { get; private set; } = Maintenance.IntegritySettings.DefaultSubsetPercent;
+
+    /// <summary>The first periodic check of each month (UTC) reads all the data.</summary>
+    public bool IntegrityFullMonthly { get; private set; }
+
+    public Maintenance.IntegritySettings Integrity =>
+        new(IntegrityEnabled, IntegrityIntervalDays, IntegritySubsetPercent, IntegrityFullMonthly);
+
+    /// <summary>Applies settings already validated (<see cref="Maintenance.IntegritySettings.TryValidate"/>).</summary>
+    public void ConfigureIntegrity(Maintenance.IntegritySettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        IntegrityEnabled = settings.Enabled;
+        IntegrityIntervalDays = settings.IntervalDays;
+        IntegritySubsetPercent = settings.SubsetPercent;
+        IntegrityFullMonthly = settings.FullMonthly;
+    }
+
     public static string PathFor(string rootFolder, Guid agentId)
     {
         ArgumentException.ThrowIfNullOrEmpty(rootFolder);

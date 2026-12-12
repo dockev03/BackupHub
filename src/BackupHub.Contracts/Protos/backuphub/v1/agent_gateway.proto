@@ -114,6 +114,12 @@ message ServerMessage {
     ListSnapshots list_snapshots = 13;  // 07a-1: restic snapshots of a job (F21), metadata only
     ListSnapshotDirectory list_snapshot_directory = 14; // 07a-1: one level of a directory inside a snapshot (F21), metadata only
     DiffSnapshots diff_snapshots = 15;  // 07a-1: restic diff between two snapshots of a job (F24), paths and figures only
+    CheckRepository check_repository = 16; // 07b (F20): restic check of a job's repository; answered with RunAccepted
+                                           // (run_id = check_id), then JobEvent messages (trigger INTEGRITY_CHECK)
+    VerifyRestore verify_restore = 17;  // 07b (F23): restore test of a sample of files; RunAccepted (run_id = test_id), then
+                                        // JobEvent messages (trigger RESTORE_TEST)
+    ForgetSnapshots forget_snapshots = 18; // 07b (F26): deletion of chosen snapshots of a job, then prune; RunAccepted
+                                           // (run_id = deletion_id), then JobEvent messages (trigger SNAPSHOT_DELETION)
   }
 }
 
@@ -200,6 +206,7 @@ message RetentionPolicy {
   uint32 keep_monthly = 4;
   uint32 keep_yearly = 5;
   PruneMode prune_mode = 6;
+  uint32 keep_within_days = 7;          // 07b (S15, F26): snapshots younger than this are always kept; 0: 7 days (the default)
 }
 
 enum PruneMode {
@@ -251,6 +258,8 @@ message JobEvent {
   RunSummary summary = 7;               // SUCCEEDED only
   string error_message = 8;             // FAILED, or a warning on SUCCEEDED; never a secret
   string restore_directory = 9;         // 07a-2, FILE_RESTORE only: the folder the agent restores into (under its restoreDirectory)
+  IntegrityResult integrity = 10;       // 07b, INTEGRITY_CHECK only, on SUCCEEDED: what restic check found
+  RestoreTestReport restore_test = 11;  // 07b, RESTORE_TEST only, on SUCCEEDED: the files tried and how each went
 }
 
 enum JobEventType {
@@ -268,6 +277,9 @@ enum RunTrigger {
   RUN_TRIGGER_MANUAL = 2;
   RUN_TRIGGER_DATABASE_RESTORE = 3;     // 06b: run_id is the restore's id, job_id the job whose repository holds the snapshot
   RUN_TRIGGER_FILE_RESTORE = 4;         // 07a-2: same, for RestoreFiles
+  RUN_TRIGGER_INTEGRITY_CHECK = 5;      // 07b: run_id is the check's id (CheckRepository)
+  RUN_TRIGGER_RESTORE_TEST = 6;         // 07b: run_id is the test's id (VerifyRestore)
+  RUN_TRIGGER_SNAPSHOT_DELETION = 7;    // 07b: run_id is the deletion request's id (ForgetSnapshots)
 }
 
 // Where a backup stands (restic "status" message); never a file name.
@@ -548,4 +560,68 @@ enum FsEntryType {
   FS_ENTRY_TYPE_DIRECTORY = 2;
   FS_ENTRY_TYPE_SYMLINK = 3;    // symbolic link or Windows junction, never followed when listing
   FS_ENTRY_TYPE_OTHER = 4;
+}
+
+// The integrity check of a job's repository (07b, F20): restic check --json, plus --read-data-subset=<n>% when
+// read_data_percent is 1 to 100 (0: the structure only). The server sends nothing else: no argument, no path. The
+// secrets come from GetJobSecrets, as for a run. It takes the agent's single run slot (no backup or prune meanwhile);
+// CancelRun stops it. A check that ran ends SUCCEEDED with an IntegrityResult, damaged or not; FAILED means it could
+// not run (repository missing, server unreachable, lock, restic crash).
+message CheckRepository {
+  string check_id = 1;                  // GUID chosen by the server; the agent answers RunAccepted with it
+  string job_id = 2;                    // the repository is this job's
+  uint32 read_data_percent = 3;         // 0 to 100
+}
+
+message IntegrityResult {
+  bool damaged = 1;                     // restic found errors (exit code 1 with errors, or num_errors > 0)
+  uint32 error_count = 2;               // restic's num_errors
+  repeated string broken_packs = 3;     // ids of damaged pack files (64 hex digits), at most 20
+  repeated string errors = 4;           // restic's error messages, at most 20 of 1,024 characters, masked; never a secret
+  uint32 read_data_percent = 5;         // the share of the data read, as asked
+}
+
+// The restore test of a job (07b, F23): the agent takes the latest snapshot of each kind of the job (files, each
+// database, each Compose project: restic snapshots --latest 1 --group-by tags), lists their files, picks sample_size
+// of them at random (never a name received from the server), restores them with restic restore --verify into a new
+// folder of its data directory, compares each with the source when the source has not changed since the snapshot
+// (same size and modification time), then deletes the folder, whatever the end. Only paths, sizes and results come
+// back, never a content or a checksum.
+message VerifyRestore {
+  string test_id = 1;                   // GUID chosen by the server; the agent answers RunAccepted with it
+  string job_id = 2;
+  uint32 sample_size = 3;               // 1 to 100 files
+}
+
+message RestoreTestReport {
+  string snapshot_id = 1;               // the newest of the snapshots read (64 hex digits)
+  uint64 candidate_files = 2;           // regular files the sample was drawn from
+  repeated RestoreTestFile files = 3;   // the sample, at most 100
+  bool temporary_files_left = 4;        // the temporary folder could not be deleted entirely (reported, never hidden)
+}
+
+message RestoreTestFile {
+  string snapshot_id = 1;               // the snapshot it was restored from
+  string path = 2;                      // path in the snapshot's tree, at most 4,096 characters
+  uint64 size = 3;
+  RestoreTestResult result = 4;
+}
+
+enum RestoreTestResult {
+  RESTORE_TEST_RESULT_UNSPECIFIED = 0;
+  RESTORE_TEST_RESULT_IDENTICAL = 1;    // restored, and the same SHA-256 as the unchanged source
+  RESTORE_TEST_RESULT_VERIFIED = 2;     // restored and checked by restic --verify; the source changed, is gone or is not on this agent
+  RESTORE_TEST_RESULT_DIFFERENT = 3;    // restored, but differs from a source that did not change: a problem
+  RESTORE_TEST_RESULT_MISSING = 4;      // not restored, or restored with another size: a problem
+}
+
+// The deletion of chosen snapshots of a job (07b, F26, SECURITY.md S15), sent once the grace period of the request is
+// over. The agent lists the job's snapshots itself and refuses the whole request (FAILED) when one id is not a
+// snapshot carrying the job's tag, or is younger than minimum_age_days; then restic forget -- <ids> and restic prune.
+// A failed prune leaves the deletion SUCCEEDED with a warning: the snapshots are gone, the next prune frees the space.
+message ForgetSnapshots {
+  string deletion_id = 1;               // GUID chosen by the server; the agent answers RunAccepted with it
+  string job_id = 2;
+  repeated string snapshot_ids = 3;     // 1 to 100 full snapshot ids (64 lowercase hex digits), distinct
+  uint32 minimum_age_days = 4;          // 1 to 365
 }
