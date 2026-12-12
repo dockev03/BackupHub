@@ -32,7 +32,9 @@ redirect=$(curl --silent --output /dev/null --write-out '%{http_code} %{redirect
 
 echo "-> Logged fingerprint matches the served certificate"
 before=$(fingerprint)
-compose logs server | grep -q "TLS fingerprint.*$before" || { echo "fingerprint $before not found in logs"; exit 1; }
+# Logs read first: under pipefail, `grep -q` stops at the first match and the writer killed by SIGPIPE fails the pipe.
+logs=$(compose logs server)
+grep -q "TLS fingerprint.*$before" <<<"$logs" || { echo "fingerprint $before not found in logs"; exit 1; }
 
 echo "-> Certificate kept across a restart"
 compose restart server >/dev/null
