@@ -130,6 +130,12 @@ public sealed class MaintenanceRunnerTests : IDisposable
         secrets.Calls.Should().ContainSingle().Which.Should().Be((JobId, OperationId), "the check's id stands for the run in the server's audit");
 
         var pack = Directory.EnumerateFiles(Path.Combine(Repository, "data"), "*", SearchOption.AllDirectories).OrderByDescending(f => new FileInfo(f).Length).First();
+        if (!OperatingSystem.IsWindows())
+        {
+            // restic writes its packs read-only (0400): only root could write them as they are.
+            File.SetUnixFileMode(pack, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
         await using (var stream = new FileStream(pack, FileMode.Open, FileAccess.Write))
         {
             stream.Seek(200, SeekOrigin.Begin);
