@@ -239,9 +239,16 @@ test('expired session: redirect to sign-in, return to the page, draft of the for
   await page.getByLabel('Mot de passe').fill(password)
   await page.getByRole('button', { name: 'Se connecter' }).click()
   await page.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(account.sharedKey))
+  // The shell opens the event stream again on its return. That request is not counted by `apiInFlight`: if the cookie
+  // went away before the server answered it, the refused stream would send the page to the sign-in page by itself,
+  // with this page as `returnTo`, before the click below. So the session only expires once the stream is open.
+  const streamOpen = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/v1/events' && response.status() === 200,
+  )
   await page.getByRole('button', { name: 'Valider' }).click()
   await expect(page).toHaveURL(/\/admin\/brand$/)
   await expect(page.getByLabel('Nom du produit')).toHaveValue('Nom en cours de saisie')
+  await streamOpen
 
   // An expired session also stops plain navigation: the audit page redirects, remembering where to come back.
   await expireSession(context, apiInFlight)
