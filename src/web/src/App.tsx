@@ -6,6 +6,7 @@ import { AgentDetailPage } from '@/agents/AgentDetailPage'
 import { AgentsPage } from '@/agents/AgentsPage'
 import { DatabasesPage } from '@/databases/DatabasesPage'
 import { JobsPage } from '@/jobs/JobsPage'
+import { JobDetailPage } from '@/snapshots/JobDetailPage'
 import { RunsPage } from '@/runs/RunsPage'
 import { DestinationsPage } from '@/destinations/DestinationsPage'
 import { RedirectIfSignedIn, RequireAuth, RequireEnrollment, SessionExpiredWatcher } from '@/auth/guards'
@@ -86,6 +87,7 @@ export function AppRoutes() {
             <Route path="agents" element={<AgentsPage />} />
             <Route path="agents/:id" element={<AgentDetailPage />} />
             <Route path="jobs" element={<JobsPage />} />
+            <Route path="jobs/:id" element={<JobDetailPage />} />
             <Route path="databases" element={<DatabasesPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="destinations" element={<DestinationsPage />} />

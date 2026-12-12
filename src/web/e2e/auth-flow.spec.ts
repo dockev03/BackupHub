@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
-import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   agentRunsAsRoot,
@@ -7,6 +7,7 @@ import {
   createFakeTools,
   createFixtures,
   startAgent,
+  type RunningAgent,
 } from './agent-process.ts'
 import { freshTotpCode } from './totp.ts'
 
@@ -923,4 +924,215 @@ test('docker and databases: discovery, a database job with Compose and a stop, r
   await expect(table).toContainText('Restauration de base demandée')
   await expect(table).toContainText('Annulation de restauration de base demandée')
   await expect(page.locator('body')).not.toContainText('e2e-root-pw')
+})
+
+test('snapshots and file restores: list, compare, browse and select, restore on the same agent, on another one with the TOTP code, cancel', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+
+  // Two real agents sharing the stand-ins for restic and rclone: the restic one holds two snapshots of /data.
+  const tools = createFakeTools()
+  const agents: RunningAgent[] = []
+  const enroll = async (label: string, name: string) => {
+    const root = createFixtures(1)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+    await wizard.getByLabel('Libellé du jeton').fill(label)
+    await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+    await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+    const text = await wizard.getByTestId('install-command').innerText()
+    const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+    const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+    const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+    expect(token && fingerprint && server).toBeTruthy()
+    const agent = startAgent({
+      serverUrl: server ?? '',
+      caFingerprint: fingerprint ?? '',
+      token: token ?? '',
+      root,
+      tools,
+    })
+    agents.push(agent)
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill(name)
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name })).toBeVisible()
+    return agent
+  }
+  const restoredUnder = async (agent: RunningAgent) => {
+    const folder = await page.getByTestId('restore-directory').first().innerText()
+    expect(folder.startsWith(`${agent.restoreDirectory}/`)).toBe(true)
+    // Named by the agent: <yyyyMMdd-HHmmss UTC>-<8 hex digits of the restore id>.
+    expect(folder.slice(agent.restoreDirectory.length + 1)).toMatch(/^\d{8}-\d{6}-[0-9a-f]{8}$/)
+    return folder
+  }
+
+  try {
+    const spare = await enroll('Secours E2E', 'agent-secours')
+    const source = await enroll('Snapshots E2E', 'agent-source')
+
+    // A job of the source agent, from the file browser.
+    await page.getByRole('tab', { name: 'Fichiers' }).click()
+    await page.getByRole('button', { name: `Ouvrir ${source.root}` }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner small' }).click()
+    await page.getByRole('link', { name: 'Créer un job avec cette sélection' }).click()
+    const editor = page.getByRole('dialog', { name: 'Nouveau job' })
+    await editor.getByLabel('Nom', { exact: true }).fill('Snapshots E2E')
+    await editor.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await editor.getByRole('button', { name: 'Créer le job' }).click()
+    await page
+      .getByRole('dialog', { name: 'Mot de passe du dépôt' })
+      .getByRole('button', { name: 'Je l’ai noté' })
+      .click()
+
+    // The job page: its snapshots, newest first, read through the agent (F24).
+    await page.getByRole('link', { name: 'Snapshots E2E', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Snapshots E2E' })).toBeVisible()
+    await expect(page.getByText('agent-source → Drive jobs')).toBeVisible()
+    const rows = page.getByTestId('snapshot-row')
+    await expect(rows).toHaveCount(2, { timeout: 30_000 })
+    await expect(rows.nth(0)).toContainText('22222222')
+    await expect(rows.nth(1)).toContainText('11111111')
+    await page.waitForTimeout(900) // the cards' entrance animation
+    await shot('snapshots-1-liste')
+    await page.getByLabel('Contenu', { exact: true }).selectOption('database')
+    await expect(page.getByText(/Aucun snapshot pour ce filtre/)).toBeVisible({ timeout: 30_000 })
+    await page.getByLabel('Contenu', { exact: true }).selectOption('all')
+    await expect(rows).toHaveCount(2)
+
+    // Comparison: what restic diff says, grouped by kind.
+    await rows.nth(0).getByRole('checkbox').check()
+    await rows.nth(1).getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Comparer', exact: true }).click()
+    await expect(page.getByText('Modifié (1)')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('diff-added')).toContainText('/data/docs/budget.ods')
+    await expect(page.getByTestId('diff-removed')).toContainText('/data/docs/notes.md')
+    await expect(page.getByText('Fichiers : 1, dossiers : 0 (512 o)')).toBeVisible()
+    await shot('snapshots-2-comparaison')
+    await page.getByRole('button', { name: 'Retour aux snapshots' }).click()
+
+    // Browse the newest snapshot; the selection is kept from one folder to another.
+    await rows
+      .nth(0)
+      .getByRole('button', { name: /^Parcourir le snapshot/ })
+      .click()
+    await page.getByRole('button', { name: 'Ouvrir data' }).click()
+    await page.getByRole('button', { name: 'Ouvrir docs' }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner rapport.txt' }).check()
+    await page.getByRole('navigation', { name: 'Chemin' }).getByRole('button', { name: 'data' }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner photo.jpg' }).check()
+    await expect(page.getByRole('list', { name: 'Éléments sélectionnés' }).getByRole('listitem')).toHaveCount(
+      2,
+    )
+    await shot('snapshots-3-navigation-selection')
+
+    // Restore the selection on the same agent (F21): a new dated folder under its restoreDirectory.
+    await page.getByRole('button', { name: 'Restaurer la sélection' }).click()
+    let dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('2 éléments sélectionnés')).toBeVisible()
+    await shot('snapshots-4-restauration-meme-agent')
+    await dialog.getByRole('button', { name: 'Restaurer', exact: true }).click()
+    await expect(dialog.getByText('Réussie')).toBeVisible({ timeout: 30_000 })
+    let folder = await restoredUnder(source)
+    expect(existsSync(join(folder, 'data/docs/rapport.txt'))).toBe(true)
+    expect(existsSync(join(folder, 'data/photo.jpg'))).toBe(true)
+    expect(existsSync(join(folder, 'data/docs/budget.ods'))).toBe(false)
+    await shot('snapshots-5-restauration-reussie')
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+    await page.getByRole('button', { name: 'Retour aux snapshots' }).click()
+
+    // The whole older snapshot to the other agent (F25): only with the current TOTP code.
+    await rows
+      .nth(1)
+      .getByRole('button', { name: /^Restaurer tout le snapshot/ })
+      .click()
+    dialog = page.getByRole('dialog')
+    await dialog.getByRole('radio', { name: /^Un autre agent/ }).check()
+    await dialog.getByLabel('Agent cible').selectOption({ label: 'agent-secours' })
+    const code = dialog.getByLabel('Code de l’application d’authentification')
+    await code.fill('000000')
+    await dialog.getByRole('button', { name: 'Restaurer sur cet agent' }).click()
+    await expect(dialog.getByText(/Code incorrect/)).toBeVisible()
+    await expect(code).toHaveValue('')
+    await dialog.getByTestId('cross-agent-confirmation').scrollIntoViewIfNeeded()
+    await shot('snapshots-6-autre-agent-code-refuse')
+    await code.fill(await freshTotpCode(account.sharedKey))
+    await dialog.getByRole('button', { name: 'Restaurer sur cet agent' }).click()
+    await expect(dialog.getByText('Réussie')).toBeVisible({ timeout: 30_000 })
+    await expect(dialog.getByText('Autre agent')).toBeVisible()
+    folder = await restoredUnder(spare)
+    expect(existsSync(join(folder, 'data/docs/notes.md'))).toBe(true)
+    await shot('snapshots-7-autre-agent-reussie')
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+
+    // A restore held by restic, then cancelled.
+    tools.holdRestore(true)
+    await rows
+      .nth(0)
+      .getByRole('button', { name: /^Restaurer tout le snapshot/ })
+      .click()
+    dialog = page.getByRole('dialog')
+    await dialog.getByRole('button', { name: 'Restaurer', exact: true }).click()
+    await expect(dialog.getByText('En cours')).toBeVisible({ timeout: 30_000 })
+    await dialog.getByRole('button', { name: 'Annuler la restauration' }).click()
+    await expect(dialog.getByText('Annulée')).toBeVisible({ timeout: 30_000 })
+    tools.holdRestore(false)
+    await dialog.getByRole('button', { name: 'Fermer' }).click()
+
+    // The history of the job's restores.
+    await page.getByRole('tab', { name: 'Restaurations' }).click()
+    const restores = page.getByTestId('file-restore')
+    await expect(restores).toHaveCount(3)
+    await expect(restores.nth(0)).toContainText('Annulée')
+    await expect(restores.nth(1)).toContainText('Vers agent-secours : tout le snapshot')
+    await expect(restores.nth(2)).toContainText('Vers agent-source : 2 éléments')
+    await page.waitForTimeout(900)
+    await shot('snapshots-8-restaurations')
+
+    // Dark theme, then a phone.
+    await page.getByRole('button', { name: 'Thème sombre' }).click()
+    await page.getByRole('tab', { name: 'Snapshots' }).click()
+    await expect(rows).toHaveCount(2)
+    await page.waitForTimeout(900)
+    await shot('snapshots-9-liste-sombre')
+    await rows.nth(0).getByRole('checkbox').check()
+    await rows.nth(1).getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Comparer', exact: true }).click()
+    await expect(page.getByText('Modifié (1)')).toBeVisible({ timeout: 30_000 })
+    await shot('snapshots-10-comparaison-sombre')
+    await page.getByRole('button', { name: 'Thème clair' }).click()
+    await page.getByRole('button', { name: 'Retour aux snapshots' }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(rows).toHaveCount(2)
+    // The page content fits (the wide table scrolls inside its card); the shared top bar is not this page's.
+    const overflow = await page.evaluate(() => {
+      const main = document.querySelector('main')
+      return main === null ? 1 : main.getBoundingClientRect().right - window.innerWidth
+    })
+    expect(overflow, 'no horizontal scroll in the page content').toBeLessThanOrEqual(0)
+    await shot('snapshots-11-mobile')
+    await page.setViewportSize({ width: 1440, height: 900 })
+  } catch (error) {
+    for (const agent of agents) console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    tools.holdRestore(false)
+    for (const agent of agents) agent.cleanup()
+  }
+
+  // Every step was audited.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Snapshot consulté')
+  await expect(table).toContainText('Snapshots comparés')
+  await expect(table).toContainText('Restauration de fichiers demandée')
+  await expect(table).toContainText('Annulation de restauration de fichiers demandée')
 })

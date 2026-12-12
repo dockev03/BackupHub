@@ -1471,9 +1471,8 @@
       "confirmName": "Retapez le nom de la base à écraser",
       "code": "Code de l’application d’authentification",
       "codeHelp": "Six chiffres. Un mauvais code compte comme une connexion échouée.",
-      "advanced": "Choisir un snapshot précis (par défaut : le dernier)",
-      "snapshot": "Identifiant du snapshot",
-      "snapshotHelp": "8 à 64 chiffres hexadécimaux, tels qu’affichés par restic.",
+      "advanced": "Choisir un snapshot précis (par défaut : le plus récent)",
+      "snapshot": "Snapshot",
       "submit": "Restaurer dans une nouvelle base",
       "submitOverwrite": "Écraser la base",
       "cancel": "Annuler la restauration",
@@ -1513,7 +1512,11 @@
           "agent_timeout": "L’agent n’a pas répondu à temps.",
           "agent_error": "L’agent a refusé la demande."
         }
-      }
+      },
+      "latestSnapshot": "Le plus récent",
+      "snapshotOption": "{{time}} ({{id}})",
+      "snapshotsLoading": "Lecture des snapshots de cette base…",
+      "noSnapshot": "Aucun snapshot de cette base dans le dépôt du job."
     },
     "manual": {
       "title": "Restaurer « {{name}} » à la main",
@@ -1548,6 +1551,163 @@
         "replace": {
           "text": "Remplacez le fichier d’origine uniquement application arrêtée, et supprimez ses fichiers -wal et -shm."
         }
+      }
+    }
+  },
+  "snapshots": {
+    "loading": "Lecture des snapshots par l’agent…",
+    "empty": "Aucun snapshot pour ce filtre. Le dépôt est créé à la première sauvegarde.",
+    "listLabel": "Snapshots du job",
+    "retry": "Réessayer",
+    "truncated": "Plus de 1 000 snapshots : seuls les plus récents sont listés.",
+    "kindFilter": "Contenu",
+    "kinds": {
+      "all": "Tous",
+      "paths": "Fichiers",
+      "database": "Bases",
+      "compose": "Projets Compose"
+    },
+    "columns": {
+      "compare": "Comparer",
+      "time": "Date",
+      "id": "Identifiant",
+      "kind": "Contenu",
+      "host": "Machine",
+      "files": "Fichiers",
+      "size": "Taille",
+      "added": "Ajouté",
+      "actions": "Actions"
+    },
+    "compareEntry": "Comparer le snapshot du {{time}}",
+    "compareHint_one": "{{count}} snapshot coché sur 2",
+    "compareHint_other": "{{count}} snapshots cochés sur 2",
+    "compare": "Comparer",
+    "browse": "Parcourir",
+    "browseFor": "Parcourir le snapshot du {{time}}",
+    "restoreAll": "Tout restaurer",
+    "restoreAllFor": "Restaurer tout le snapshot du {{time}}",
+    "restoreSelection": "Restaurer la sélection",
+    "tree": {
+      "loading": "Lecture du dossier…",
+      "empty": "Ce dossier est vide.",
+      "label": "Contenu du snapshot du {{time}}",
+      "back": "Retour aux snapshots",
+      "snapshot": "Snapshot du {{time}}",
+      "notice": "Métadonnées seulement : aucun contenu de fichier n’est lu. Un dossier coché comprend tout son contenu.",
+      "root": "Racine du snapshot"
+    },
+    "diff": {
+      "loading": "Comparaison par l’agent…",
+      "title": "Comparaison",
+      "statsLabel": "Statistiques de la comparaison",
+      "stats": {
+        "added": "Ajouts",
+        "changed": "Fichiers modifiés",
+        "removed": "Suppressions",
+        "addedValue": "Fichiers : {{files}}, dossiers : {{dirs}} ({{size}})",
+        "removedValue": "Fichiers : {{files}}, dossiers : {{dirs}} ({{size}})"
+      },
+      "truncated": "Plus de 10 000 modifications : la liste est tronquée, les statistiques comptent tout.",
+      "none": "Aucune différence entre ces deux snapshots.",
+      "kinds": {
+        "added_one": "Ajouté ({{count}})",
+        "added_other": "Ajoutés ({{count}})",
+        "modified_one": "Modifié ({{count}})",
+        "modified_other": "Modifiés ({{count}})",
+        "removed_one": "Supprimé ({{count}})",
+        "removed_other": "Supprimés ({{count}})",
+        "typeChanged_one": "Type changé ({{count}})",
+        "typeChanged_other": "Types changés ({{count}})",
+        "metadata_one": "Métadonnées modifiées ({{count}})",
+        "metadata_other": "Métadonnées modifiées ({{count}})"
+      }
+    },
+    "errors": {
+      "generic": "La demande n’a pas abouti.",
+      "invalid": "Une valeur est refusée par le serveur : vérifiez la sélection.",
+      "notFound": "Ce job ou ce snapshot n’existe plus.",
+      "agent_offline": "L’agent est hors ligne : réessayez quand il sera reconnecté.",
+      "agent_timeout": "L’agent n’a pas répondu à temps. Un gros dépôt peut être long à lire : réessayez.",
+      "agent_busy": "L’agent est occupé par d’autres lectures : réessayez dans un instant.",
+      "agent_error": "L’agent a renvoyé une erreur.",
+      "agent_revoked": "L’agent cible est révoqué.",
+      "agent_too_old": "La version de l’agent est trop ancienne pour cette opération : mettez-le à jour.",
+      "snapshot_not_found": "Ce snapshot est introuvable dans le dépôt du job.",
+      "invalid_request": "L’agent a refusé la demande (chemin ou identifiant invalide).",
+      "run_in_progress": "Une sauvegarde ou une restauration est déjà en cours sur l’agent cible : attendez sa fin.",
+      "restore_disabled": "La restauration est désactivée sur l’agent cible : aucun dossier de restauration (restoreDirectory) dans sa configuration.",
+      "restore_target_not_found": "L’agent cible n’existe pas.",
+      "restore_not_running": "Cette restauration n’est plus en cours.",
+      "invalid_code": "Code incorrect : saisissez le code actuel de votre application d’authentification.",
+      "locked_out": "Trop d’essais : le compte est verrouillé pour quelques minutes."
+    },
+    "restore": {
+      "title": "Restaurer le snapshot du {{time}}",
+      "whole": "Tout le snapshot",
+      "selection_one": "{{count}} élément sélectionné",
+      "selection_other": "{{count}} éléments sélectionnés",
+      "pathsLabel": "Éléments à restaurer",
+      "folderNotice": "L’agent restaure dans un nouveau sous-dossier daté de son dossier de restauration. Aucun fichier existant n’est écrasé.",
+      "destination": "Agent qui restaure",
+      "sameAgent": "Le même agent ({{name}})",
+      "sameAgentHelp": "Recommandé : les fichiers reviennent sur la machine sauvegardée.",
+      "otherAgent": "Un autre agent",
+      "otherAgentHelp": "Pour une machine perdue ou révoquée. Demande le code de votre application d’authentification.",
+      "crossWarning": "L’agent choisi recevra, pour cette restauration seulement, l’accès au dépôt de « {{name}} » et pourra lire tout son contenu.",
+      "targetAgent": "Agent cible",
+      "noTarget": "Aucun autre agent actif.",
+      "offlineAgent": "{{name}} (hors ligne)",
+      "code": "Code de l’application d’authentification",
+      "codeHelp": "Six chiffres. Un mauvais code compte comme une connexion échouée.",
+      "submit": "Restaurer",
+      "submitOther": "Restaurer sur cet agent",
+      "cancel": "Fermer sans restaurer",
+      "stop": "Annuler la restauration",
+      "close": "Fermer",
+      "inProgress": "La restauration s’exécute sur l’agent. Cette fenêtre suit son avancement.",
+      "done": "Fichiers et dossiers restaurés : {{entries}} ({{size}} en {{duration}}).",
+      "directory": "Dossier sur l’agent :",
+      "cancelFailed": "L’annulation n’a pas pu être demandée : la restauration est peut-être terminée.",
+      "errors": {
+        "target": "Choisissez l’agent cible.",
+        "code": "Saisissez le code à six chiffres.",
+        "api": {
+          "generic": "La demande n’a pas abouti.",
+          "invalid": "Une valeur est refusée par le serveur : vérifiez la sélection.",
+          "notFound": "Ce job ou ce snapshot n’existe plus.",
+          "agent_offline": "L’agent est hors ligne : réessayez quand il sera reconnecté.",
+          "agent_timeout": "L’agent n’a pas répondu à temps. Un gros dépôt peut être long à lire : réessayez.",
+          "agent_busy": "L’agent est occupé par d’autres lectures : réessayez dans un instant.",
+          "agent_error": "L’agent a renvoyé une erreur.",
+          "agent_revoked": "L’agent cible est révoqué.",
+          "agent_too_old": "La version de l’agent est trop ancienne pour cette opération : mettez-le à jour.",
+          "snapshot_not_found": "Ce snapshot est introuvable dans le dépôt du job.",
+          "invalid_request": "L’agent a refusé la demande (chemin ou identifiant invalide).",
+          "run_in_progress": "Une sauvegarde ou une restauration est déjà en cours sur l’agent cible : attendez sa fin.",
+          "restore_disabled": "La restauration est désactivée sur l’agent cible : aucun dossier de restauration (restoreDirectory) dans sa configuration.",
+          "restore_target_not_found": "L’agent cible n’existe pas.",
+          "restore_not_running": "Cette restauration n’est plus en cours.",
+          "invalid_code": "Code incorrect : saisissez le code actuel de votre application d’authentification.",
+          "locked_out": "Trop d’essais : le compte est verrouillé pour quelques minutes."
+        }
+      }
+    },
+    "restores": {
+      "title": "Restaurations de fichiers",
+      "empty": "Aucune restauration de fichiers pour ce job.",
+      "crossAgent": "Autre agent",
+      "summary": "Vers {{target}} : {{what}}",
+      "whole": "tout le snapshot",
+      "paths_one": "{{count}} élément",
+      "paths_other": "{{count}} éléments"
+    },
+    "page": {
+      "back": "Retour aux jobs",
+      "notFound": "Ce job n’existe pas.",
+      "tabsLabel": "Sections du job",
+      "tabs": {
+        "snapshots": "Snapshots",
+        "restores": "Restaurations"
       }
     }
   }

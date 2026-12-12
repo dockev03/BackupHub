@@ -130,6 +130,15 @@ export function useJobs() {
   })
 }
 
+/** One job (its detail page). Under `jobsKey`: a change to the list refreshes it too. */
+export function useJob(id: string | undefined) {
+  return useQuery({
+    queryKey: [...jobsKey, id],
+    queryFn: ({ signal }) => apiRequest<BackupJob>(`${base}/${id ?? ''}`, { signal }),
+    enabled: id !== undefined && id !== '',
+  })
+}
+
 function useRefresh() {
   const client = useQueryClient()
   return () => client.invalidateQueries({ queryKey: jobsKey })
