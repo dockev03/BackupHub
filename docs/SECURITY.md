@@ -156,6 +156,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Le serveur refuse toute politique de rétention ou suppression qui supprimerait des snapshots plus récents qu'un **seuil minimal** (défaut 7 jours), sauf déverrouillage explicite.
 - Suppression manuelle de snapshots : ré-authentification 2FA, délai de grâce configurable (suppression effective différée, annulable), audit.
 - Limite assumée : Google Drive n'offre pas d'immuabilité ; un token volé permet toujours la suppression. Une destination à verrouillage objet (S3 Object Lock, F10/F11) sera la vraie réponse.
+- Mise en oeuvre (07b) : le seuil est un réglage du tenant (`ProtectionSettings`, 1 à 365 jours) ; il part vers chaque agent dans `RetentionPolicy.keep_within_days`, si bien que toute rétention exécute `restic forget --keep-within=<N>d`. Une suppression manuelle est refusée par le serveur (liste des snapshots par l'agent) puis revérifiée par l'agent au moment d'agir (tag du job et âge sur son horloge). Tout changement du seuil ou du délai de grâce exige un code TOTP ; descendre sous un défaut est le déverrouillage explicite, audité (`unlock=true`) et journalisé en avertissement.
 
 ### S16. Clients mobiles
 

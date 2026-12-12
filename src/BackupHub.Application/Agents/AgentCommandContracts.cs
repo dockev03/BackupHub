@@ -40,7 +40,11 @@ public sealed record TestDestinationRequest(Guid DestinationId) : AgentRequest;
 /// them with <c>GetJobSecrets</c> and checks the sources against its own roots (S2). Answered by <c>RunAccepted</c>.
 /// </summary>
 /// <param name="Instances">The agent's database instances: a database source carries its instance's parameters (06a-3).</param>
-public sealed record RunJobNowRequest(BackupJobDto Job, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest;
+public sealed record RunJobNowRequest(BackupJobDto Job, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest
+{
+    /// <summary>07b (S15, F26): the tenant's minimum age of snapshots, kept by every retention.</summary>
+    public int MinimumRetentionDays { get; init; } = Domain.Maintenance.ProtectionSettings.DefaultMinimumRetentionDays;
+}
 
 /// <summary>
 /// The complete definition of the agent's jobs (<c>SyncSchedule</c>, PHASE-05): the agent keeps it and runs the
@@ -48,7 +52,11 @@ public sealed record RunJobNowRequest(BackupJobDto Job, IReadOnlyList<DatabaseIn
 /// database instances; answered by <c>Ack</c>.
 /// </summary>
 /// <param name="Instances">The agent's database instances, whose parameters go in the database sources (06a-3).</param>
-public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJobDto> Jobs, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest;
+public sealed record SyncScheduleRequest(string Revision, IReadOnlyList<BackupJobDto> Jobs, IReadOnlyList<DatabaseInstanceDto>? Instances = null) : AgentRequest
+{
+    /// <summary>07b (S15, F26): the tenant's minimum age of snapshots, kept by every retention.</summary>
+    public int MinimumRetentionDays { get; init; } = Domain.Maintenance.ProtectionSettings.DefaultMinimumRetentionDays;
+}
 
 /// <summary>Stop the agent's running run (<c>CancelRun</c>); answered by <c>Ack</c>, then a <c>CANCELLED</c> event.</summary>
 public sealed record CancelRunRequest(Guid RunId) : AgentRequest;
@@ -88,6 +96,15 @@ public sealed record RestoreDatabaseRequest(
 /// <see cref="RestoreId"/>, then by the events of the run slot.
 /// </summary>
 public sealed record RestoreFilesRequest(Guid RestoreId, Guid JobId, string SnapshotId, IReadOnlyList<string> Paths) : AgentRequest;
+
+/// <summary>An integrity check of a job's repository (<c>CheckRepository</c>, 07b, F20); answered by <c>RunAccepted</c> with this id.</summary>
+public sealed record CheckRepositoryRequest(Guid CheckId, Guid JobId, int ReadDataPercent) : AgentRequest;
+
+/// <summary>A restore test of a job (<c>VerifyRestore</c>, 07b, F23); answered by <c>RunAccepted</c> with this id.</summary>
+public sealed record VerifyRestoreRequest(Guid TestId, Guid JobId, int SampleSize) : AgentRequest;
+
+/// <summary>The deletion of snapshots of a job (<c>ForgetSnapshots</c>, 07b, F26); answered by <c>RunAccepted</c> with this id.</summary>
+public sealed record ForgetSnapshotsRequest(Guid DeletionId, Guid JobId, IReadOnlyList<string> SnapshotIds, int MinimumAgeDays) : AgentRequest;
 
 /// <summary>Which snapshots of a job <see cref="ListSnapshotsRequest"/> asks for (PROTOCOL.md, "Snapshots").</summary>
 public enum SnapshotKindFilter
@@ -305,7 +322,10 @@ public sealed record AgentReply(
             // A restore runs under the id the server chose: the agent echoes it.
             var expected = request is RunJobNowRequest
                 || (request is RestoreDatabaseRequest restore && runId == restore.RestoreId)
-                || (request is RestoreFilesRequest files && runId == files.RestoreId);
+                || (request is RestoreFilesRequest files && runId == files.RestoreId)
+                || (request is CheckRepositoryRequest check && runId == check.CheckId)
+                || (request is VerifyRestoreRequest test && runId == test.TestId)
+                || (request is ForgetSnapshotsRequest deletion && runId == deletion.DeletionId);
             return expected && runId != Guid.Empty && !Acknowledged && Directory is null && Stats is null && Docker is null;
         }
 
@@ -436,6 +456,13 @@ public interface IAgentCommands
     /// <see cref="DiffSnapshotsRequest"/>) and waits <c>SnapshotCommandTimeout</c>: restic reads the repository's index.
     /// </summary>
     Task<AgentCommandResult> ReadSnapshotsAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Starts a maintenance operation of 07b (<see cref="CheckRepositoryRequest"/>, <see cref="VerifyRestoreRequest"/>,
+    /// <see cref="ForgetSnapshotsRequest"/>): answered at once by the agent (<c>RunAccepted</c> or a refusal); the
+    /// operation goes on and reports by events.
+    /// </summary>
+    Task<AgentCommandResult> StartMaintenanceAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

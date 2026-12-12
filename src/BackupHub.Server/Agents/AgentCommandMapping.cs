@@ -33,7 +33,7 @@ internal static class AgentCommandMapping
         RunJobNowRequest run => new ServerMessage
         {
             CorrelationId = outgoing.CorrelationId,
-            RunJobNow = new RunJobNow { Job = ToDefinition(run.Job, Index(run.Instances)) },
+            RunJobNow = new RunJobNow { Job = ToDefinition(run.Job, Index(run.Instances), run.MinimumRetentionDays) },
         },
         SyncScheduleRequest sync => new ServerMessage
         {
@@ -115,6 +115,27 @@ internal static class AgentCommandMapping
                 ToSnapshotId = diff.ToSnapshotId,
             },
         },
+        CheckRepositoryRequest check => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            CheckRepository = new CheckRepository { CheckId = check.CheckId.ToString("D"), JobId = check.JobId.ToString("D"), ReadDataPercent = (uint)check.ReadDataPercent },
+        },
+        VerifyRestoreRequest test => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            VerifyRestore = new VerifyRestore { TestId = test.TestId.ToString("D"), JobId = test.JobId.ToString("D"), SampleSize = (uint)test.SampleSize },
+        },
+        ForgetSnapshotsRequest deletion => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            ForgetSnapshots = new ForgetSnapshots
+            {
+                DeletionId = deletion.DeletionId.ToString("D"),
+                JobId = deletion.JobId.ToString("D"),
+                SnapshotIds = { deletion.SnapshotIds },
+                MinimumAgeDays = (uint)deletion.MinimumAgeDays,
+            },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
 
@@ -134,7 +155,7 @@ internal static class AgentCommandMapping
     {
         var schedule = new SyncSchedule { Revision = sync.Revision };
         var instances = Index(sync.Instances);
-        schedule.Jobs.Add(sync.Jobs.Select(job => ToDefinition(job, instances)));
+        schedule.Jobs.Add(sync.Jobs.Select(job => ToDefinition(job, instances, sync.MinimumRetentionDays)));
         return schedule;
     }
 
@@ -142,7 +163,7 @@ internal static class AgentCommandMapping
         (instances ?? []).ToDictionary(i => i.Id);
 
     /// <summary>What the agent needs to run the job, on demand or on its schedule. Never a secret (S5).</summary>
-    private static JobDefinition ToDefinition(BackupJobDto job, Dictionary<Guid, DatabaseInstanceDto> instances)
+    private static JobDefinition ToDefinition(BackupJobDto job, Dictionary<Guid, DatabaseInstanceDto> instances, int minimumRetentionDays)
     {
         var definition = new JobDefinition
         {
@@ -164,6 +185,8 @@ internal static class AgentCommandMapping
                 KeepMonthly = (uint)job.Retention.KeepMonthly,
                 KeepYearly = (uint)job.Retention.KeepYearly,
                 PruneMode = string.Equals(job.Retention.PruneMode, "eachRun", StringComparison.Ordinal) ? PruneMode.EachRun : PruneMode.Weekly,
+                // 07b (S15, F26): every retention keeps the snapshots younger than the tenant's minimum.
+                KeepWithinDays = (uint)Math.Max(1, minimumRetentionDays),
             },
         };
         definition.Sources.Add(job.Sources.Select(source => ToSource(source, instances)));

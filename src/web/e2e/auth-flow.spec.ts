@@ -36,7 +36,8 @@ async function signInWithPassword(page: Page) {
  * never ends, the failure names it. The event stream
  * (/api/v1/events) is left out: it stays open for minutes, and its headers (a renewed cookie included) are sent when
  * it opens, never afterwards. A new document in the main frame (page.goto, a reload) drops the requests of the old
- * one: Chromium may abandon them without a `requestfinished` or `requestfailed` event, which left them listed for good.
+ * one, as well as those it starts until the new document commits: Chromium may abandon them without a
+ * `requestfinished` or `requestfailed` event, which left them listed for good.
  */
 function trackApiRequests(page: Page) {
   const pending = new Set<Request>()
@@ -44,9 +45,20 @@ function trackApiRequests(page: Page) {
     const { pathname } = new URL(url)
     return pathname.startsWith('/api/') && pathname !== '/api/v1/events'
   }
+  // From the main frame's navigation request until the new document commits, a request still comes from the old
+  // document (a refetch the event stream triggered, say): Chromium abandons it with the old document, so it is not
+  // counted. History navigations of the app send no navigation request and change nothing here.
+  let leavingDocument = false
   page.on('request', (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) pending.clear()
-    else if (isApi(request.url())) pending.add(request)
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      pending.clear()
+      leavingDocument = true
+    } else if (!leavingDocument && isApi(request.url())) pending.add(request)
+  })
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame() || !leavingDocument) return
+    pending.clear()
+    leavingDocument = false
   })
   const done = (request: Request) => {
     pending.delete(request)

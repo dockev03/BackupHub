@@ -211,6 +211,19 @@ public sealed class BackupExecutorTests : IDisposable
             "forget", "--tag", $"bh-job:{JobId:D}", "--group-by=tags", "--keep-last=1", "--keep-within=7d", "--prune", "--limit-upload=512");
     }
 
+    /// <summary>07b (F26, S15): the tenant's minimum age reaches restic; an absent value keeps the 7-day default, never below 1 day.</summary>
+    [Theory]
+    [InlineData(0u, "--keep-within=7d")]
+    [InlineData(30u, "--keep-within=30d")]
+    [InlineData(1u, "--keep-within=1d")]
+    [InlineData(5000u, "--keep-within=365d")]
+    public void TheMinimumAge_ComesFromThePolicy(uint days, string expected)
+    {
+        var plan = RetentionPlan.From(new Contracts.V1.RetentionPolicy { KeepLast = 2, KeepWithinDays = days }, prune: false)!;
+
+        BackupExecutor.ForgetArguments(JobId, plan, null).Should().Contain(expected).And.ContainSingle(a => a.StartsWith("--keep-within", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task NoRetention_OrAFailedBackup_ForgetsNothing()
     {

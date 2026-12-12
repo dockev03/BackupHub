@@ -43,9 +43,25 @@ export interface DashboardHealth {
   platforms: PlatformCount[]
   databases: DatabaseCount
   lastFailure: LastFailure | null
+  /** Repositories by their last finished integrity check (07b); null on an older server. */
+  integrity?: IntegrityHealth | null
 }
 
-export type AttentionKind = 'jobFailed' | 'jobLate' | 'agentOffline' | 'certificateExpiring' | 'quotaWarning'
+export interface IntegrityHealth {
+  healthy: number
+  damaged: number
+  failed: number
+  unknown: number
+}
+
+export type AttentionKind =
+  | 'jobFailed'
+  | 'jobLate'
+  | 'agentOffline'
+  | 'certificateExpiring'
+  | 'quotaWarning'
+  | 'repositoryDamaged'
+  | 'restoreTestFailed'
 
 export interface Attention {
   kind: AttentionKind

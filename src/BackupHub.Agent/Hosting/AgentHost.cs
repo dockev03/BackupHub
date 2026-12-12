@@ -129,12 +129,14 @@ public static class AgentHost
         services.AddSingleton<BackupHub.Agent.Databases.DatabaseDumper>();
         services.AddSingleton<BackupHub.Agent.Databases.DatabaseRestorer>();
         services.AddSingleton<BackupHub.Agent.Restores.FileRestorer>();
+        services.AddSingleton<BackupHub.Agent.Maintenance.MaintenanceRunner>();
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<ResticVersionCheck>();
         // Before the scheduler: containers a killed agent left stopped run again before any new run (06c).
         services.AddHostedService<ComposeRecovery>();
         services.AddHostedService<BackupHub.Agent.Databases.DumpCopyCleanup>();
+        services.AddHostedService<BackupHub.Agent.Maintenance.RestoreTestCleanup>();
         services.AddHostedService<AgentConnectionService>();
         services.AddHostedService(sp => sp.GetRequiredService<JobScheduler>());
         // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.

@@ -147,12 +147,16 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         {
             // Route parameters get sample values that keep the endpoint reachable here: {slot} (brand images) and
             // {id:guid} and {restoreId:guid} (an entity that does not exist: authorization is decided before the lookup),
-            // {snapshotId} (07a-1: a well-formed id, checked before the job is looked up).
+            // {snapshotId} (07a-1: a well-formed id, checked before the job is looked up), and the ids of 07b's
+            // operations ({testId:guid}, {operationId:guid}, {deletionId:guid}).
             var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/')
                 .Replace("{slot}", "light", StringComparison.Ordinal)
                 .Replace("{id:guid}", "00000000-0000-0000-0000-000000000001", StringComparison.Ordinal)
                 .Replace("{restoreId:guid}", "00000000-0000-0000-0000-000000000002", StringComparison.Ordinal)
-                .Replace("{snapshotId}", "aaaaaaaa", StringComparison.Ordinal);
+                .Replace("{snapshotId}", "aaaaaaaa", StringComparison.Ordinal)
+                .Replace("{testId:guid}", "00000000-0000-0000-0000-000000000003", StringComparison.Ordinal)
+                .Replace("{operationId:guid}", "00000000-0000-0000-0000-000000000004", StringComparison.Ordinal)
+                .Replace("{deletionId:guid}", "00000000-0000-0000-0000-000000000005", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

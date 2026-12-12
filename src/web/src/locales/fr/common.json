@@ -439,7 +439,19 @@
       "SnapshotsCompared": "Snapshots comparés",
       "FileRestoreRequested": "Restauration de fichiers demandée",
       "FileRestoreFinished": "Restauration de fichiers terminée",
-      "FileRestoreCancelRequested": "Annulation de restauration de fichiers demandée"
+      "FileRestoreCancelRequested": "Annulation de restauration de fichiers demandée",
+      "IntegrityCheckRequested": "Contrôle d’intégrité demandé",
+      "IntegrityCheckFinished": "Contrôle d’intégrité terminé",
+      "IntegritySettingsChanged": "Réglages d’intégrité modifiés",
+      "RestoreTestRequested": "Test de restauration demandé",
+      "RestoreTestFinished": "Test de restauration terminé",
+      "RestoreTestSettingsChanged": "Réglages du test de restauration modifiés",
+      "MaintenanceCancelRequested": "Annulation d’une maintenance demandée",
+      "SnapshotDeletionRequested": "Suppression de snapshots demandée",
+      "SnapshotDeletionCancelled": "Suppression de snapshots annulée",
+      "SnapshotDeletionSent": "Suppression de snapshots envoyée à l’agent",
+      "SnapshotDeletionFinished": "Suppression de snapshots terminée",
+      "ProtectionSettingsChanged": "Protection contre la suppression modifiée"
     },
     "total_one": "{{count}} événement"
   },
@@ -1285,7 +1297,9 @@
       "jobLate": "{{name}} est en retard",
       "agentOffline": "Agent {{name}} hors ligne",
       "certificateExpiring": "Certificat de {{name}} : expire le {{date}}",
-      "quotaWarning": "{{name}} : {{percent}} % de l’espace utilisé"
+      "quotaWarning": "{{name}} : {{percent}} % de l’espace utilisé",
+      "repositoryDamaged": "Un dépôt de {{name}} est endommagé",
+      "restoreTestFailed": "Le test de restauration de {{name}} a échoué"
     },
     "storage": {
       "noQuota": "Aucun quota mesuré pour l’instant."

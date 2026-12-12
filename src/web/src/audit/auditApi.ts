@@ -63,6 +63,18 @@ export const auditActions = [
   'FileRestoreRequested',
   'FileRestoreFinished',
   'FileRestoreCancelRequested',
+  'IntegrityCheckRequested',
+  'IntegrityCheckFinished',
+  'IntegritySettingsChanged',
+  'RestoreTestRequested',
+  'RestoreTestFinished',
+  'RestoreTestSettingsChanged',
+  'MaintenanceCancelRequested',
+  'SnapshotDeletionRequested',
+  'SnapshotDeletionCancelled',
+  'SnapshotDeletionSent',
+  'SnapshotDeletionFinished',
+  'ProtectionSettingsChanged',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

@@ -67,7 +67,8 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
             new DatabaseDumper(options, docker, new DiscoveredContainers(), new DatabaseTools(options), NullLogger<DatabaseDumper>.Instance),
             NullLogger<DatabaseRestorer>.Instance);
         _dispatcher = new CommandDispatcher(new DirectoryLister(guard), _tester, _runs, new ScheduleState(), stats, new DockerDiscoverer(options, docker, new DiscoveredContainers(), NullLogger<DockerDiscoverer>.Instance), NullLogger<CommandDispatcher>.Instance, restorer,
-            fileRestorer: new FileRestorer(options, tools, TimeProvider.System, NullLogger<FileRestorer>.Instance));
+            fileRestorer: new FileRestorer(options, tools, TimeProvider.System, NullLogger<FileRestorer>.Instance),
+            maintenance: new BackupHub.Agent.Maintenance.MaintenanceRunner(options, tools, guard, TimeProvider.System, NullLogger<BackupHub.Agent.Maintenance.MaintenanceRunner>.Instance));
         _pump = _events.PumpAsync(
             (message, _) =>
             {
@@ -781,6 +782,78 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
         var final = (await FinishedRunAsync()).Last();
         final.Type.Should().Be(JobEventType.Cancelled);
         final.RestoreDirectory.Should().EndWith("x");
+    }
+
+    private Task<CommandResponse?> HandleMaintenance(ServerMessage message, FakeJobSecrets? secrets = null)
+    {
+        message.CorrelationId = "maintenance-1";
+        return _dispatcher.HandleAsync(message, new NoDestinationSecrets(), secrets ?? new FakeJobSecrets(), null, Ct);
+    }
+
+    /// <summary>07b: each maintenance command is accepted under its own id, takes the run slot and ends with its trigger.</summary>
+    [Theory]
+    [InlineData("check")]
+    [InlineData("verify")]
+    [InlineData("forget")]
+    public async Task AMaintenanceCommand_IsAccepted_UnderItsId_ThenFails_WithoutRestic_BeforeAnySecret(string kind)
+    {
+        var id = Guid.CreateVersion7().ToString("D");
+        var (message, trigger) = kind switch
+        {
+            "check" => (new ServerMessage { CheckRepository = new CheckRepository { CheckId = id, JobId = JobId.ToString("D"), ReadDataPercent = 5 } }, RunTrigger.IntegrityCheck),
+            "verify" => (new ServerMessage { VerifyRestore = new VerifyRestore { TestId = id, JobId = JobId.ToString("D"), SampleSize = 10 } }, RunTrigger.RestoreTest),
+            _ => (new ServerMessage { ForgetSnapshots = new ForgetSnapshots { DeletionId = id, JobId = JobId.ToString("D"), SnapshotIds = { new string('a', 64) }, MinimumAgeDays = 7 } }, RunTrigger.SnapshotDeletion),
+        };
+        var secrets = new FakeJobSecrets();
+
+        var response = await HandleMaintenance(message, secrets);
+        response!.Status.Should().Be(ResponseStatus.Ok, response.Message);
+        response.RunAccepted.RunId.Should().Be(id);
+        var events = await FinishedRunAsync();
+
+        events.Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Failed);
+        events.Should().AllSatisfy(e =>
+        {
+            e.RunId.Should().Be(id);
+            e.Trigger.Should().Be(trigger);
+        });
+        events[1].ErrorMessage.Should().Contain("restic");
+        secrets.Calls.Should().BeEmpty();
+        _history.Get(JobId).Should().BeNull("an operation is not a backup: no catch-up, no prune date");
+    }
+
+    [Fact]
+    public async Task AnInvalidMaintenanceCommand_IsAnsweredInvalid()
+    {
+        var response = await HandleMaintenance(new ServerMessage { CheckRepository = new CheckRepository { CheckId = Guid.NewGuid().ToString("D"), JobId = JobId.ToString("D"), ReadDataPercent = 101 } });
+
+        response!.Status.Should().Be(ResponseStatus.ErrorInvalid);
+        _runs.RunningRunId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMaintenanceCommand_WhileARunIsInProgress_IsBusy_AndAnIntegrityResultTravelsOnTheFinalEvent()
+    {
+        var checkId = Guid.CreateVersion7();
+        var release = new TaskCompletionSource();
+        _runs.TryStartMaintenance(checkId, JobId, RunTrigger.IntegrityCheck, async ct =>
+        {
+            await release.Task.WaitAsync(ct);
+            var outcome = new BackupHub.Agent.Maintenance.MaintenanceOutcome(true, null, TimeSpan.FromSeconds(2))
+            {
+                Integrity = new IntegrityResult { Damaged = true, ErrorCount = 1, ReadDataPercent = 5 },
+            };
+            return at => JobEvents.MaintenanceFinished(checkId, JobId, RunTrigger.IntegrityCheck, at, outcome, e => e.Integrity = outcome.Integrity);
+        }).Should().BeTrue();
+
+        var busy = await HandleMaintenance(new ServerMessage { VerifyRestore = new VerifyRestore { TestId = Guid.NewGuid().ToString("D"), JobId = JobId.ToString("D"), SampleSize = 1 } });
+        busy!.Status.Should().Be(ResponseStatus.ErrorBusy);
+        release.SetResult();
+        var final = (await FinishedRunAsync()).Last();
+
+        final.Type.Should().Be(JobEventType.Succeeded);
+        final.Integrity.Damaged.Should().BeTrue();
+        final.Summary.DurationMs.Should().Be(2000);
     }
 
     private sealed class FakeJobSecrets(RpcException? error = null) : IJobSecretsClient

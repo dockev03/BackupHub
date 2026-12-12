@@ -14,7 +14,7 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "restore_files", "list_snapshots", "list_snapshot_directory", "diff_snapshots"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "restore_files", "list_snapshots", "list_snapshot_directory", "diff_snapshots", "check_repository", "verify_restore", "forget_snapshots"]);
     }
 
     /// <summary>
@@ -56,6 +56,28 @@ public sealed class BrowsingContractTests
         RestoreFiles.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("restore_id", "job_id", "snapshot_id", "paths");
         ServerMessage.Descriptor.FindFieldByName("restore_files").FieldNumber.Should().Be(7);
         JobEvent.Descriptor.FindFieldByName("restore_directory").FieldNumber.Should().Be(9);
+    }
+
+    /// <summary>
+    /// 07b (F20, F23, F26): the integrity check, the restore test and the deletion name a job and numbers or snapshot ids
+    /// the agent checks; never a path, an option, a command or a secret (S4, S5). The answers come back in the run's
+    /// events: an integrity result and a report of paths, sizes and results, never a content or a checksum (S4).
+    /// </summary>
+    [Fact]
+    public void TheMaintenanceCommands_CarryIdsAndNumbers_AndAreAnsweredWithoutContent()
+    {
+        CheckRepository.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("check_id", "job_id", "read_data_percent");
+        VerifyRestore.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("test_id", "job_id", "sample_size");
+        ForgetSnapshots.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("deletion_id", "job_id", "snapshot_ids", "minimum_age_days");
+        ServerMessage.Descriptor.FindFieldByName("check_repository").FieldNumber.Should().Be(16);
+        ServerMessage.Descriptor.FindFieldByName("verify_restore").FieldNumber.Should().Be(17);
+        ServerMessage.Descriptor.FindFieldByName("forget_snapshots").FieldNumber.Should().Be(18);
+        JobEvent.Descriptor.FindFieldByName("integrity").FieldNumber.Should().Be(10);
+        JobEvent.Descriptor.FindFieldByName("restore_test").FieldNumber.Should().Be(11);
+        IntegrityResult.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("damaged", "error_count", "broken_packs", "errors", "read_data_percent");
+        RestoreTestReport.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("snapshot_id", "candidate_files", "files", "temporary_files_left");
+        RestoreTestFile.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("snapshot_id", "path", "size", "result");
+        Enum.GetNames<RunTrigger>().Should().Contain(["IntegrityCheck", "RestoreTest", "SnapshotDeletion"]);
     }
 
     /// <summary>05b: the statistics of a repository are asked for by job id only, and answered with numbers only (F13).</summary>

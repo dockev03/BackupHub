@@ -75,9 +75,7 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
             ["BackupHub:TrustedProxies"] = "not-an-ip",
         });
 
-        var start = () => factory.CreateClient();
-
-        start.Should().Throw<OptionsValidationException>().WithMessage("*TrustedProxies*");
+        ShouldRefuseToStart(factory, "TrustedProxies");
     }
 
     [Theory]
@@ -90,9 +88,31 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
             ["BackupHub:Runs:LostAfter"] = lostAfter,
         });
 
+        ShouldRefuseToStart(factory, "LostAfter");
+    }
+
+    /// <summary>
+    /// The start fails on the validation of <paramref name="setting"/>. WebApplicationFactory's deferred host reads the
+    /// services of the application's host while the application starts it on its own thread: when the failed start has
+    /// already disposed that host, the deferred host throws ObjectDisposedException instead of the validation error,
+    /// which the host has logged in any case.
+    /// </summary>
+    private static void ShouldRefuseToStart(ServerFactory factory, string setting)
+    {
         var start = () => factory.CreateClient();
 
-        start.Should().Throw<OptionsValidationException>().WithMessage("*LostAfter*");
+        var thrown = start.Should().Throw<Exception>().Which;
+        if (thrown is OptionsValidationException)
+        {
+            thrown.Message.Should().Contain(setting);
+            return;
+        }
+
+        thrown.Should().BeOfType<ObjectDisposedException>();
+        factory.Logs.AllMessages.Should().Contain(message =>
+            message.StartsWith("Hosting failed to start", StringComparison.Ordinal)
+            && message.Contains(nameof(OptionsValidationException), StringComparison.Ordinal)
+            && message.Contains(setting, StringComparison.Ordinal));
     }
 
     private static AgentsOptionsValidator AgentsValidator() => new(Options.Create(new UiOptions()));

@@ -33,11 +33,18 @@ public sealed record DashboardHealthDto(
     double? SuccessRate7d,
     IReadOnlyList<PlatformCountDto> Platforms,
     DatabaseCountDto Databases,
-    LastFailureDto? LastFailure);
+    LastFailureDto? LastFailure,
+    IntegrityHealthDto? Integrity = null);
 
 /// <summary>
-/// Something to look at. <c>Kind</c>: <c>jobFailed</c>, <c>jobLate</c>, <c>agentOffline</c>, <c>certificateExpiring</c> or
-/// <c>quotaWarning</c>; <c>Severity</c>: <c>danger</c> or <c>warning</c>. <c>Since</c> is when it started (last success,
+/// The repositories by what their last finished integrity check says (07b, F20): <c>Healthy</c>, <c>Damaged</c>,
+/// <c>Failed</c> (the check could not run) or <c>Unknown</c> (never checked, or not initialized yet).
+/// </summary>
+public sealed record IntegrityHealthDto(int Healthy, int Damaged, int Failed, int Unknown);
+
+/// <summary>
+/// Something to look at. <c>Kind</c>: <c>jobFailed</c>, <c>jobLate</c>, <c>agentOffline</c>, <c>certificateExpiring</c>,
+/// <c>quotaWarning</c>, <c>repositoryDamaged</c> (07b, named after its agent) or <c>restoreTestFailed</c> (07b); <c>Severity</c>: <c>danger</c> or <c>warning</c>. <c>Since</c> is when it started (last success,
 /// last sight, failure), <c>ExpiresAt</c> the certificate's end, <c>Percent</c> the use of a destination's account.
 /// </summary>
 public sealed record AttentionDto(

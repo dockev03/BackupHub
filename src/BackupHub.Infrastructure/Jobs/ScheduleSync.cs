@@ -101,7 +101,9 @@ internal sealed partial class ScheduleSync(
             var db = scope.ServiceProvider.GetRequiredService<BackupHubDbContext>();
             var jobs = await db.BackupJobs.AsNoTracking().Where(j => j.AgentId == agentId).OrderBy(j => j.Id).ToListAsync(cancellationToken);
             var instances = await db.DatabaseInstances.AsNoTracking().Where(i => i.AgentId == agentId).OrderBy(i => i.Id).ToListAsync(cancellationToken);
-            var revision = JobMapping.ScheduleRevision(jobs.Select(j => (j.Id, j.Revision)), instances.Select(i => (i.Id, i.Revision)));
+            var protection = await db.ProtectionSettings.AsNoTracking().SingleOrDefaultAsync(cancellationToken);
+            var minimumDays = protection?.EffectiveMinimumRetentionDays ?? Domain.Maintenance.ProtectionSettings.DefaultMinimumRetentionDays;
+            var revision = JobMapping.ScheduleRevision(jobs.Select(j => (j.Id, j.Revision)), instances.Select(i => (i.Id, i.Revision)), minimumDays);
             if (string.Equals(revision, knownRevision, StringComparison.Ordinal))
             {
                 LogUpToDate(logger, agentId, revision);
@@ -112,7 +114,10 @@ internal sealed partial class ScheduleSync(
             request = new SyncScheduleRequest(
                 revision,
                 [.. jobs.Select(j => JobMapping.ToDto(j, cron, now))],
-                [.. instances.Select(DatabaseInstanceDto.From)]);
+                [.. instances.Select(DatabaseInstanceDto.From)])
+            {
+                MinimumRetentionDays = minimumDays,
+            };
         }
 
         var result = await commands.SyncScheduleAsync(tenantId, agentId, request, cancellationToken);
