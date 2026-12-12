@@ -133,6 +133,18 @@ public sealed partial class RunCoordinator(
         });
     }
 
+    /// <summary>
+    /// Starts a maintenance operation (07b: integrity check, restore test, snapshot deletion) in the run slot unless a
+    /// run or another operation is in progress, like <see cref="TryStartRestore"/>: STARTED, then the event
+    /// <paramref name="operation"/> builds, or CANCELLED. No hook, nothing in the local history.
+    /// </summary>
+    /// <returns>False when the agent is busy or stopping.</returns>
+    public bool TryStartMaintenance(Guid operationId, Guid jobId, RunTrigger trigger, Func<CancellationToken, Task<Func<DateTimeOffset, JobEvent>>> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        return TryStartOperation(operationId, jobId, trigger, directory: null, operation);
+    }
+
     private bool TryStartOperation(Guid restoreId, Guid jobId, RunTrigger trigger, string? directory, Func<CancellationToken, Task<Func<DateTimeOffset, JobEvent>>> restore)
     {
         lock (_gate)
@@ -177,7 +189,9 @@ public sealed partial class RunCoordinator(
             catch (Exception e)
 #pragma warning restore CA1031
             {
-                final = JobEvents.Failed(run.RunId, jobId, trigger, timeProvider.GetUtcNow(), "The restore failed on the agent.");
+                final = JobEvents.Failed(run.RunId, jobId, trigger, timeProvider.GetUtcNow(), trigger is RunTrigger.DatabaseRestore or RunTrigger.FileRestore
+                    ? "The restore failed on the agent."
+                    : "The operation failed on the agent.");
                 LogCrashed(logger, jobId, run.RunId, e);
             }
 

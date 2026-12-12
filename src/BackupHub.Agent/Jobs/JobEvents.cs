@@ -97,6 +97,25 @@ public static class JobEvents
         return succeeded;
     }
 
+    /// <summary>
+    /// The end of a maintenance operation (07b): SUCCEEDED with its duration, its warning and what <paramref name="fill"/>
+    /// adds (the integrity result, the restore test report), or FAILED with its message.
+    /// </summary>
+    public static JobEvent MaintenanceFinished(Guid operationId, Guid jobId, RunTrigger trigger, DateTimeOffset at, Maintenance.MaintenanceOutcome outcome, Action<JobEvent>? fill = null)
+    {
+        ArgumentNullException.ThrowIfNull(outcome);
+        if (!outcome.Succeeded)
+        {
+            return Failed(operationId, jobId, trigger, at, outcome.Message ?? "The operation failed.");
+        }
+
+        var succeeded = Event(operationId, jobId, JobEventType.Succeeded, trigger, at);
+        succeeded.Summary = new RunSummary { DurationMs = (long)Math.Round(Math.Max(0, outcome.Duration.TotalMilliseconds)) };
+        succeeded.ErrorMessage = outcome.Message ?? string.Empty;
+        fill?.Invoke(succeeded);
+        return succeeded;
+    }
+
     public static JobEvent Failed(Guid runId, Guid jobId, RunTrigger trigger, DateTimeOffset at, string message)
     {
         var failed = Event(runId, jobId, JobEventType.Failed, trigger, at);

@@ -13,7 +13,8 @@ namespace BackupHub.Agent.Browsing;
 /// Answers the requests the server sends on the <c>Connect</c> stream. The set is closed (SECURITY.md S4): anything
 /// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>, <c>RestoreDatabase</c>,
 /// <c>RestoreFiles</c> (07a-2), <c>CancelRun</c>, <c>SyncSchedule</c> and the snapshot readings (<c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
-/// <c>DiffSnapshots</c>, 07a-1) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
+/// <c>DiffSnapshots</c>, 07a-1) and the maintenance operations (<c>CheckRepository</c>, <c>VerifyRestore</c>,
+/// <c>ForgetSnapshots</c>, 07b) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
 /// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
@@ -28,7 +29,8 @@ public sealed partial class CommandDispatcher(
     ILogger<CommandDispatcher> logger,
     DatabaseRestorer? restorer = null,
     SnapshotReader? snapshots = null,
-    FileRestorer? fileRestorer = null) : IDisposable
+    FileRestorer? fileRestorer = null,
+    Maintenance.MaintenanceRunner? maintenance = null) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -75,6 +77,10 @@ public sealed partial class CommandDispatcher(
                 return StartRestore(response, message.RestoreDatabase, restoreSecrets);
             case ServerMessage.PayloadOneofCase.RestoreFiles:
                 return StartFileRestore(response, message.RestoreFiles, restoreSecrets);
+            case ServerMessage.PayloadOneofCase.CheckRepository:
+            case ServerMessage.PayloadOneofCase.VerifyRestore:
+            case ServerMessage.PayloadOneofCase.ForgetSnapshots:
+                return StartMaintenance(response, message, jobSecrets);
             case ServerMessage.PayloadOneofCase.DiscoverDocker when !docker.Enabled:
                 LogDockerDisabled(logger);
                 return Fail(response, ResponseStatus.ErrorDisabled, "The Docker integration is disabled in the agent's configuration.");
@@ -272,6 +278,65 @@ public sealed partial class CommandDispatcher(
         return response;
     }
 
+    /// <summary>
+    /// A maintenance operation (07b) takes the run slot. The request is checked here (ids and numbers only); the
+    /// operation fetches the job secrets itself and ends with FAILED when anything else is wrong.
+    /// </summary>
+    private CommandResponse StartMaintenance(CommandResponse response, ServerMessage message, IJobSecretsClient jobSecrets)
+    {
+        ArgumentNullException.ThrowIfNull(jobSecrets);
+        if (maintenance is null)
+        {
+            return Fail(response, ResponseStatus.ErrorUnsupported, "Maintenance operations are not available on this agent.");
+        }
+
+        Guid operationId;
+        Guid jobId;
+        RunTrigger trigger;
+        Func<CancellationToken, Task<Func<DateTimeOffset, JobEvent>>> operation;
+        string error;
+        switch (message.PayloadCase)
+        {
+            case ServerMessage.PayloadOneofCase.CheckRepository when Maintenance.MaintenanceCommands.TryCreate(message.CheckRepository, out error) is { } check:
+                (operationId, jobId, trigger) = (check.CheckId, check.JobId, RunTrigger.IntegrityCheck);
+                operation = async cancellation =>
+                {
+                    var outcome = await maintenance.CheckAsync(check, jobSecrets, cancellation);
+                    return at => JobEvents.MaintenanceFinished(check.CheckId, check.JobId, RunTrigger.IntegrityCheck, at, outcome, e => e.Integrity = outcome.Integrity);
+                };
+                break;
+            case ServerMessage.PayloadOneofCase.VerifyRestore when Maintenance.MaintenanceCommands.TryCreate(message.VerifyRestore, out error) is { } test:
+                (operationId, jobId, trigger) = (test.TestId, test.JobId, RunTrigger.RestoreTest);
+                operation = async cancellation =>
+                {
+                    var outcome = await maintenance.VerifyAsync(test, jobSecrets, cancellation);
+                    return at => JobEvents.MaintenanceFinished(test.TestId, test.JobId, RunTrigger.RestoreTest, at, outcome, e => e.RestoreTest = outcome.RestoreTest);
+                };
+                break;
+            case ServerMessage.PayloadOneofCase.ForgetSnapshots when Maintenance.MaintenanceCommands.TryCreate(message.ForgetSnapshots, out error) is { } deletion:
+                (operationId, jobId, trigger) = (deletion.DeletionId, deletion.JobId, RunTrigger.SnapshotDeletion);
+                operation = async cancellation =>
+                {
+                    var outcome = await maintenance.ForgetAsync(deletion, jobSecrets, cancellation);
+                    return at => JobEvents.MaintenanceFinished(deletion.DeletionId, deletion.JobId, RunTrigger.SnapshotDeletion, at, outcome);
+                };
+                break;
+            default:
+                LogMaintenanceInvalid(logger, message.PayloadCase);
+                return Fail(response, ResponseStatus.ErrorInvalid, "Invalid maintenance request.");
+        }
+
+        if (!runs.TryStartMaintenance(operationId, jobId, trigger, operation))
+        {
+            LogRestoreRefused(logger, operationId);
+            return Fail(response, ResponseStatus.ErrorBusy, "A run or another operation is already in progress on this agent.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.RunAccepted = new RunAccepted { RunId = operationId.ToString("D") };
+        return response;
+    }
+
     private CommandResponse CancelRun(CommandResponse response, CancelRun request)
     {
         if (!Guid.TryParseExact(request.RunId, "D", out var runId))
@@ -325,6 +390,9 @@ public sealed partial class CommandDispatcher(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Restore request refused: {Reason}")]
     private static partial void LogRestoreInvalid(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Maintenance request {Payload} refused: invalid ids or numbers")]
+    private static partial void LogMaintenanceInvalid(ILogger logger, ServerMessage.PayloadOneofCase payload);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Restore {RestoreId} refused: a run or a restore is already in progress")]
     private static partial void LogRestoreRefused(ILogger logger, Guid restoreId);

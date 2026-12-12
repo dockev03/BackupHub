@@ -44,11 +44,17 @@ public sealed record ComposeTarget(string Project, string Folder, bool IncludeEn
 /// </summary>
 public sealed record RetentionPlan(uint KeepLast, uint KeepDaily, uint KeepWeekly, uint KeepMonthly, uint KeepYearly, bool Prune)
 {
+    /// <summary>The S15 default: snapshots younger than 7 days are always kept when the server sends no other value.</summary>
+    public const int DefaultMinimumAgeDays = 7;
+
+    /// <summary>The highest minimum age the agent applies (07b: the tenant's setting, 1 to 365 days).</summary>
+    public const int MaxMinimumAgeDays = 365;
+
     /// <summary>
-    /// Snapshots younger than this are always kept (SECURITY.md S15, default threshold): a policy cannot delete a recent
-    /// snapshot. Fixed until the explicit unlock of F26 (phase 07).
+    /// Snapshots younger than this many days are always kept (SECURITY.md S15): a policy cannot delete a recent snapshot.
+    /// 07b (F26): the tenant's setting, <c>keep_within_days</c>; never below 1 day.
     /// </summary>
-    public const string MinimumAge = "7d";
+    public int MinimumAgeDays { get; init; } = DefaultMinimumAgeDays;
 
     /// <summary>The plan of a job's policy, or null when it keeps everything (absent or all 0).</summary>
     public static RetentionPlan? From(Contracts.V1.RetentionPolicy? policy, bool prune)
@@ -58,7 +64,10 @@ public sealed record RetentionPlan(uint KeepLast, uint KeepDaily, uint KeepWeekl
             return null;
         }
 
-        return new RetentionPlan(policy.KeepLast, policy.KeepDaily, policy.KeepWeekly, policy.KeepMonthly, policy.KeepYearly, prune);
+        return new RetentionPlan(policy.KeepLast, policy.KeepDaily, policy.KeepWeekly, policy.KeepMonthly, policy.KeepYearly, prune)
+        {
+            MinimumAgeDays = policy.KeepWithinDays == 0 ? DefaultMinimumAgeDays : (int)Math.Min(policy.KeepWithinDays, MaxMinimumAgeDays),
+        };
     }
 }
 
@@ -356,7 +365,7 @@ public sealed partial class BackupExecutor(
     /// <c>forget</c>: the job's snapshots only (its tag), grouped by tags whatever their host or paths: the snapshots of
     /// the paths (job tag alone) form one group, as before 06a-3 (a job whose sources changed keeps its count), and each
     /// database (job tag + <c>bh-db:</c> tag) its own, so every database keeps its own history. The <c>--keep-*</c> above 0, snapshots younger than
-    /// <see cref="RetentionPlan.MinimumAge"/> always kept (S15), and <c>--prune</c> with the job's upload limit when due.
+    /// <see cref="RetentionPlan.MinimumAgeDays"/> always kept (S15), and <c>--prune</c> with the job's upload limit when due.
     /// Only numbers we produced: nothing here is text from the server.
     /// </summary>
     public static List<string> ForgetArguments(Guid jobId, RetentionPlan retention, int? uploadLimitKiBPerSecond)
@@ -376,7 +385,7 @@ public sealed partial class BackupExecutor(
         Keep("weekly", retention.KeepWeekly);
         Keep("monthly", retention.KeepMonthly);
         Keep("yearly", retention.KeepYearly);
-        arguments.Add($"--keep-within={RetentionPlan.MinimumAge}");
+        arguments.Add($"--keep-within={retention.MinimumAgeDays.ToString(System.Globalization.CultureInfo.InvariantCulture)}d");
         if (retention.Prune)
         {
             arguments.Add("--prune");
