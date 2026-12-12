@@ -181,6 +181,9 @@ message ServerMessage {
     ListSnapshots     list_snapshots = 13;  // 07a-1 : snapshots d'un job (F21), voir « Snapshots »
     ListSnapshotDirectory list_snapshot_directory = 14; // 07a-1 : un niveau d'un dossier d'un snapshot
     DiffSnapshots     diff_snapshots = 15;  // 07a-1 : comparaison de deux snapshots (F24)
+    CheckRepository   check_repository = 16; // 07b : restic check (F20) ; RunAccepted, puis JobEvent
+    VerifyRestore     verify_restore = 17;  // 07b : test de restauration (F23) ; RunAccepted, puis JobEvent
+    ForgetSnapshots   forget_snapshots = 18; // 07b : suppression de snapshots après délai de grâce (F26) ; RunAccepted, puis JobEvent
   }
 }
 
@@ -245,6 +248,7 @@ message RetentionPolicy {               // restic forget --tag bh-job:<job_id> -
   uint32 keep_monthly = 4;
   uint32 keep_yearly = 5;
   PruneMode prune_mode = 6;             // WEEKLY (défaut) | EACH_RUN
+  uint32 keep_within_days = 7;          // 07b (S15) : âge minimal du tenant, --keep-within=<N>d sur toute rétention ; 0 = 7 jours, borné à 365
 }
 ```
 
@@ -522,6 +526,43 @@ message RestoreFiles {
   - `POST /api/v1/file-restores/{id}/cancel` (administrateur) : `202`, ou `409 restore_not_running`.
   - Codes : `agent_offline` (409), `run_in_progress` (409), `restore_disabled` (409), `agent_too_old` (409), `restore_target_not_found` (404, aussi pour un agent d'un autre tenant), `agent_revoked` (409, cible révoquée ; une source révoquée reste lisible), `agent_timeout` (504), `agent_error` (502). Forme refusée avant l'agent (snapshot `latest`, motif, `/`, plus de 100 chemins) : 400 (*validation problem*). Job d'un autre tenant : 404.
 - **Audit** : `FileRestoreRequested` (acceptée ou refusée, motif, job, snapshot, agents source et cible, `crossAgent`, nombre de chemins ; jamais les chemins ni le code), `RestoreSecretsIssued` (`kind=file`, `crossAgent`, agent source), `FileRestoreFinished` (statut, dossier en cible), `FileRestoreCancelRequested`.
+
+### Intégrité, test de restauration et suppression (`CheckRepository`, `VerifyRestore`, `ForgetSnapshots`, 07b, F20, F23, F26)
+
+```proto
+message CheckRepository {
+  string check_id = 1;                  // UUID choisi par le serveur, repris comme run_id
+  string job_id = 2;                    // un job du dépôt : son tag et ses secrets
+  uint32 read_data_percent = 3;         // 0 : structure seule ; 1 à 100 : --read-data-subset=N%
+}
+
+message VerifyRestore {
+  string test_id = 1;                   // UUID choisi par le serveur, repris comme run_id
+  string job_id = 2;
+  uint32 sample_size = 3;               // 1 à 100 fichiers tirés par l'agent
+}
+
+message ForgetSnapshots {
+  string deletion_id = 1;               // UUID choisi par le serveur, repris comme run_id
+  string job_id = 2;
+  repeated string snapshot_ids = 3;     // 1 à 100 identifiants complets (64 chiffres hexadécimaux), distincts
+  uint32 minimum_age_days = 4;          // âge minimal du tenant (S15), 1 à 365
+}
+```
+
+- **Modèle commun** (celui de `RestoreFiles`) : contrôles de l'agent avant les secrets (UUID, bornes, identifiants complets ; sinon `ERROR_INVALID`), créneau unique des runs (`ERROR_BUSY`), réponse immédiate `RunAccepted { run_id = <identifiant> }`, puis `JobEvent` `STARTED` et `SUCCEEDED`, `FAILED` ou `CANCELLED`, déclencheurs `INTEGRITY_CHECK` (5), `RESTORE_TEST` (6) ou `SNAPSHOT_DELETION` (7) ; `summary.duration_ms` sur `SUCCEEDED`, pas de `PROGRESS`. Secrets par `GetJobSecrets { job_id, run_id = <identifiant> }` : le serveur n'y met aucun mot de passe de base. Le battement de cœur nomme l'opération en cours ; `CancelRun` arrête un contrôle ou un test. Un agent sans ces commandes répond `ERROR_UNSUPPORTED`.
+- **`CheckRepository`** : `restic check [--read-data-subset=N%]` (options globales des runs). `SUCCEEDED` porte `IntegrityResult { damaged, error_count, broken_packs (20 au plus), errors (20 de 1 024 caractères au plus, masqués), read_data_percent }` : un dépôt endommagé est un contrôle réussi avec `damaged` ; `FAILED` veut dire que le contrôle n'a pas pu tourner (dépôt absent, accès refusé).
+- **`VerifyRestore`** : `restic --no-lock snapshots --tag bh-job:<job> --group-by tags --latest 1` (le dernier snapshot de chaque type : fichiers, chaque base, chaque projet Compose), `restic --no-lock ls --json` de chacun, tirage uniforme de `sample_size` fichiers réguliers (1 Gio au plus, sans caractère de motif), puis `restic restore --verify --target <dataDirectory>/verify/<test_id> --include <chemin>... -- <snapshot>`. Chaque fichier : `IDENTICAL` (même SHA-256 que la source restée identique : même taille et même date à la microseconde, chemin dans les racines autorisées), `VERIFIED` (vérifié par restic ; source changée, absente ou hors de cet agent), `DIFFERENT` (source inchangée mais contenu différent) ou `MISSING` (non restauré, ou d'une autre taille). Le dossier est supprimé quoi qu'il arrive (les restes d'un agent arrêté au démarrage). `SUCCEEDED` porte `RestoreTestReport { snapshot_id, candidate_files, files, temporary_files_left }` : chemins, tailles et résultats seulement, jamais de contenu. Le test passe si au moins un fichier a été lu, tous `IDENTICAL` ou `VERIFIED`, sans reste temporaire.
+- **`ForgetSnapshots`** : `restic --no-lock snapshots -- <ids>` vérifie que chaque snapshot existe, porte `bh-job:<job>` et a au moins `minimum_age_days` jours sur l'horloge de l'agent (sinon `FAILED` sans rien supprimer), puis `restic forget -- <ids>` et `restic prune`. Un `prune` raté laisse la suppression `SUCCEEDED` avec un avertissement (le prochain `prune` libère la place).
+- **Serveur** : le serveur enregistre l'opération avant de l'envoyer. La passe de maintenance (`BackupHub:Maintenance:PassInterval`, 5 min par défaut, de 1 min à 1 jour) envoie les suppressions dont le délai de grâce est passé et démarre les contrôles et tests dus ; une opération planifiée que l'agent ne prend pas (hors ligne, occupé) est abandonnée et retentée plus tard, une suppression reste planifiée ; une opération manuelle refusée passe `failed` avec la raison. Sans nouvelles pendant le délai des runs : `lost`. L'âge minimal part aussi dans `RetentionPolicy.keep_within_days` de `SyncSchedule` et `RunJobNow` ; la révision du planning n'en tient compte que s'il diffère de 7.
+- **API** (lecture : lecteurs ; écriture : administrateurs ; énumérations en noms, `Pending`, `Succeeded`...) :
+  - `GET /api/v1/repositories/integrity`, `GET /api/v1/repositories/{id}/integrity` : `{ repositoryId, agentId, destinationId, initialized, settings, health, nextCheckAt, checks }`, `health` = `healthy`, `damaged`, `failed` ou `unknown` ; `PUT .../integrity` `{ enabled, intervalDays, subsetPercent, fullMonthly }` (tous requis) ; `POST .../integrity/checks` : `202` avec le contrôle.
+  - `GET /api/v1/jobs/{id}/restore-tests` : `{ jobId, settings, nextTestAt, tests }` ; `PUT .../restore-tests/settings` `{ enabled, intervalDays, sampleSize }` ; `POST .../restore-tests` : `202` ; `GET /api/v1/restore-tests/{id}/report` : le test et son rapport en fichier JSON (`Content-Disposition: attachment`).
+  - `POST /api/v1/maintenance/{id}/cancel` : `202`, ou `409 not_cancellable`.
+  - `GET /api/v1/jobs/{id}/deletion-requests` ; `POST .../deletion-requests` `{ snapshotIds, code }` (code TOTP, faux code compté pour le verrouillage) : `202` avec la demande `Scheduled` et `effectiveAt` ; `POST /api/v1/deletion-requests/{id}/cancel` : `200`, ou `409 not_cancellable` une fois envoyée.
+  - `GET /api/v1/settings/protection` : `{ minimumRetentionDays, deletionGraceHours, effectiveMinimumRetentionDays, effectiveDeletionGraceHours, updatedAt }` ; `PUT` `{ minimumRetentionDays?, deletionGraceHours?, code }` (null : défaut ; code TOTP toujours exigé).
+  - Codes : `repository_not_initialized`, `repository_without_job`, `operation_in_progress`, `agent_offline`, `run_in_progress`, `snapshot_too_recent`, `snapshot_unknown`, `not_cancellable` (409), `invalid_code` (400), `locked_out` (403), `agent_error` (502). Ressource d'un autre tenant : 404.
+- **Audit** : `IntegrityCheckRequested`, `IntegrityCheckFinished` (échec si endommagé), `IntegritySettingsChanged`, `RestoreTestRequested`, `RestoreTestFinished` (échec si le test ne passe pas), `RestoreTestSettingsChanged`, `MaintenanceCancelRequested`, `SnapshotDeletionRequested` (acceptée ou refusée, motif, nombre de snapshots), `SnapshotDeletionCancelled`, `SnapshotDeletionSent`, `SnapshotDeletionFinished`, `ProtectionSettingsChanged` (`unlock=true` sous les défauts). Jamais un code, un chemin restauré ni un secret.
 
 ### Envoi et corrélation côté serveur
 
