@@ -1113,12 +1113,9 @@ test('snapshots and file restores: list, compare, browse and select, restore on 
     await page.getByRole('button', { name: 'Retour aux snapshots' }).click()
     await page.setViewportSize({ width: 390, height: 844 })
     await expect(rows).toHaveCount(2)
-    // The page content fits (the wide table scrolls inside its card); the shared top bar is not this page's.
-    const overflow = await page.evaluate(() => {
-      const main = document.querySelector('main')
-      return main === null ? 1 : main.getBoundingClientRect().right - window.innerWidth
-    })
-    expect(overflow, 'no horizontal scroll in the page content').toBeLessThanOrEqual(0)
+    // The wide table scrolls inside its card; nothing in it (an absolutely positioned label included) widens the page.
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(0)
     await shot('snapshots-11-mobile')
     await page.setViewportSize({ width: 1440, height: 900 })
   } catch (error) {
