@@ -158,7 +158,10 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
                 .Replace("{operationId:guid}", "00000000-0000-0000-0000-000000000004", StringComparison.Ordinal)
                 .Replace("{deletionId:guid}", "00000000-0000-0000-0000-000000000005", StringComparison.Ordinal)
                 .Replace("{channelId:guid}", "00000000-0000-0000-0000-000000000006", StringComparison.Ordinal)
-                .Replace("{ruleId:guid}", "00000000-0000-0000-0000-000000000007", StringComparison.Ordinal);
+                .Replace("{ruleId:guid}", "00000000-0000-0000-0000-000000000007", StringComparison.Ordinal)
+                .Replace("{notificationEvent}", "runFailed", StringComparison.Ordinal)
+                .Replace("{locale}", "fr", StringComparison.Ordinal)
+                .Replace("{kind}", "email", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

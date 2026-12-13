@@ -6,24 +6,33 @@ using BackupHub.Application.Alerts;
 using BackupHub.Application.Branding;
 using BackupHub.Domain.Notifications;
 using BackupHub.Infrastructure.Alerts;
+using BackupHub.Infrastructure.Persistence;
 using Fluid;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace BackupHub.Infrastructure.Notifications;
 
 /// <summary>
 /// Writes the notifications with Fluid (Liquid, no code execution): the wording of each event in the instance's language
-/// (<c>messages.fr.json</c>, <c>messages.en.json</c>), then a layout in HTML and one in plain text for an e-mail, or a
-/// short text for a chat channel. The templates see only <see cref="MailView"/> and <see cref="MailRow"/>. The product
-/// name, accent colour, footer and support address come from the brand; nothing about the brand is written in a template.
+/// (<c>messages.fr.json</c>, <c>messages.en.json</c>), then a template per event, language and kind of channel (W03): the
+/// administrator's when there is one, the default one otherwise (HTML and plain-text layouts for an e-mail, a short text
+/// for a chat channel). Every template runs in <see cref="TemplateSandbox"/> and sees only <see cref="MailView"/>. The
+/// product name, accent colour, footer and support address come from the brand; nothing about the brand is written in a
+/// template. A custom template that fails when sending gives way to the default one: a notification is never lost to it.
 /// </summary>
-internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<AlertsOptions> options) : IMailRenderer
+internal sealed partial class NotificationRenderer(
+    IBrandProvider brand,
+    IOptions<AlertsOptions> options,
+    BackupHubDbContext db,
+    ILogger<NotificationRenderer> logger) : IMailRenderer
 {
     private static readonly FluidParser Parser = new();
 
     private static readonly TemplateOptions TemplateOptions = CreateTemplateOptions();
 
-    private static readonly Lazy<Layouts> LayoutCache = new(LoadLayouts);
+    private static readonly Lazy<DefaultTemplates> Defaults = new(LoadDefaults);
 
     private static readonly Dictionary<string, Messages> MessageCache = new(StringComparer.Ordinal);
 
@@ -33,51 +42,155 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
     private const string Warning = "#F59E0B";
     private const string Neutral = "#7B7F87";
 
+    /// <summary>The name of the channel in the sample of a test message (preview of the chat template).</summary>
+    private const string SampleChannel = "Ops";
+
     public async Task<OutgoingMail> RenderAsync(NotificationEvent notificationEvent, IReadOnlyList<NotificationModel> items, IReadOnlyList<string> recipients, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(recipients);
         var view = await BuildAsync(notificationEvent, items, null, cancellationToken);
-        var layouts = LayoutCache.Value;
-        var html = await RenderLayoutAsync(layouts.Html, view, HtmlEncoder.Default);
-        var plain = await RenderLayoutAsync(layouts.Text, view, NullEncoder.Default);
-        return new OutgoingMail(recipients, view.Subject, html, plain);
+        var mail = await RenderInForceAsync(view, notificationEvent, TemplateKind.Email, cancellationToken);
+        return new OutgoingMail(recipients, mail.Subject!, mail.Html!, mail.Text);
     }
 
     /// <summary>The content of a notification, for a chat channel or the webhook. <paramref name="channelName"/>: set for a test.</summary>
     public Task<MailView> BuildAsync(NotificationEvent notificationEvent, IReadOnlyList<NotificationModel> items, string? channelName, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(items);
-        return items.Count == 0 ? throw new ArgumentException("A notification has at least one item.", nameof(items)) : BuildCoreAsync(notificationEvent, items, channelName, cancellationToken);
+        return items.Count == 0 ? throw new ArgumentException("A notification has at least one item.", nameof(items)) : BuildCoreAsync(notificationEvent, items, channelName, null, cancellationToken);
     }
 
-    /// <summary>The plain text of a chat message: title, introduction, rows, link. Bounded to <paramref name="maxLength"/>.</summary>
-    public static string PlainText(MailView view, int maxLength)
+    /// <summary>The text of a chat message (Discord, Slack, Telegram, ntfy), bounded to <paramref name="maxLength"/>.</summary>
+    public async Task<string> RenderChatAsync(MailView view, NotificationEvent notificationEvent, int maxLength, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(view);
-        var text = new StringBuilder();
-        text.Append(view.Title).Append('\n').Append(view.Intro);
-        if (view.Rows.Count > 0)
+        var rendered = await RenderInForceAsync(view, notificationEvent, TemplateKind.Text, cancellationToken);
+        return Bound(rendered.Text, maxLength);
+    }
+
+    /// <summary>The source of the default template of a kind (the same for every event and language: the wording comes from the variables).</summary>
+    public static ValidTemplate DefaultSource(TemplateKind kind)
+    {
+        var defaults = Defaults.Value;
+        return kind == TemplateKind.Email
+            ? new ValidTemplate(defaults.Subject.Source, defaults.Html.Source, defaults.Text.Source)
+            : new ValidTemplate(null, null, defaults.Chat.Source);
+    }
+
+    /// <summary>
+    /// Renders <paramref name="source"/> on sample data of the event, in <paramref name="locale"/>, with the brand in force:
+    /// the preview of the editor, and the check before a template is saved.
+    /// </summary>
+    /// <returns>The message, or the errors by field (<c>subject</c>, <c>html</c>, <c>text</c>).</returns>
+    public async Task<(RenderedTemplate? Rendered, Dictionary<string, string[]>? Errors)> PreviewAsync(
+        NotificationEvent notificationEvent,
+        string locale,
+        TemplateKind kind,
+        ValidTemplate source,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var channelName = notificationEvent == NotificationEvent.Test && kind == TemplateKind.Text ? SampleChannel : null;
+        var view = await BuildCoreAsync(notificationEvent, [Sample(notificationEvent)], channelName, locale, cancellationToken);
+        var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
+
+        async Task<string?> FieldAsync(string field, string? text, TextEncoder encoder)
         {
-            text.Append('\n');
-            foreach (var row in view.Rows)
+            if (text is null)
             {
-                text.Append('\n').Append(row.Label).Append(": ").Append(row.Value);
+                return null;
+            }
+
+            if (TemplateSandbox.TryParse(text, out var template) is { } error)
+            {
+                errors[field] = [error];
+                return null;
+            }
+
+            try
+            {
+                return await TemplateSandbox.RenderAsync(template!, view, encoder, cancellationToken);
+            }
+            catch (TemplateRenderException exception)
+            {
+                errors[field] = [exception.Message];
+                return null;
             }
         }
 
-        if (view.Link.Length > 0)
+        var subject = await FieldAsync("subject", source.Subject, NullEncoder.Default);
+        var html = await FieldAsync("html", source.Html, HtmlEncoder.Default);
+        var text = await FieldAsync("text", source.Text, NullEncoder.Default);
+        if (errors.Count > 0)
         {
-            text.Append("\n\n").Append(view.Link);
+            return (null, errors);
         }
 
-        var value = text.ToString();
+        return (kind == TemplateKind.Email ? new RenderedTemplate(Subject(subject!), html!.Trim(), text!.Trim()) : new RenderedTemplate(null, null, text!.Trim()), null);
+    }
+
+    /// <summary>A text cut to <paramref name="maxLength"/> characters, an ellipsis showing the cut.</summary>
+    public static string Bound(string value, int maxLength)
+    {
+        ArgumentNullException.ThrowIfNull(value);
         return value.Length <= maxLength ? value : value[..(maxLength - 3)] + "...";
     }
 
-    private async Task<MailView> BuildCoreAsync(NotificationEvent notificationEvent, IReadOnlyList<NotificationModel> items, string? channelName, CancellationToken cancellationToken)
+    private async Task<RenderedTemplate> RenderInForceAsync(MailView view, NotificationEvent notificationEvent, TemplateKind kind, CancellationToken cancellationToken)
+    {
+        var custom = await db.MessageTemplates.AsNoTracking()
+            .SingleOrDefaultAsync(t => t.Event == notificationEvent && t.Locale == view.Lang && t.Kind == kind, cancellationToken);
+        if (custom is not null)
+        {
+            try
+            {
+                return await RenderSourceAsync(view, kind, new ValidTemplate(custom.Subject, custom.Html, custom.Text), cancellationToken);
+            }
+            catch (TemplateRenderException exception)
+            {
+                // The reason only: never the source nor the values.
+                LogCustomTemplateFailed(logger, NotificationEvents.Name(notificationEvent), view.Lang, MessageTemplate.KindName(kind), exception.Message);
+            }
+        }
+
+        var defaults = Defaults.Value;
+        return kind == TemplateKind.Email
+            ? new RenderedTemplate(
+                Subject(await TemplateSandbox.RenderAsync(defaults.Subject.Template, view, NullEncoder.Default, cancellationToken)),
+                (await TemplateSandbox.RenderAsync(defaults.Html.Template, view, HtmlEncoder.Default, cancellationToken)).Trim(),
+                (await TemplateSandbox.RenderAsync(defaults.Text.Template, view, NullEncoder.Default, cancellationToken)).Trim())
+            : new RenderedTemplate(null, null, (await TemplateSandbox.RenderAsync(defaults.Chat.Template, view, NullEncoder.Default, cancellationToken)).Trim());
+    }
+
+    /// <exception cref="TemplateRenderException">A field is not valid, or failed.</exception>
+    private static async Task<RenderedTemplate> RenderSourceAsync(MailView view, TemplateKind kind, ValidTemplate source, CancellationToken cancellationToken)
+    {
+        async Task<string> FieldAsync(string text, TextEncoder encoder) =>
+            TemplateSandbox.TryParse(text, out var template) is { } error
+                ? throw new TemplateRenderException("The template is not valid: " + error)
+                : await TemplateSandbox.RenderAsync(template!, view, encoder, cancellationToken);
+
+        var text = (await FieldAsync(source.Text, NullEncoder.Default)).Trim();
+        if (kind == TemplateKind.Text)
+        {
+            return new RenderedTemplate(null, null, text);
+        }
+
+        var subject = Subject(await FieldAsync(source.Subject ?? string.Empty, NullEncoder.Default));
+        var html = (await FieldAsync(source.Html ?? string.Empty, HtmlEncoder.Default)).Trim();
+        return new RenderedTemplate(subject, html, text);
+    }
+
+    /// <summary>A subject is one line: a line break written by a template cannot add a header.</summary>
+    private static string Subject(string value) => Bound(value.ReplaceLineEndings(" ").Trim(), MessageTemplate.SubjectMaxLength);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The custom notification template {Event}/{Locale}/{Kind} failed ({Reason}); the default template is used.")]
+    private static partial void LogCustomTemplateFailed(ILogger logger, string @event, string locale, string kind, string reason);
+
+    private async Task<MailView> BuildCoreAsync(NotificationEvent notificationEvent, IReadOnlyList<NotificationModel> items, string? channelName, string? forcedLocale, CancellationToken cancellationToken)
     {
         var document = (await brand.GetAsync(cancellationToken)).Brand;
-        var locale = document.DefaultLocale.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : "fr";
+        var locale = forcedLocale ?? (document.DefaultLocale.StartsWith("en", StringComparison.OrdinalIgnoreCase) ? "en" : "fr");
         // The server may run with invariant globalization (no culture data): numbers and dates are written by hand.
         var comma = locale == "fr";
         var messages = LoadMessages(locale);
@@ -121,6 +234,10 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
         return new MailView
         {
             Lang = locale,
+            Event = NotificationEvents.Name(notificationEvent),
+            Count = items.Count,
+            Channel = channelName ?? string.Empty,
+            Items = [.. items.Select(item => Item(item, messages, comma))],
             Subject = subject.ReplaceLineEndings(" "),
             ProductName = document.ProductName,
             Accent = Safe(document.Theme.Accent, "#F26A2E"),
@@ -147,6 +264,68 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
             LinkLabel = await RenderTextAsync(labels["open"], scope),
             Footer = document.Footer,
             SupportEmail = document.SupportEmail,
+        };
+    }
+
+    /// <summary>The raw data of an occurrence, written as text, for the custom templates. The error is always cleaned (S12).</summary>
+    private static TemplateItem Item(NotificationModel model, Messages messages, bool comma)
+    {
+        var units = messages.Units;
+        static string Time(DateTimeOffset? value) => value is { } time ? FormatTime(time) : string.Empty;
+        static string Number(long? value) => value?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        return new TemplateItem
+        {
+            Job = model.JobName ?? string.Empty,
+            Agent = model.AgentName ?? string.Empty,
+            Destination = model.DestinationName ?? string.Empty,
+            Started = Time(model.StartedAt),
+            Finished = Time(model.FinishedAt),
+            Duration = model.DurationMs is { } ms ? FormatSpan(TimeSpan.FromMilliseconds(ms), units) : string.Empty,
+            Added = model.DataAddedBytes is { } added ? FormatBytes(added, comma) : string.Empty,
+            Processed = model.TotalBytesProcessed is { } processed ? FormatBytes(processed, comma) : string.Empty,
+            Error = NotificationText.Clean(model.Error) ?? string.Empty,
+            LastSuccess = Time(model.LastSuccessAt),
+            LateAfter = model.LateAfterMinutes is { } minutes ? FormatSpan(TimeSpan.FromMinutes(minutes), units) : string.Empty,
+            LastSeen = Time(model.LastSeenAt),
+            Expires = Time(model.ExpiresAt),
+            UsedPercent = Number(model.UsedPercent),
+            ThresholdPercent = Number(model.ThresholdPercent),
+            Snapshots = Number(model.SnapshotCount),
+            EffectiveAt = Time(model.EffectiveAt),
+            RecoveredFrom = model.RecoveredFrom is null ? string.Empty : messages.RecoveredFrom[model.RecoveredFrom == NotificationEvent.JobLate ? "late" : "failure"],
+        };
+    }
+
+    /// <summary>The occurrence shown by the preview: every field set, the event deciding which ones show.</summary>
+    private static NotificationModel Sample(NotificationEvent notificationEvent)
+    {
+        var finished = new DateTimeOffset(2026, 1, 15, 2, 4, 12, TimeSpan.Zero);
+        var failed = notificationEvent is NotificationEvent.RunFailed or NotificationEvent.IntegrityFailed or NotificationEvent.RestoreTestFailed;
+        return new NotificationModel
+        {
+            JobName = "Documents",
+            AgentName = "vps-01",
+            JobId = new Guid("0194a1c2-0000-7000-8000-000000000001"),
+            RunId = new Guid("0194a1c2-0000-7000-8000-000000000002"),
+            AgentId = new Guid("0194a1c2-0000-7000-8000-000000000003"),
+            StartedAt = finished.AddSeconds(-252),
+            FinishedAt = finished,
+            DurationMs = 252_000,
+            DataAddedBytes = 150L * 1024 * 1024,
+            TotalBytesProcessed = 12L * 1024 * 1024 * 1024,
+            Error = failed ? "Fatal: unable to open the repository: connection refused" : null,
+            LastSuccessAt = finished.AddDays(-2),
+            LateAfterMinutes = 26 * 60,
+            LastSeenAt = finished.AddMinutes(-20),
+            ExpiresAt = finished.AddDays(9),
+            DestinationId = new Guid("0194a1c2-0000-7000-8000-000000000004"),
+            DestinationName = "Google Drive",
+            UsedPercent = 91,
+            ThresholdPercent = 85,
+            OperationId = new Guid("0194a1c2-0000-7000-8000-000000000005"),
+            SnapshotCount = 3,
+            EffectiveAt = finished.AddHours(24),
+            RecoveredFrom = notificationEvent == NotificationEvent.Recovered ? NotificationEvent.RunFailed : null,
         };
     }
 
@@ -283,27 +462,30 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
         return await template.RenderAsync(context, NullEncoder.Default);
     }
 
-    private static async Task<string> RenderLayoutAsync(IFluidTemplate template, MailView view, TextEncoder encoder)
-    {
-        var context = new TemplateContext(view, TemplateOptions);
-        return (await template.RenderAsync(context, encoder)).Trim();
-    }
-
     private static TemplateOptions CreateTemplateOptions()
     {
+        // The wording of messages.*.json only sees a dictionary of strings.
         var options = new TemplateOptions();
         options.MemberAccessStrategy.MemberNameStrategy = MemberNameStrategies.CamelCase;
-        options.MemberAccessStrategy.Register<MailView>();
-        options.MemberAccessStrategy.Register<MailRow>();
         return options;
     }
 
-    private static Layouts LoadLayouts() => new(ParseResource("layout.html.liquid"), ParseResource("layout.txt.liquid"));
+    private static DefaultTemplates LoadDefaults() => new(
+        new DefaultTemplate("{{ subject }}", Parse("{{ subject }}", "subject")),
+        ParseResource("layout.html.liquid"),
+        ParseResource("layout.txt.liquid"),
+        ParseResource("chat.txt.liquid"));
 
-    private static IFluidTemplate ParseResource(string name) =>
-        Parser.TryParse(ReadResource(name), out var template, out var error)
-            ? template
-            : throw new InvalidOperationException($"The mail layout {name} is not valid: {error}");
+    private static DefaultTemplate ParseResource(string name)
+    {
+        var source = ReadResource(name);
+        return new DefaultTemplate(source, Parse(source, name));
+    }
+
+    private static IFluidTemplate Parse(string source, string name) =>
+        TemplateSandbox.TryParse(source, out var template) is { } error
+            ? throw new InvalidOperationException($"The default template {name} is not valid: {error}")
+            : template!;
 
     private static string ReadResource(string name)
     {
@@ -365,7 +547,9 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
         return $"{(comma ? number.Replace('.', ',') : number)} {suffixes[index]}";
     }
 
-    private sealed record Layouts(IFluidTemplate Html, IFluidTemplate Text);
+    private sealed record DefaultTemplate(string Source, IFluidTemplate Template);
+
+    private sealed record DefaultTemplates(DefaultTemplate Subject, DefaultTemplate Html, DefaultTemplate Text, DefaultTemplate Chat);
 
     private sealed record Messages(
         Dictionary<string, KindText> Kinds,
@@ -379,10 +563,27 @@ internal sealed class NotificationRenderer(IBrandProvider brand, IOptions<Alerts
     private sealed record GroupedText(string Subject, string Intro);
 }
 
-/// <summary>What the layouts can read; nothing else is reachable from a template.</summary>
+/// <summary>A message written by a template: the subject and the HTML for an e-mail only.</summary>
+internal sealed record RenderedTemplate(string? Subject, string? Html, string Text);
+
+/// <summary>
+/// What the templates can read; nothing else is reachable from a template (<see cref="TemplateSandbox"/>). Strings and
+/// lists only: <see cref="Items"/> carries the raw data of each occurrence, already written as text.
+/// </summary>
 internal sealed class MailView
 {
     public string Lang { get; init; } = "fr";
+
+    /// <summary>The event's name, as in the API (<c>runFailed</c>...).</summary>
+    public string Event { get; init; } = string.Empty;
+
+    /// <summary>1, or the number of occurrences of a burst grouped in the message.</summary>
+    public int Count { get; init; } = 1;
+
+    /// <summary>The name of the channel, for a test sent from a channel; empty otherwise.</summary>
+    public string Channel { get; init; } = string.Empty;
+
+    public IReadOnlyList<TemplateItem> Items { get; init; } = [];
 
     public string Subject { get; init; } = string.Empty;
 
@@ -419,4 +620,46 @@ internal sealed class MailRow
     public string Label { get; init; } = string.Empty;
 
     public string Value { get; init; } = string.Empty;
+}
+
+/// <summary>One occurrence as a template reads it; an absent value is an empty string.</summary>
+internal sealed class TemplateItem
+{
+    public string Job { get; init; } = string.Empty;
+
+    public string Agent { get; init; } = string.Empty;
+
+    public string Destination { get; init; } = string.Empty;
+
+    public string Started { get; init; } = string.Empty;
+
+    public string Finished { get; init; } = string.Empty;
+
+    public string Duration { get; init; } = string.Empty;
+
+    public string Added { get; init; } = string.Empty;
+
+    public string Processed { get; init; } = string.Empty;
+
+    /// <summary>Always cleaned of credentials (S12).</summary>
+    public string Error { get; init; } = string.Empty;
+
+    public string LastSuccess { get; init; } = string.Empty;
+
+    public string LateAfter { get; init; } = string.Empty;
+
+    public string LastSeen { get; init; } = string.Empty;
+
+    public string Expires { get; init; } = string.Empty;
+
+    public string UsedPercent { get; init; } = string.Empty;
+
+    public string ThresholdPercent { get; init; } = string.Empty;
+
+    public string Snapshots { get; init; } = string.Empty;
+
+    public string EffectiveAt { get; init; } = string.Empty;
+
+    /// <summary>For a recovery: « a failure » or « being late », in the message's language.</summary>
+    public string RecoveredFrom { get; init; } = string.Empty;
 }

@@ -460,7 +460,9 @@
       "NotificationChannelTested": "Notification channel tested",
       "NotificationRuleCreated": "Notification rule created",
       "NotificationRuleUpdated": "Notification rule updated",
-      "NotificationRuleDeleted": "Notification rule deleted"
+      "NotificationRuleDeleted": "Notification rule deleted",
+      "NotificationTemplateUpdated": "Notification template changed",
+      "NotificationTemplateReset": "Notification template reset"
     },
     "total_one": "{{count}} event"
   },

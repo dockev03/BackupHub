@@ -277,4 +277,10 @@ public enum AuditAction
 
     /// <summary>An administrator deleted a rule. <c>Details.ruleId</c>, <c>event</c>.</summary>
     NotificationRuleDeleted,
+
+    /// <summary>An administrator saved a custom notification template (W03). <c>Details.event</c>, <c>locale</c>, <c>kind</c>; never its source.</summary>
+    NotificationTemplateUpdated,
+
+    /// <summary>An administrator reset a notification template to the default one. <c>Details.event</c>, <c>locale</c>, <c>kind</c>.</summary>
+    NotificationTemplateReset,
 }

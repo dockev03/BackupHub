@@ -90,6 +90,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<NotificationCondition> NotificationConditions => Set<NotificationCondition>();
 
+    public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
+
     public DbSet<AlertThresholds> AlertThresholds => Set<AlertThresholds>();
 
     public DbSet<IntegrityCheck> IntegrityChecks => Set<IntegrityCheck>();
@@ -560,6 +562,23 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             rule.HasIndex(r => new { r.TenantId, r.Event });
             rule.HasIndex(r => new { r.OwnerJobId, r.Event }).IsUnique().HasFilter("\"OwnerJobId\" IS NOT NULL");
             rule.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<MessageTemplate>(template =>
+        {
+            template.ToTable("MessageTemplates");
+            template.HasKey(t => t.Id);
+            template.Property(t => t.Id).ValueGeneratedNever();
+            template.Property(t => t.Event).HasConversion<string>().HasMaxLength(32);
+            template.Property(t => t.Locale).HasMaxLength(8);
+            template.Property(t => t.Kind).HasConversion<string>().HasMaxLength(16);
+            template.Property(t => t.Subject).HasMaxLength(MessageTemplate.SubjectMaxLength);
+            template.Property(t => t.Html).HasMaxLength(MessageTemplate.HtmlMaxLength);
+            template.Property(t => t.Text).HasMaxLength(MessageTemplate.TextMaxLength);
+            template.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // At most one custom template per event, language and kind of channel.
+            template.HasIndex(t => new { t.TenantId, t.Event, t.Locale, t.Kind }).IsUnique();
+            template.HasQueryFilter(t => t.TenantId == CurrentTenantId);
         });
 
         builder.Entity<NotificationDelivery>(delivery =>

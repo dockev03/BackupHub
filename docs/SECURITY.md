@@ -144,7 +144,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 ### S13. Éléments de marque
 
 - SVG affichés uniquement via `<img>` et servis avec `Content-Security-Policy: sandbox` ; taille bornée.
-- Textes de marque et modèles d'e-mails échappés ; moteur Fluid sans accès hors du modèle fourni.
+- Textes de marque et modèles d'e-mails échappés ; moteur Fluid sans accès hors du modèle fourni. Fait en 08b-1 (`TemplateSandbox`) : seuls les types du modèle de données sont lisibles, balises `include`, `render`, `capture` et `liquid` retirées, plages `(a..b)` et filtre `raw` refusés, filtres inconnus en erreur, étapes (20 000), résultat d'un filtre (64 Kio) et message (256 Kio) bornés ; un modèle personnalisé en échec à l'envoi cède la place au modèle par défaut (`docs/NOTIFICATIONS.md`).
 
 ### S14. Client Windows
 

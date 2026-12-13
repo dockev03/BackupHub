@@ -78,6 +78,34 @@ Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où env
 - **Monitors** (`uptimeKuma`, `healthchecks`) : une règle ne prend que `runSucceeded` ou `runFailed` et exactement un job ; ni délai minimal, ni regroupement, ni reprise. Le service externe alerte en l'absence de ping.
 - **Règles d'un job** (F36) : les cases « Alertes e-mail » du formulaire de job sont trois règles appartenant au job (`ownerJobId`), sur le canal e-mail par défaut, sans délai minimal ni regroupement. Elles ne se modifient qu'avec le job (`409 rule_owned_by_job`) et disparaissent avec lui.
 
+## Modèles (W03)
+
+Chaque message est écrit par un **modèle Fluid** (syntaxe Liquid) choisi par événement, langue et type de canal. Seuls les modèles modifiés sont enregistrés ; sans modèle personnalisé, le modèle par défaut du serveur s'applique. La langue est celle de l'instance (`defaultLocale` de la marque).
+
+| Type (`kind`) | Champs | Canaux |
+|---|---|---|
+| `email` | `subject` (une ligne, 500 caractères), `html` (64 Kio), `text` (16 Kio) | Canal e-mail, e-mail de test d'Administration > E-mail |
+| `text` | `text` (16 Kio) | Discord, Slack, Telegram, ntfy (corps du message) |
+
+Le webhook garde son format versionné ci-dessus, Uptime Kuma et Healthchecks leur ping court : ils n'ont pas de modèle. Le titre ntfy reste l'objet par défaut. Les bornes de chaque canal (2 000 caractères pour Discord...) et l'échappement de Slack s'appliquent au texte rendu.
+
+**Modèles par défaut** : la mise en page HTML responsive et le texte brut des e-mails, et un texte court pour les messages ; ils sont les mêmes pour tous les événements et les deux langues, la formulation venant des variables `subject`, `title`, `intro` et `rows`, rédigées dans la langue de l'instance (`messages.fr.json`, `messages.en.json`) aux couleurs de la marque (`accent`, `accentForeground`).
+
+**Variables** (chaînes et listes seulement) : `productName`, `lang`, `event`, `severity`, `statusLabel`, `statusColor`, `accent`, `accentForeground`, `subject`, `title`, `intro`, `count` (1, ou le nombre d'occurrences regroupées), `channel` (nom du canal pour un test), `link`, `linkLabel`, `footer`, `supportEmail`, `rows[]` (`label`, `value` : les lignes du tableau par défaut) et `items[]` (une par occurrence : `job`, `agent`, `destination`, `started`, `finished`, `duration`, `added`, `processed`, `error`, `lastSuccess`, `lateAfter`, `lastSeen`, `expires`, `usedPercent`, `thresholdPercent`, `snapshots`, `effectiveAt`, `recoveredFrom`). Une valeur absente est vide ; `error` est toujours nettoyé (S12).
+
+**Isolation (S13)** :
+- un modèle ne lit que ces variables : tout autre membre (`items[0].GetType`, `title.Length`, `brand`...) est vide ;
+- balises retirées : `include`, `render`, `capture`, `liquid` ; plages `(a..b)` refusées (Fluid les construirait en entier) ; filtre `raw` refusé : en HTML, toute valeur est échappée ;
+- un filtre inconnu est une erreur ; bornes : 20 000 étapes, 64 Kio par résultat de filtre, 256 Kio de message ;
+- un modèle est vérifié avant d'être enregistré (syntaxe, puis rendu sur les données d'exemple) ; s'il échoue malgré tout à l'envoi, le modèle par défaut prend le relais et seul un avertissement est journalisé (événement, langue, type, raison ; jamais le source ni les valeurs).
+
+**API** (administrateurs) :
+- `GET /templates` : les 48 modèles (`event`, `locale`, `kind`, `customized`, `updatedAt`) ;
+- `GET /templates/{event}/{locale}/{kind}` : source en vigueur (`source`), source par défaut (`default`) et `variables` ; `404` pour un événement, une langue ou un type inconnu ;
+- `PUT /templates/{event}/{locale}/{kind}` `{ subject?, html?, text }` : enregistre après vérification, sinon `400` avec l'erreur par champ (position comprise) ; audit `NotificationTemplateUpdated` ;
+- `DELETE /templates/{event}/{locale}/{kind}` : retour au modèle par défaut ; audit `NotificationTemplateReset` ;
+- `POST /templates/preview` `{ event, locale, kind, subject?, html?, text }` : rend une source non enregistrée sur des données d'exemple (job « Documents », agent « vps-01 »...) avec la marque en vigueur ; réponse `{ subject, html, text }` ou `400`.
+
 ## File d'envoi
 
 - `GET /api/v1/notifications/deliveries?limit=` : journal d'envoi (canal, événement, sujets, destinataires, statut `pending`, `sent` ou `failed`, tentatives, dernière erreur sous forme de code court).

@@ -6,8 +6,9 @@ using BackupHub.Server.Auth;
 namespace BackupHub.Server.Notifications;
 
 /// <summary>
-/// Notifications (phase 08, F30, F31) under <c>/api/v1/notifications</c>: channels (with « Send a test »), rules and the
-/// send log. Administrators only; the URL and the token of a channel are never returned.
+/// Notifications (phase 08, F30, F31, W03) under <c>/api/v1/notifications</c>: channels (with « Send a test »), rules, the
+/// send log and the templates (with a preview on sample data). Administrators only; the URL and the token of a channel are
+/// never returned.
 /// </summary>
 internal static class NotificationEndpoints
 {
@@ -24,6 +25,11 @@ internal static class NotificationEndpoints
         group.MapPut("/rules/{ruleId:guid}", UpdateRuleAsync);
         group.MapDelete("/rules/{ruleId:guid}", DeleteRuleAsync);
         group.MapGet("/deliveries", DeliveriesAsync);
+        group.MapGet("/templates", ListTemplatesAsync);
+        group.MapPost("/templates/preview", PreviewTemplateAsync);
+        group.MapGet("/templates/{notificationEvent}/{locale}/{kind}", GetTemplateAsync);
+        group.MapPut("/templates/{notificationEvent}/{locale}/{kind}", SaveTemplateAsync);
+        group.MapDelete("/templates/{notificationEvent}/{locale}/{kind}", ResetTemplateAsync);
         return endpoints;
     }
 
@@ -92,6 +98,25 @@ internal static class NotificationEndpoints
 
     private static async Task<IResult> DeliveriesAsync(int? limit, INotificationAdmin admin, CancellationToken cancellationToken) =>
         Results.Ok(await admin.ListDeliveriesAsync(limit ?? 50, cancellationToken));
+
+    private static async Task<IResult> ListTemplatesAsync(IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
+        Results.Ok(await templates.ListAsync(cancellationToken));
+
+    private static async Task<IResult> GetTemplateAsync(string notificationEvent, string locale, string kind, IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
+        ToResult(await templates.GetAsync(notificationEvent, locale, kind, cancellationToken));
+
+    private static async Task<IResult> SaveTemplateAsync(string notificationEvent, string locale, string kind, MessageTemplateInput? input, HttpContext context, IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
+        !TryUserId(context, out var userId)
+            ? Results.Unauthorized()
+            : ToResult(await templates.SaveAsync(notificationEvent, locale, kind, input ?? new MessageTemplateInput(null, null, null), userId, cancellationToken));
+
+    private static async Task<IResult> ResetTemplateAsync(string notificationEvent, string locale, string kind, HttpContext context, IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
+        !TryUserId(context, out var userId)
+            ? Results.Unauthorized()
+            : ToResult(await templates.ResetAsync(notificationEvent, locale, kind, userId, cancellationToken));
+
+    private static async Task<IResult> PreviewTemplateAsync(MessageTemplatePreviewInput? input, IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
+        ToResult(await templates.PreviewAsync(input ?? new MessageTemplatePreviewInput(null, null, null, null, null, null), cancellationToken));
 
     private static readonly NotificationChannelInput EmptyChannel = new(null, null, null, null, null, null, null, null);
 
