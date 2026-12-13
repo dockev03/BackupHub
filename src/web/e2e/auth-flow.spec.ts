@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   agentRunsAsRoot,
@@ -1145,4 +1145,214 @@ test('snapshots and file restores: list, compare, browse and select, restore on 
   await expect(table).toContainText('Snapshots comparés')
   await expect(table).toContainText('Restauration de fichiers demandée')
   await expect(table).toContainText('Annulation de restauration de fichiers demandée')
+})
+
+test('integrity, restore tests and deletion protection: a check, a damaged repository, a test with its report, a deletion with the code, then the protection', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+
+  const tools = createFakeTools()
+  let agent: RunningAgent | undefined
+  try {
+    // A real agent, then a job of it whose first run creates the repository.
+    const root = createFixtures(1)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+    await wizard.getByLabel('Libellé du jeton').fill('Maintenance E2E')
+    await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+    await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+    const text = await wizard.getByTestId('install-command').innerText()
+    const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+    const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+    const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+    expect(token && fingerprint && server).toBeTruthy()
+    agent = startAgent({
+      serverUrl: server ?? '',
+      caFingerprint: fingerprint ?? '',
+      token: token ?? '',
+      root,
+      tools,
+    })
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill('agent-maintenance')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name: 'agent-maintenance' })).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Fichiers' }).click()
+    await page.getByRole('button', { name: `Ouvrir ${agent.root}` }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner small' }).click()
+    await page.getByRole('link', { name: 'Créer un job avec cette sélection' }).click()
+    const editor = page.getByRole('dialog', { name: 'Nouveau job' })
+    await editor.getByLabel('Nom', { exact: true }).fill('Maintenance E2E')
+    await editor.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await editor.getByRole('button', { name: 'Créer le job' }).click()
+    await page
+      .getByRole('dialog', { name: 'Mot de passe du dépôt' })
+      .getByRole('button', { name: 'Je l’ai noté' })
+      .click()
+    tools.setDuration(2)
+    tools.missingRepository(true) // the first run creates the repository
+    await page
+      .getByTestId('job-card')
+      .filter({ hasText: 'Maintenance E2E' })
+      .getByRole('button', { name: 'Exécuter maintenant le job Maintenance E2E' })
+      .click()
+    await page.getByRole('link', { name: 'Exécutions' }).click()
+    await expect(page.getByTestId('run-row').first().getByText('Réussie')).toBeVisible({ timeout: 60_000 })
+
+    // Integrity (F20): a healthy repository first.
+    await page.getByRole('link', { name: 'Intégrité', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Intégrité', exact: true })).toBeVisible()
+    const card = page
+      .getByTestId('repository-integrity')
+      .filter({ hasText: 'agent-maintenance → Drive jobs' })
+    await expect(card).toBeVisible()
+    await card.getByRole('button', { name: 'Contrôler maintenant' }).click()
+    await expect(card.getByText('Sain', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(card.getByTestId('last-check')).not.toHaveText('Jamais')
+    await page.waitForTimeout(900) // the cards' entrance animation
+    await shot('maintenance-1-integrite-saine')
+
+    // The same repository with a broken pack: the check ran, and found it damaged.
+    tools.corruptRepository(true)
+    await card.getByRole('button', { name: 'Contrôler maintenant' }).click()
+    await expect(card.getByText('Endommagé', { exact: true })).toBeVisible({ timeout: 60_000 })
+    const report = card.getByTestId('damage-report')
+    await expect(report).toContainText('Dépôt endommagé : 2 erreurs détectées.')
+    await expect(report).toContainText('5'.repeat(64))
+    await expect(report).toContainText('repository contains errors')
+    await shot('maintenance-2-integrite-endommagee')
+    await card.getByRole('button', { name: /^Afficher l’historique/ }).click()
+    await expect(card.getByTestId('check-row')).toHaveCount(2)
+
+    // The dashboard asks for attention.
+    await page.getByRole('link', { name: 'Tableau de bord', exact: true }).click()
+    await expect(page.getByText(/est endommagé/).first()).toBeVisible({ timeout: 30_000 })
+    await page.getByRole('link', { name: 'Intégrité', exact: true }).click()
+    tools.corruptRepository(false)
+
+    // Its schedule.
+    await card.getByRole('button', { name: 'Réglages' }).click()
+    const settings = page.getByRole('dialog')
+    await settings.getByLabel('Intervalle (jours)').fill('14')
+    await settings.getByLabel('Données relues (%)').fill('10')
+    await shot('maintenance-3-reglages-integrite')
+    await settings.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(card.getByText('Tous les 14 jours, 10 % des données relues')).toBeVisible()
+
+    // Restore test (F23): a report to download, files verified by restic, nothing left behind.
+    await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+    await page.getByRole('link', { name: 'Maintenance E2E', exact: true }).click()
+    await page.getByRole('tab', { name: 'Tests de restauration' }).click()
+    await page.getByRole('button', { name: 'Lancer un test maintenant' }).click()
+    const test = page.getByTestId('restore-test').first()
+    await expect(test.getByTestId('test-verdict')).toHaveText('Réussi', { timeout: 60_000 })
+    await expect(test).not.toContainText('fichiers temporaires')
+    await test.getByRole('button', { name: /^Afficher les \d+ fichiers vérifiés/ }).click()
+    await expect(test.getByText('Vérifié').first()).toBeVisible()
+    await page.waitForTimeout(900)
+    await shot('maintenance-4-test-de-restauration')
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      test.getByRole('link', { name: 'Rapport' }).click(),
+    ])
+    expect(download.suggestedFilename()).toMatch(/^restore-test-[0-9a-f-]{36}\.json$/)
+    const body = JSON.parse(readFileSync(await download.path(), 'utf8')) as {
+      passed: boolean
+      temporaryFilesLeft: boolean
+      files: { path: string; result: string }[]
+    }
+    expect(body.passed).toBe(true)
+    expect(body.temporaryFilesLeft).toBe(false)
+    expect(body.files.length).toBeGreaterThan(0)
+    expect(body.files.every((f) => f.path.startsWith('/data/') && f.result === 'Verified')).toBe(true)
+
+    // Deletion (F26): a snapshot younger than the minimum age cannot be chosen; the code is asked; the request waits.
+    tools.extraSnapshots(true)
+    await page.getByRole('tab', { name: 'Suppressions' }).click()
+    await page.getByRole('button', { name: 'Demander une suppression' }).click()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByRole('checkbox', { name: 'Supprimer le snapshot 33333333' })).toBeEnabled({
+      timeout: 30_000,
+    })
+    await expect(dialog.getByRole('checkbox', { name: 'Supprimer le snapshot 44444444' })).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: 'Supprimer le snapshot 33333333' }).check()
+    const code = dialog.getByLabel('Code de l’application d’authentification')
+    await code.fill('000000')
+    await dialog.getByRole('button', { name: 'Planifier la suppression' }).click()
+    await expect(dialog.getByText(/Code incorrect/)).toBeVisible()
+    await expect(code).toHaveValue('')
+    await shot('maintenance-5-suppression-code-refuse')
+    await code.fill(await freshTotpCode(account.sharedKey))
+    await dialog.getByRole('button', { name: 'Planifier la suppression' }).click()
+    await expect(dialog).toBeHidden({ timeout: 30_000 })
+    const request = page.getByTestId('deletion-request').first()
+    await expect(request).toContainText('Planifiée')
+    await expect(request.getByTestId('deletion-effective')).toContainText(/dans \d+ heures/)
+    await page.waitForTimeout(900)
+    await shot('maintenance-6-suppression-planifiee')
+    await request.getByRole('button', { name: 'Annuler la demande' }).click()
+    await expect(request).toContainText('Annulée')
+    await expect(request.getByRole('button', { name: 'Annuler la demande' })).toHaveCount(0)
+
+    // Protection (S15): a value under its default is an unlock, said before the code is asked.
+    await page.getByRole('button', { name: 'Paramètres', exact: true }).click()
+    const protection = page.getByRole('form', { name: 'Protection contre la suppression' })
+    await expect(protection.getByTestId('drive-warning')).toContainText(
+      'Google Drive n’est pas un stockage immuable',
+    )
+    await protection.getByLabel('Âge minimal d’un snapshot (jours)').fill('3')
+    await expect(protection.getByTestId('unlock-warning')).toBeVisible()
+    await protection
+      .getByLabel('Code de l’application d’authentification')
+      .fill(await freshTotpCode(account.sharedKey))
+    await protection.scrollIntoViewIfNeeded()
+    await shot('maintenance-7-protection')
+    await protection.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(protection.getByText('Protection enregistrée.')).toBeVisible()
+    await protection
+      .getByLabel('Code de l’application d’authentification')
+      .fill(await freshTotpCode(account.sharedKey))
+    await protection.getByRole('button', { name: 'Rétablir les défauts' }).click()
+    await expect(protection.getByLabel('Âge minimal d’un snapshot (jours)')).toHaveValue('7')
+
+    // Dark theme, then a phone: nothing widens the page.
+    await page.getByRole('link', { name: 'Intégrité', exact: true }).click()
+    await expect(card).toBeVisible()
+    await page.getByRole('button', { name: 'Thème sombre' }).click()
+    await page.waitForTimeout(900)
+    await shot('maintenance-8-integrite-sombre')
+    await page.getByRole('button', { name: 'Thème clair' }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(card).toBeVisible()
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow, 'no horizontal scroll').toBeLessThanOrEqual(0)
+    await shot('maintenance-9-integrite-mobile')
+    await page.setViewportSize({ width: 1440, height: 900 })
+  } catch (error) {
+    if (agent !== undefined) console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    tools.corruptRepository(false)
+    tools.extraSnapshots(false)
+    agent?.cleanup()
+  }
+
+  // Every change was audited.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Contrôle d’intégrité demandé')
+  await expect(table).toContainText('Réglages d’intégrité modifiés')
+  await expect(table).toContainText('Test de restauration demandé')
+  await expect(table).toContainText('Suppression de snapshots demandée')
+  await expect(table).toContainText('Suppression de snapshots annulée')
+  await expect(table).toContainText('Protection contre la suppression modifiée')
 })

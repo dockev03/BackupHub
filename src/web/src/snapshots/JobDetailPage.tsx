@@ -6,6 +6,8 @@ import { ApiError } from '@/api/client'
 import { useAgents } from '@/agents/agentsApi'
 import { useMe } from '@/auth/session'
 import { Tabs } from '@/components/ui/tabs'
+import { DeletionPanel } from '@/maintenance/DeletionPanel'
+import { RestoreTestsPanel } from '@/maintenance/RestoreTestsPanel'
 import { useDestinations } from '@/destinations/destinationsApi'
 import { useSelection } from '@/files/selection/useSelection'
 import { useJob, type BackupJob } from '@/jobs/jobsApi'
@@ -19,6 +21,9 @@ import { useSnapshots, type Snapshot, type SnapshotKind } from './snapshotsApi'
 const tabParam = 'tab'
 const snapshotsTab = 'snapshots'
 const restoresTab = 'restores'
+const testsTab = 'tests'
+const deletionsTab = 'deletions'
+const tabIds = [snapshotsTab, restoresTab, testsTab, deletionsTab] as const
 /** What the Snapshots tab shows lives in the address, so that reload and the back button keep the place. */
 const params = { kind: 'kind', snapshot: 'snapshot', path: 'path', from: 'from', to: 'to' } as const
 const kinds: readonly SnapshotKind[] = ['all', 'paths', 'database', 'compose']
@@ -63,7 +68,7 @@ function Detail({ job }: { job: BackupJob }) {
   const agents = useAgents({})
   const destinations = useDestinations()
   const [search, setSearch] = useSearchParams()
-  const tab = search.get(tabParam) === restoresTab ? restoresTab : snapshotsTab
+  const tab = tabIds.find((id) => id === search.get(tabParam)) ?? snapshotsTab
   const requestedKind = search.get(params.kind)
   const kind = kinds.find((k) => k === requestedKind) ?? 'all'
   const snapshotId = search.get(params.snapshot)
@@ -99,6 +104,10 @@ function Detail({ job }: { job: BackupJob }) {
   let panel: ReactNode
   if (tab === restoresTab) {
     panel = <FileRestoreList jobId={job.id} isAdmin={isAdmin} />
+  } else if (tab === testsTab) {
+    panel = <RestoreTestsPanel jobId={job.id} isAdmin={isAdmin} />
+  } else if (tab === deletionsTab) {
+    panel = <DeletionPanel job={job} isAdmin={isAdmin} />
   } else if (from !== null && to !== null) {
     panel = <SnapshotDiff jobId={job.id} from={from} to={to} onBack={backToList} />
   } else if (snapshotId !== null) {
@@ -179,6 +188,8 @@ function Detail({ job }: { job: BackupJob }) {
         tabs={[
           { id: snapshotsTab, label: t('snapshots.page.tabs.snapshots') },
           { id: restoresTab, label: t('snapshots.page.tabs.restores') },
+          { id: testsTab, label: t('snapshots.page.tabs.tests') },
+          { id: deletionsTab, label: t('snapshots.page.tabs.deletions') },
         ]}
         value={tab}
         onChange={(next) => {

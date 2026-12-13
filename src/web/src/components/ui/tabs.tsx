@@ -46,7 +46,7 @@ export function Tabs({ tabs, value, onChange, label, children }: TabsProps) {
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="bg-surface rounded-pill shadow-card flex w-fit gap-1 p-1"
+        className="bg-surface rounded-pill shadow-card flex w-fit max-w-full gap-1 overflow-x-auto p-1"
       >
         {tabs.map((tab) => {
           const active = tab.id === value
@@ -60,7 +60,7 @@ export function Tabs({ tabs, value, onChange, label, children }: TabsProps) {
               aria-controls={panelId(tab.id)}
               tabIndex={active ? 0 : -1}
               className={cn(
-                'rounded-pill px-4 py-1.5 text-sm font-semibold transition-colors',
+                'rounded-pill px-4 py-1.5 text-sm font-semibold whitespace-nowrap transition-colors',
                 active ? 'bg-ink text-ink-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
               onClick={() => {
