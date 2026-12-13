@@ -134,3 +134,46 @@ public interface INotificationOutbox
     /// <returns>The number of messages sent.</returns>
     Task<int> DispatchAsync(DateTimeOffset now, CancellationToken cancellationToken);
 }
+
+/// <summary>A template of the list: whether the administrator customised it.</summary>
+public sealed record MessageTemplateSummaryDto(string Event, string Locale, string Kind, bool Customized, DateTimeOffset? UpdatedAt);
+
+/// <summary>The sources of a template: the subject and the HTML for an e-mail only.</summary>
+public sealed record MessageTemplateSourceDto(string? Subject, string? Html, string Text);
+
+/// <summary>A template in force (the custom one, else the default one), its default source and the variables it may read.</summary>
+public sealed record MessageTemplateDto(
+    string Event,
+    string Locale,
+    string Kind,
+    bool Customized,
+    DateTimeOffset? UpdatedAt,
+    MessageTemplateSourceDto Source,
+    MessageTemplateSourceDto Default,
+    IReadOnlyList<string> Variables);
+
+/// <summary>A source to render on sample data, without saving it.</summary>
+public sealed record MessageTemplatePreviewInput(string? Event, string? Locale, string? Kind, string? Subject, string? Html, string? Text);
+
+/// <summary>The message the template writes from the sample data.</summary>
+public sealed record MessageTemplatePreviewDto(string? Subject, string? Html, string Text);
+
+/// <summary>
+/// The notification templates of the tenant in scope (W03): one per event, language and kind of channel (<c>email</c>,
+/// <c>text</c>). A change and a reset are audited, never with the source.
+/// </summary>
+public interface IMessageTemplateAdmin
+{
+    Task<IReadOnlyList<MessageTemplateSummaryDto>> ListAsync(CancellationToken cancellationToken);
+
+    /// <returns><see cref="NotificationOutcome.NotFound"/> for an unknown event, language or kind.</returns>
+    Task<NotificationResult<MessageTemplateDto>> GetAsync(string notificationEvent, string locale, string kind, CancellationToken cancellationToken);
+
+    /// <summary>Checks the source (sizes, Liquid, a rendering on the sample data), then saves it.</summary>
+    Task<NotificationResult<MessageTemplateDto>> SaveAsync(string notificationEvent, string locale, string kind, MessageTemplateInput input, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Back to the default template.</summary>
+    Task<NotificationResult<MessageTemplateDto>> ResetAsync(string notificationEvent, string locale, string kind, Guid userId, CancellationToken cancellationToken);
+
+    Task<NotificationResult<MessageTemplatePreviewDto>> PreviewAsync(MessageTemplatePreviewInput input, CancellationToken cancellationToken);
+}

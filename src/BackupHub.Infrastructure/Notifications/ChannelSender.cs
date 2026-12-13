@@ -89,22 +89,23 @@ internal sealed class ChannelSender(
         }
 
         var view = await renderer.BuildAsync(notificationEvent, items, testChannelName, cancellationToken);
+        Task<string> ChatAsync(int maxLength) => renderer.RenderChatAsync(view, notificationEvent, maxLength, cancellationToken);
         using var request = channel.Type switch
         {
             ChannelType.Webhook => Post(secrets.Url!, JsonContent.Create(Webhook(notificationEvent, view, items), options: Json)),
             ChannelType.Discord => Post(secrets.Url!, JsonContent.Create(new
             {
-                content = NotificationRenderer.PlainText(view, 2000),
+                content = await ChatAsync(2000),
                 // A job named « @everyone » mentions nobody.
                 allowed_mentions = new { parse = Array.Empty<string>() },
             })),
-            ChannelType.Slack => Post(secrets.Url!, JsonContent.Create(new { text = SlackEscape(NotificationRenderer.PlainText(view, 3000)) })),
+            ChannelType.Slack => Post(secrets.Url!, JsonContent.Create(new { text = SlackEscape(await ChatAsync(3000)) })),
             ChannelType.Telegram => Post(
                 // Not a relative URI: the colon of the token would be read as a scheme.
                 options.Value.TelegramApiBaseUrl.AbsoluteUri.TrimEnd('/') + $"/bot{secrets.Token}/sendMessage",
                 // No parse mode: the text is shown as it is, nothing in it is markup.
-                JsonContent.Create(new { chat_id = channel.Settings.ChatId, text = NotificationRenderer.PlainText(view, 4000), disable_web_page_preview = true })),
-            _ => Ntfy(secrets, view),
+                JsonContent.Create(new { chat_id = channel.Settings.ChatId, text = await ChatAsync(4000), disable_web_page_preview = true })),
+            _ => Ntfy(secrets, view, await ChatAsync(4000)),
         };
         await http.SendAsync(request, cancellationToken);
     }
@@ -172,7 +173,7 @@ internal sealed class ChannelSender(
     }
 
     /// <summary>ntfy: a JSON publication to the server's root, the topic being the last segment of the channel's URL.</summary>
-    private static HttpRequestMessage Ntfy(ChannelSecrets secrets, MailView view)
+    private static HttpRequestMessage Ntfy(ChannelSecrets secrets, MailView view, string message)
     {
         var uri = new Uri(secrets.Url!);
         var path = uri.AbsolutePath.TrimEnd('/');
@@ -183,7 +184,7 @@ internal sealed class ChannelSender(
         {
             topic,
             title = view.Subject,
-            message = NotificationRenderer.PlainText(view, 4000),
+            message,
             priority = view.Severity == "danger" ? 4 : 3,
             tags = new[] { view.Severity switch { "danger" => "rotating_light", "success" => "white_check_mark", "warning" => "warning", _ => "information_source" } },
             click = view.Link.Length > 0 ? view.Link : null,

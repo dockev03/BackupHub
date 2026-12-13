@@ -460,7 +460,9 @@
       "NotificationChannelTested": "Canal de notification testé",
       "NotificationRuleCreated": "Règle de notification créée",
       "NotificationRuleUpdated": "Règle de notification modifiée",
-      "NotificationRuleDeleted": "Règle de notification supprimée"
+      "NotificationRuleDeleted": "Règle de notification supprimée",
+      "NotificationTemplateUpdated": "Modèle de notification modifié",
+      "NotificationTemplateReset": "Modèle de notification réinitialisé"
     },
     "total_one": "{{count}} événement"
   },

@@ -54,11 +54,18 @@ Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
 - Hors périmètre, laissé tel quel : le journal e-mail hérité de 05c sur la page Administration > E-mail (`OutboxCard`).
 - Le scénario E2E « notifications » démarre un récepteur HTTP local (127.0.0.1) : `BlockPrivateNetworks` doit rester à faux (défaut).
 
+### Notes de réalisation (08b-1, modèles)
+
+- Décisions D1 à D5 validées : modèle par défaut = mise en page actuelle (formulation dans `messages.*.json`, aucune duplication), deux types (`email`, `text`), le webhook et les monitors sans modèle, filtre `raw` interdit, bascule sur le modèle par défaut si un modèle échoue à l'envoi, pas de logo dans l'e-mail.
+- Ajouts à l'isolation après essai : Fluid construit une plage `(1..100000000)` en entier (15 s, 10⁸ valeurs) et `append` en boucle double une chaîne jusqu'à épuiser la mémoire ; d'où le refus des plages, la borne du résultat des filtres et du message, et le retrait de `capture` et `liquid`.
+- `NotificationRenderer` devient *scoped* (il lit les modèles du tenant). Le texte des messages par défaut est inchangé (`MessageTemplateTests.TheDefaultChatTemplate_WritesTheSameTextAsBefore`).
+- L'éditeur (front) vient en 08b-3 ; seuls les libellés d'audit sont ajoutés au front.
+
 ## Critères d'acceptation
 
 - [x] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test). Fait en 08a-2 : `NotificationTests` (serveur SMTP et récepteur HTTP factices).
 - [x] Un échec suivi d'un succès produit exactement une alerte et une notification de reprise. Fait en 08a-3 : `NotificationTests.AFailure_IsReportedOnce_WithinTheCooldown_ThenOneRecovery_WithoutItsSecrets`.
 - [x] Aucune donnée sensible dans les messages (tests sur le rendu). Fait en 08a-2 : `NotificationTextTests` et la charge webhook de `NotificationTests`.
-- [ ] Modèles personnalisés appliqués ; aucune balise ne permet d'accéder à autre chose que le modèle de données fourni.
+- [x] Modèles personnalisés appliqués ; aucune balise ne permet d'accéder à autre chose que le modèle de données fourni. Fait en 08b-1 : `MessageTemplateTests` (e-mail et messages Discord/Slack personnalisés, valeurs échappées en HTML, membres hors modèle vides, balises, plages, `raw`, filtres inconnus et dépassements refusés).
 - [ ] Rapport hebdomadaire exact sur un jeu de données de test.
 - [ ] Anomalie détectée sur un scénario simulé (volume x 15), pas de faux positif sur un historique stable.

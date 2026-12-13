@@ -24,10 +24,12 @@ public static class AlertsServiceCollectionExtensions
         services.AddScoped<ChannelSender>();
         services.AddScoped<INotificationOutbox, NotificationOutbox>();
         services.AddScoped<INotificationAdmin, EfNotificationAdmin>();
+        services.AddScoped<IMessageTemplateAdmin, EfMessageTemplateAdmin>();
         services.AddScoped<ConditionSweep>();
         services.AddSingleton<IMailTransport, MailKitTransport>();
-        services.AddSingleton<NotificationRenderer>();
-        services.AddSingleton<IMailRenderer>(sp => sp.GetRequiredService<NotificationRenderer>());
+        // Scoped: it reads the custom templates of the tenant in scope.
+        services.AddScoped<NotificationRenderer>();
+        services.AddScoped<IMailRenderer>(sp => sp.GetRequiredService<NotificationRenderer>());
         services.AddSingleton<NotificationHttp>();
         services.AddSingleton<NotificationDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<NotificationDispatcher>());
