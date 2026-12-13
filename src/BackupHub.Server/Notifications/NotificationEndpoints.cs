@@ -30,6 +30,11 @@ internal static class NotificationEndpoints
         group.MapGet("/templates/{notificationEvent}/{locale}/{kind}", GetTemplateAsync);
         group.MapPut("/templates/{notificationEvent}/{locale}/{kind}", SaveTemplateAsync);
         group.MapDelete("/templates/{notificationEvent}/{locale}/{kind}", ResetTemplateAsync);
+        group.MapGet("/settings", GetSettingsAsync);
+        group.MapPut("/settings", SaveSettingsAsync);
+        group.MapPost("/report/send", SendReportAsync);
+        // The anomalies are read like the runs: by every signed-in user.
+        endpoints.MapGet("/api/v1/anomalies", ListAnomaliesAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         return endpoints;
     }
 
@@ -118,6 +123,28 @@ internal static class NotificationEndpoints
     private static async Task<IResult> PreviewTemplateAsync(MessageTemplatePreviewInput? input, IMessageTemplateAdmin templates, CancellationToken cancellationToken) =>
         ToResult(await templates.PreviewAsync(input ?? new MessageTemplatePreviewInput(null, null, null, null, null, null), cancellationToken));
 
+    private static async Task<IResult> GetSettingsAsync(INotificationSettingsAdmin settings, CancellationToken cancellationToken) =>
+        Results.Ok(await settings.GetAsync(cancellationToken));
+
+    private static async Task<IResult> SaveSettingsAsync(NotificationSettingsInput? input, HttpContext context, INotificationSettingsAdmin settings, CancellationToken cancellationToken) =>
+        !TryUserId(context, out var userId)
+            ? Results.Unauthorized()
+            : ToResult(await settings.SaveAsync(input ?? new NotificationSettingsInput(null, null, null, null), userId, cancellationToken));
+
+    private static async Task<IResult> SendReportAsync(HttpContext context, INotificationSettingsAdmin settings, CancellationToken cancellationToken)
+    {
+        if (!TryUserId(context, out var userId))
+        {
+            return Results.Unauthorized();
+        }
+
+        var result = await settings.SendReportNowAsync(userId, cancellationToken);
+        return result.Outcome == NotificationOutcome.Done ? Results.Ok(new { queued = result.Value }) : Conflict(result.Code);
+    }
+
+    private static async Task<IResult> ListAnomaliesAsync(Guid? jobId, int? limit, INotificationSettingsAdmin settings, CancellationToken cancellationToken) =>
+        Results.Ok(await settings.ListAnomaliesAsync(jobId, limit ?? 50, cancellationToken));
+
     private static readonly NotificationChannelInput EmptyChannel = new(null, null, null, null, null, null, null, null);
 
     private static readonly NotificationRuleInput EmptyRule = new(null, null, null, null, null, null, null, null, null, null);
@@ -145,6 +172,7 @@ internal static class NotificationEndpoints
             "channel_in_use" => "The channel is used by a rule.",
             "channel_default" => "The default e-mail channel carries the job alerts and cannot be deleted.",
             "rule_owned_by_job" => "This rule belongs to a job's e-mail alerts: change it in the job.",
+            "no_report_rule" => "No enabled rule takes the weekly report: add one first.",
             _ => "Refused.",
         },
         code ?? "conflict",

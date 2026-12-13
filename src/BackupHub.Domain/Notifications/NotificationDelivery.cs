@@ -56,6 +56,19 @@ public sealed record NotificationModel
     /// <summary>For a <see cref="NotificationEvent.Recovered"/>: the event it ends (stored by name).</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<NotificationEvent>))]
     public NotificationEvent? RecoveredFrom { get; init; }
+
+    /// <summary>For an <see cref="NotificationEvent.Anomaly"/>: the unusual figure, its value and the job's usual value.</summary>
+    public AnomalyMetric? AnomalyMetric { get; init; }
+
+    public long? AnomalyValue { get; init; }
+
+    public long? AnomalyUsual { get; init; }
+
+    /// <summary>How many times the usual value; null when the usual value is zero.</summary>
+    public double? AnomalyRatio { get; init; }
+
+    /// <summary>For the <see cref="NotificationEvent.WeeklyReport"/>.</summary>
+    public WeeklyReport? Report { get; init; }
 }
 
 public enum DeliveryStatus

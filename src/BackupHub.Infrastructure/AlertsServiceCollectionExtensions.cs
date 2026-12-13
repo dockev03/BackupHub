@@ -26,6 +26,8 @@ public static class AlertsServiceCollectionExtensions
         services.AddScoped<INotificationAdmin, EfNotificationAdmin>();
         services.AddScoped<IMessageTemplateAdmin, EfMessageTemplateAdmin>();
         services.AddScoped<ConditionSweep>();
+        services.AddScoped<WeeklyReports>();
+        services.AddScoped<INotificationSettingsAdmin, EfNotificationSettingsAdmin>();
         services.AddSingleton<IMailTransport, MailKitTransport>();
         // Scoped: it reads the custom templates of the tenant in scope.
         services.AddScoped<NotificationRenderer>();

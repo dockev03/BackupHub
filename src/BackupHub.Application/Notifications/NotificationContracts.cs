@@ -177,3 +177,25 @@ public interface IMessageTemplateAdmin
 
     Task<NotificationResult<MessageTemplatePreviewDto>> PreviewAsync(MessageTemplatePreviewInput input, CancellationToken cancellationToken);
 }
+
+/// <summary>The notification settings of the tenant (F33, F35): the report's day, hour and time zone, the anomaly factor.</summary>
+/// <param name="ReportDay"><c>monday</c> to <c>sunday</c>.</param>
+public sealed record NotificationSettingsDto(string ReportDay, int ReportHour, string ReportTimeZone, int AnomalyFactor, DateTimeOffset? LastReportAt, DateTimeOffset NextReportAt);
+
+/// <summary>An unusual backup (F35). <c>Metric</c>: <c>dataAdded</c> or <c>duration</c> (bytes or milliseconds).</summary>
+public sealed record JobAnomalyDto(Guid Id, Guid JobId, string JobName, Guid RunId, Guid AgentId, string Metric, long Value, long Usual, double? Ratio, DateTimeOffset DetectedAt);
+
+/// <summary>The weekly report (F33) and the anomalies (F35) of the tenant in scope. A change and a manual report are audited.</summary>
+public interface INotificationSettingsAdmin
+{
+    Task<NotificationSettingsDto> GetAsync(CancellationToken cancellationToken);
+
+    Task<NotificationResult<NotificationSettingsDto>> SaveAsync(NotificationSettingsInput input, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Publishes the report of the last seven days now. Refused (<c>no_report_rule</c>) when no enabled rule takes it.</summary>
+    /// <returns>The number of notifications queued.</returns>
+    Task<NotificationResult<int>> SendReportNowAsync(Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The latest anomalies, newest first, of a job or of every job.</summary>
+    Task<IReadOnlyList<JobAnomalyDto>> ListAnomaliesAsync(Guid? jobId, int limit, CancellationToken cancellationToken);
+}

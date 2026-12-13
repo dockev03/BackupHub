@@ -283,4 +283,10 @@ public enum AuditAction
 
     /// <summary>An administrator reset a notification template to the default one. <c>Details.event</c>, <c>locale</c>, <c>kind</c>.</summary>
     NotificationTemplateReset,
+
+    /// <summary>An administrator changed the notification settings (F33, F35). <c>Details.reportDay</c>, <c>reportHour</c>, <c>reportTimeZone</c>, <c>anomalyFactor</c>.</summary>
+    NotificationSettingsUpdated,
+
+    /// <summary>An administrator asked for the weekly report now (F33). <c>Details.queued</c>: the notifications queued.</summary>
+    WeeklyReportRequested,
 }

@@ -231,6 +231,12 @@ public sealed class NotificationRule
             errors["groupSeconds"] = [$"Between 0 and {MaxGroupSeconds} seconds."];
         }
 
+        if (notificationEvent == NotificationEvent.WeeklyReport && !filter.IsEmpty && !errors.ContainsKey("filter"))
+        {
+            // The report covers the whole tenant: a filter would only keep it from being sent.
+            errors["filter"] = ["The weekly report covers every agent and job: no filter."];
+        }
+
         var recovery = (input.NotifyRecovery ?? true) && NotificationEvents.HasRecovery(notificationEvent);
         if (NotificationChannel.IsPing(channelType))
         {

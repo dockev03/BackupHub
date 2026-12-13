@@ -77,6 +77,18 @@
       "subject": "[{{ productName }}] Snapshot deletion requested (\"{{ job }}\")",
       "title": "Snapshot deletion requested",
       "intro": "A deletion of {{ snapshots }} snapshot(s) of \"{{ job }}\" (agent {{ agent }}) was requested. It can be cancelled until {{ effectiveAt }}."
+    },
+    "anomaly": {
+      "status": "Anomaly",
+      "subject": "[{{ productName }}] Unusual backup of \"{{ job }}\"",
+      "title": "Unusual backup",
+      "intro": "The backup \"{{ job }}\" of agent {{ agent }} is out of the ordinary: {{ detail }}."
+    },
+    "weeklyReport": {
+      "status": "Report",
+      "subject": "[{{ productName }}] Weekly report: {{ succeeded }} succeeded, {{ failed }} failed",
+      "title": "Weekly report",
+      "intro": "Backups from {{ start }} to {{ end }}: {{ succeeded }} succeeded, {{ failed }} failed, {{ added }} added, {{ anomalies }} anomaly(ies)."
     }
   },
   "labels": {
@@ -98,7 +110,14 @@
     "threshold": "Threshold",
     "snapshots": "Snapshots",
     "effectiveAt": "Deleted on",
-    "message": "Message"
+    "message": "Message",
+    "value": "Value",
+    "usual": "Usually",
+    "period": "Period",
+    "succeededCount": "Backups succeeded",
+    "failedCount": "Backups failed",
+    "addedTotal": "Data added",
+    "anomalyCount": "Anomalies"
   },
   "units": {
     "minute": "min",
@@ -114,5 +133,31 @@
   "recoveredFrom": {
     "failure": "a failure",
     "late": "being late"
+  },
+  "anomaly": {
+    "dataAdded": "volume added {{ ratio }} times higher than usual ({{ value }} for about {{ usual }} usually), check for files encrypted en masse",
+    "dataAddedFromZero": "volume added of {{ value }} while it is usually close to zero, check for files encrypted en masse",
+    "duration": "duration {{ ratio }} times longer than usual ({{ value }} for about {{ usual }} usually), check the load of the agent and the connection"
+  },
+  "report": {
+    "agentLabel": "Agent {{ name }}",
+    "agentOnline": "online; {{ jobs }} job(s), {{ succeeded }} succeeded, {{ failed }} failed",
+    "agentOffline": "offline (last seen: {{ seen }}); {{ jobs }} job(s), {{ succeeded }} succeeded, {{ failed }} failed",
+    "jobLabel": "{{ name }} ({{ agent }})",
+    "job": "{{ succeeded }} succeeded, {{ failed }} failed, {{ added }} added, last success: {{ lastSuccess }}{{ state }}",
+    "late": "; late",
+    "disabled": "; disabled",
+    "destination": "{{ stored }} of backups; account {{ percent }}% used",
+    "destinationNoQuota": "{{ stored }} of backups",
+    "anomalyLabel": "Anomaly: {{ job }}",
+    "actionLabel": "Recommended action",
+    "actions": {
+      "agentOffline": "Check the agent {{ subject }}, offline",
+      "jobFailing": "Fix the job \"{{ subject }}\", without success over the period",
+      "jobLate": "Check the job \"{{ subject }}\", late",
+      "quotaNearlyFull": "Free some space on \"{{ subject }}\" or enlarge the account",
+      "checkAnomaly": "Look into the anomaly of the job \"{{ subject }}\""
+    },
+    "noAction": "None, all is well."
   }
 }

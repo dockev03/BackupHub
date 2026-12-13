@@ -462,7 +462,9 @@
       "NotificationRuleUpdated": "Règle de notification modifiée",
       "NotificationRuleDeleted": "Règle de notification supprimée",
       "NotificationTemplateUpdated": "Modèle de notification modifié",
-      "NotificationTemplateReset": "Modèle de notification réinitialisé"
+      "NotificationTemplateReset": "Modèle de notification réinitialisé",
+      "NotificationSettingsUpdated": "Réglages des notifications modifiés",
+      "WeeklyReportRequested": "Rapport hebdomadaire demandé"
     },
     "total_one": "{{count}} événement"
   },
