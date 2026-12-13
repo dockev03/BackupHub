@@ -94,6 +94,8 @@ export function RuleDialog({
   const spec = thresholdEvent === null ? undefined : thresholdSpecs[thresholdEvent]
   const addresses = parseRecipients(recipients)
   const events = monitor ? monitorEvents : ruleEvents
+  /** The weekly report covers the whole tenant: no filter. */
+  const wholeTenant = event === 'weeklyReport'
 
   function changeChannel(id: string) {
     setChannelId(id)
@@ -132,7 +134,11 @@ export function RuleDialog({
       event,
       channelId,
       enabled,
-      filter: monitor ? { agentIds: [], groupIds: [], jobIds } : { agentIds, groupIds, jobIds },
+      filter: monitor
+        ? { agentIds: [], groupIds: [], jobIds }
+        : wholeTenant
+          ? { agentIds: [], groupIds: [], jobIds: [] }
+          : { agentIds, groupIds, jobIds },
       cooldownMinutes: monitor ? 0 : Number(cooldown),
       groupSeconds: monitor ? 0 : Number(groupSeconds),
       notifyRecovery: !monitor && recoveryEvents.includes(event) && notifyRecovery,
@@ -266,6 +272,8 @@ export function RuleDialog({
             </select>
             {invalid('job') && <FieldError>{t('notifications.rule.jobInvalid')}</FieldError>}
           </div>
+        ) : wholeTenant ? (
+          <p className="text-muted-foreground text-xs">{t('notifications.rule.wholeTenant')}</p>
         ) : (
           <fieldset className="flex flex-col gap-3 rounded-xl border p-3">
             <legend className="px-1 text-sm font-medium">{t('notifications.rule.filter')}</legend>

@@ -1743,7 +1743,8 @@
         "snapshots": "Snapshots",
         "restores": "Restaurations",
         "tests": "Tests de restauration",
-        "deletions": "Suppressions"
+        "deletions": "Suppressions",
+        "anomalies": "Anomalies"
       }
     }
   },
@@ -1930,7 +1931,9 @@
       "label": "Notifications",
       "channels": "Canaux",
       "rules": "Règles",
-      "deliveries": "Journal d’envoi"
+      "deliveries": "Journal d’envoi",
+      "templates": "Modèles",
+      "report": "Rapport et anomalies"
     },
     "types": {
       "email": "E-mail",
@@ -1954,7 +1957,9 @@
       "restoreTestFailed": "Test de restauration en échec",
       "deletionRequested": "Suppression demandée",
       "recovered": "Retour à la normale",
-      "test": "Message de test"
+      "test": "Message de test",
+      "anomaly": "Anomalie de sauvegarde",
+      "weeklyReport": "Rapport hebdomadaire"
     },
     "channel": {
       "add": "Ajouter un canal",
@@ -2082,7 +2087,8 @@
       "groupValue_one": "regroupement {{count}} s",
       "groupValue_other": "regroupement {{count}} s",
       "deleteTitle": "Supprimer la règle",
-      "deleteBody": "Supprimer la règle « {{name}} » ?"
+      "deleteBody": "Supprimer la règle « {{name}} » ?",
+      "wholeTenant": "Le rapport hebdomadaire couvre toute l’instance : il n’y a aucun filtre à choisir."
     },
     "deliveries": {
       "empty": "Aucun message pour le moment.",
@@ -2108,6 +2114,98 @@
       "notFound": "Élément introuvable : actualisez la page.",
       "forbidden": "Action réservée aux administrateurs.",
       "generic": "L’opération a échoué. Réessayez."
+    },
+    "templates": {
+      "intro": "Le texte de chaque message est écrit par un modèle (syntaxe Liquid), par événement, langue et type de canal. Un modèle modifié ne remplace le modèle par défaut qu’une fois enregistré, et le modèle par défaut reprend la main s’il échoue à l’envoi.",
+      "events": "Événements",
+      "customized": "Modifié",
+      "locale": "Langue",
+      "locales": {
+        "fr": "Français",
+        "en": "English"
+      },
+      "kind": "Type de canal",
+      "kinds": {
+        "email": "E-mail",
+        "text": "Message (Discord, Slack, Telegram, ntfy)"
+      },
+      "noTemplate": "Le webhook garde son format versionné, Uptime Kuma et Healthchecks leur ping court : ils n’ont pas de modèle.",
+      "customizedOn": "Modèle personnalisé, modifié le {{date}}",
+      "isDefault": "Modèle par défaut",
+      "variables": "Variables",
+      "variablesHelp": "Cliquez sur une variable pour l’insérer à l’endroit du curseur. Une valeur absente est vide ; HTML échappe toutes les valeurs.",
+      "subject": "Objet",
+      "html": "Corps HTML",
+      "textPlain": "Texte brut",
+      "message": "Texte du message",
+      "preview": "Aperçu",
+      "previewHelp": "Rendu sur des données d’exemple, aux couleurs de la marque, sans rien enregistrer.",
+      "previewInvalid": "Le modèle ne peut pas être rendu : corrigez l’erreur indiquée.",
+      "previewFrame": "Aperçu de l’e-mail",
+      "previewText": "Version texte",
+      "saved": "Modèle enregistré.",
+      "saveError": "Impossible d’enregistrer le modèle.",
+      "resetError": "Impossible de réinitialiser le modèle.",
+      "tooLong": "Un champ dépasse la taille autorisée (objet 500 caractères, HTML 64 Kio, texte 16 Kio).",
+      "save": "Enregistrer",
+      "useDefault": "Recopier le modèle par défaut",
+      "reset": "Réinitialiser",
+      "resetTitle": "Réinitialiser le modèle",
+      "resetBody": "Le modèle personnalisé de « {{name}} » sera supprimé et le modèle par défaut s’appliquera de nouveau."
+    },
+    "report": {
+      "intro": "Le rapport hebdomadaire résume les 7 derniers jours : sauvegardes, volumes, retards, espace des destinations, anomalies et actions recommandées. Il part sur les canaux des règles « Rapport hebdomadaire ».",
+      "title": "Envoi du rapport et seuil d’anomalie",
+      "day": "Jour d’envoi",
+      "days": {
+        "monday": "Lundi",
+        "tuesday": "Mardi",
+        "wednesday": "Mercredi",
+        "thursday": "Jeudi",
+        "friday": "Vendredi",
+        "saturday": "Samedi",
+        "sunday": "Dimanche"
+      },
+      "hour": "Heure d’envoi",
+      "hourValue": "{{hour}} h",
+      "timeZone": "Fuseau horaire",
+      "timeZoneInvalid": "Saisissez un fuseau horaire, par exemple Europe/Paris.",
+      "factor": "Facteur d’anomalie",
+      "factorHelp": "Une sauvegarde est une anomalie quand son volume ou sa durée dépasse l’habitude de ce facteur, de {{min}} à {{max}} (défaut 5). Changer le facteur n’envoie rien.",
+      "factorInvalid": "Saisissez un entier de {{min}} à {{max}}.",
+      "save": "Enregistrer",
+      "saved": "Réglages enregistrés. Rien n’est envoyé tout de suite.",
+      "scheduleTitle": "Prochain envoi",
+      "next": "Prochain rapport",
+      "last": "Dernier rapport",
+      "never": "Jamais envoyé",
+      "rulesHelp": "Sans règle « Rapport hebdomadaire » active, rien n’est envoyé. Le rapport n’a pas de filtre : il couvre toute l’instance.",
+      "sendNow": "Envoyer le rapport maintenant",
+      "showRules": "Voir les règles",
+      "sent_one": "Rapport mis en file d’envoi ({{count}} notification).",
+      "sent_other": "Rapport mis en file d’envoi ({{count}} notifications).",
+      "noRule": "Aucune règle « Rapport hebdomadaire » active : créez-en une dans l’onglet Règles pour choisir le canal."
     }
+  },
+  "anomalies": {
+    "title": "Anomalies",
+    "loading": "Chargement des anomalies…",
+    "loadError": "Impossible de charger les anomalies.",
+    "jobIntro": "Sauvegardes dont le volume ajouté ou la durée dépasse nettement l’habitude du job (médiane des 20 derniers succès). Un volume très supérieur peut signaler un chiffrement massif de fichiers : vérifiez la source.",
+    "empty": "Aucune anomalie sur ce job.",
+    "none": "Aucune anomalie récente : les volumes et les durées restent dans l’habitude.",
+    "date": "Détectée",
+    "job": "Job",
+    "metric": "Mesure",
+    "metrics": {
+      "dataAdded": "Volume ajouté",
+      "duration": "Durée"
+    },
+    "value": "Valeur",
+    "usual": "Habituellement",
+    "gap": "Écart",
+    "ratio": "{{ratio}} fois l’habitude",
+    "noRatio": "Sans référence",
+    "compare": "{{value}} pour {{usual}} d’ordinaire"
   }
 }

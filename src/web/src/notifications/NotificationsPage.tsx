@@ -4,9 +4,11 @@ import { useMe } from '@/auth/session'
 import { Tabs } from '@/components/ui/tabs'
 import { ChannelsTab } from './ChannelsTab'
 import { DeliveriesTab } from './DeliveriesTab'
+import { ReportTab } from './ReportTab'
 import { RulesTab } from './RulesTab'
+import { TemplatesTab } from './TemplatesTab'
 
-type TabId = 'channels' | 'rules' | 'deliveries'
+type TabId = 'channels' | 'rules' | 'templates' | 'report' | 'deliveries'
 
 /** Notifications (F30, F31, F36): channels, rules and the send log. Administrators only (the server enforces it). */
 export function NotificationsPage() {
@@ -35,11 +37,21 @@ export function NotificationsPage() {
         tabs={[
           { id: 'channels', label: t('notifications.tabs.channels') },
           { id: 'rules', label: t('notifications.tabs.rules') },
+          { id: 'templates', label: t('notifications.tabs.templates') },
+          { id: 'report', label: t('notifications.tabs.report') },
           { id: 'deliveries', label: t('notifications.tabs.deliveries') },
         ]}
       >
         {tab === 'channels' && <ChannelsTab />}
         {tab === 'rules' && <RulesTab />}
+        {tab === 'templates' && <TemplatesTab />}
+        {tab === 'report' && (
+          <ReportTab
+            onShowRules={() => {
+              setTab('rules')
+            }}
+          />
+        )}
         {tab === 'deliveries' && <DeliveriesTab />}
       </Tabs>
     )

@@ -2,7 +2,10 @@ import { screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defaultBrand } from '@/brand/defaultBrand'
 import i18n from '@/i18n'
+import { at } from '@/test/at'
 import { renderApp, respond, stubApi } from '@/test/renderApp'
+import type { JobAnomaly } from '@/anomalies/anomaliesApi'
+import { anomaly } from '@/test/notificationsServer'
 import type { Dashboard } from './dashboardApi'
 import { percentChange } from './percentChange'
 
@@ -94,7 +97,7 @@ const dashboard: Dashboard = {
   },
 }
 
-function install(body: Dashboard | 500) {
+function install(body: Dashboard | 500, anomalies: JobAnomaly[] = []) {
   stubApi(({ method, url }) => {
     if (method !== 'GET') return undefined
     if (url === '/api/v1/branding') return respond(defaultBrand)
@@ -110,6 +113,7 @@ function install(body: Dashboard | 500) {
       })
     }
     if (url === '/api/v1/dashboard') return body === 500 ? respond({ title: 'x' }, 500) : respond(body)
+    if (url.startsWith('/api/v1/anomalies')) return respond(anomalies)
     if (url.startsWith('/api/v1/runs')) return respond({ items: [], nextPageToken: null })
     if (url === '/api/v1/jobs' || url === '/api/v1/agents') return respond([])
     return undefined
@@ -122,6 +126,39 @@ describe('dashboard', () => {
   })
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('lists the latest anomalies with their gap, each one leading to the anomalies of its job', async () => {
+    install(dashboard, [
+      anomaly('a1'),
+      anomaly('a2', {
+        jobId: 'j2',
+        jobName: 'Photos',
+        metric: 'duration',
+        value: 1_800_000,
+        usual: 300_000,
+        ratio: 6,
+      }),
+    ])
+    renderApp('/')
+    const rows = await screen.findAllByTestId('dashboard-anomaly')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toHaveTextContent('Documents')
+    expect(rows[0]).toHaveTextContent('Volume ajouté')
+    expect(rows[0]).toHaveTextContent('1,5 Go pour 100 Mo d’ordinaire')
+    expect(rows[0]).toHaveTextContent('15 fois l’habitude')
+    expect(rows[1]).toHaveTextContent('Durée')
+    expect(rows[1]).toHaveTextContent('30 min 00 s pour 5 min 00 s d’ordinaire')
+    expect(within(at(rows, 1)).getByRole('link', { name: 'Photos' })).toHaveAttribute(
+      'href',
+      '/jobs/j2?tab=anomalies',
+    )
+  })
+
+  it('says there is no recent anomaly when the list is empty', async () => {
+    install(dashboard)
+    renderApp('/')
+    expect(await screen.findByText(/Aucune anomalie récente/)).toBeInTheDocument()
   })
 
   it('shows the figures of the API exactly', async () => {

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useAgents } from '@/agents/agentsApi'
+import { JobAnomalies } from '@/anomalies/AnomalyList'
 import { useMe } from '@/auth/session'
 import { Tabs } from '@/components/ui/tabs'
 import { DeletionPanel } from '@/maintenance/DeletionPanel'
@@ -23,7 +24,8 @@ const snapshotsTab = 'snapshots'
 const restoresTab = 'restores'
 const testsTab = 'tests'
 const deletionsTab = 'deletions'
-const tabIds = [snapshotsTab, restoresTab, testsTab, deletionsTab] as const
+const anomaliesTab = 'anomalies'
+const tabIds = [snapshotsTab, restoresTab, testsTab, deletionsTab, anomaliesTab] as const
 /** What the Snapshots tab shows lives in the address, so that reload and the back button keep the place. */
 const params = { kind: 'kind', snapshot: 'snapshot', path: 'path', from: 'from', to: 'to' } as const
 const kinds: readonly SnapshotKind[] = ['all', 'paths', 'database', 'compose']
@@ -108,6 +110,8 @@ function Detail({ job }: { job: BackupJob }) {
     panel = <RestoreTestsPanel jobId={job.id} isAdmin={isAdmin} />
   } else if (tab === deletionsTab) {
     panel = <DeletionPanel job={job} isAdmin={isAdmin} />
+  } else if (tab === anomaliesTab) {
+    panel = <JobAnomalies jobId={job.id} />
   } else if (from !== null && to !== null) {
     panel = <SnapshotDiff jobId={job.id} from={from} to={to} onBack={backToList} />
   } else if (snapshotId !== null) {
@@ -190,6 +194,7 @@ function Detail({ job }: { job: BackupJob }) {
           { id: restoresTab, label: t('snapshots.page.tabs.restores') },
           { id: testsTab, label: t('snapshots.page.tabs.tests') },
           { id: deletionsTab, label: t('snapshots.page.tabs.deletions') },
+          { id: anomaliesTab, label: t('snapshots.page.tabs.anomalies') },
         ]}
         value={tab}
         onChange={(next) => {
