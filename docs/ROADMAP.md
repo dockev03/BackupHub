@@ -10,8 +10,8 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | Terminée (`v0.3.0`) |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | Terminée (`v0.4.0`) |
 | 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | Terminée (`v0.5.0`) |
-| 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | À faire |
-| 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | À faire |
+| 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | Terminée (`v0.6.0`) |
+| 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | Terminée (`v0.7.0`) |
 | 08 | Notifications, rapports, anomalies | F30, F31, F33, F35, W03 | [PHASE-08](phases/PHASE-08-NOTIFICATIONS.md) | À faire |
 | 09 | Client Windows de barre des tâches et MSI | WIN | [PHASE-09](phases/PHASE-09-CLIENT-WINDOWS.md) | À faire |
 | 10 | Administration avancée, mises à jour signées, durcissement, release | F40, F41, F45 | [PHASE-10](phases/PHASE-10-ADMIN-RELEASE.md) | À faire |
@@ -68,7 +68,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 07b-1 | Intégrité (F20) : `CheckRepository`, planification par dépôt, santé au tableau de bord | M | Fait |
 | 07b-2 | Test de restauration automatique (F23) : `VerifyRestore`, rapport téléchargeable | M | Fait |
 | 07b-3 | Protection contre la suppression (F26) : âge minimal sur toute rétention, `DeletionRequest` différée, TOTP | M | Fait |
-| 07b-4 | Front : santé et contrôles des dépôts, tests de restauration, suppressions et protection ; E2E, `v0.7.0` | M | À faire |
+| 07b-4 | Front : santé et contrôles des dépôts, tests de restauration, suppressions et protection ; E2E, `v0.7.0` | M | Fait |
 | 08a | Canaux (F30, F31), règles, reprise des alertes e-mail par tâche | M | À faire |
 | 08b | Modèles (W03), rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
 | 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | À faire |
