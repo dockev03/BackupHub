@@ -1304,7 +1304,7 @@ test('integrity, restore tests and deletion protection: a check, a damaged repos
     await expect(request.getByRole('button', { name: 'Annuler la demande' })).toHaveCount(0)
 
     // Protection (S15): a value under its default is an unlock, said before the code is asked.
-    await page.getByRole('link', { name: 'Paramètres', exact: true }).click()
+    await page.getByRole('button', { name: 'Paramètres', exact: true }).click()
     const protection = page.getByRole('form', { name: 'Protection contre la suppression' })
     await expect(protection.getByTestId('drive-warning')).toContainText(
       'Google Drive n’est pas un stockage immuable',
