@@ -13,11 +13,17 @@ import type { JobRun } from '@/runs/runsApi'
 import { defaultBrand } from '@/brand/defaultBrand'
 import { emptyDatabasesState, handleDatabases, type FakeDatabasesState } from './databasesServer'
 import { emptyMaintenanceState, handleMaintenance, type FakeMaintenanceState } from './maintenanceServer'
+import {
+  emptyNotificationsState,
+  handleNotifications,
+  type FakeNotificationsState,
+} from './notificationsServer'
 import { emptySnapshotsState, handleSnapshots, type FakeSnapshotsState } from './snapshotsServer'
 import { respond, stubApi, type RecordedCall } from './renderApp'
 
 /** A tiny in-memory server for the agents endpoints (list, detail, rename, revoke, labels, enrollment tokens). */
-export interface FakeAgentsServer extends FakeDatabasesState, FakeSnapshotsState, FakeMaintenanceState {
+export interface FakeAgentsServer
+  extends FakeDatabasesState, FakeSnapshotsState, FakeMaintenanceState, FakeNotificationsState {
   role: 'Admin' | 'Viewer'
   agents: AgentDetail[]
   groups: AgentLabel[]
@@ -180,6 +186,7 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     ...emptyDatabasesState(),
     ...emptySnapshotsState(),
     ...emptyMaintenanceState(),
+    ...emptyNotificationsState(),
     ...overrides,
   }
 }
@@ -261,6 +268,8 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
       })
     }
 
+    const notificationsHandled = handleNotifications(server, method, path, params, body)
+    if (notificationsHandled !== undefined) return notificationsHandled
     const maintenanceHandled = handleMaintenance(server, method, path, body)
     if (maintenanceHandled !== undefined) return maintenanceHandled
     const snapshotsHandled = handleSnapshots(server, method, path, params, body)

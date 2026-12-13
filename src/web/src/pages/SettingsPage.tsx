@@ -29,6 +29,12 @@ export function SettingsPage() {
           >
             {t('settings.email')}
           </Link>
+          <Link
+            to="/notifications"
+            className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
+          >
+            {t('settings.notifications')}
+          </Link>
         </nav>
       ) : null}
     </main>

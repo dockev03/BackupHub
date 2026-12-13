@@ -46,6 +46,14 @@ Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
 - **Uptime Kuma, Healthchecks** : une règle de monitor ne prend que `runSucceeded` ou `runFailed` et exactement un job ; ni délai, ni regroupement, ni reprise.
 - **Événements différés** : l'anomalie (F35) arrive avec 08b-2.
 
+### Notes de réalisation (08a-4, front)
+
+- Page `/notifications` (onglets Canaux, Règles, Journal d'envoi), module `src/web/src/notifications/` ; description des écrans dans `docs/UI.md`. Aucune nouvelle dépendance.
+- L'API de test d'envoi répond `502` avec `code: send_failed` et le code précis dans `message` (`http_503`, `timeout`...), seuls `no_recipient`, `smtp_not_configured` et `private_network_blocked` ont leur propre `code` (`409`) : `docs/NOTIFICATIONS.md` corrigé en conséquence.
+- Formulaires en état local (comme les écrans de maintenance) avec les mêmes bornes que le serveur ; le serveur reste l'autorité (messages de validation affichés sous le formulaire).
+- Hors périmètre, laissé tel quel : le journal e-mail hérité de 05c sur la page Administration > E-mail (`OutboxCard`).
+- Le scénario E2E « notifications » démarre un récepteur HTTP local (127.0.0.1) : `BlockPrivateNetworks` doit rester à faux (défaut).
+
 ## Critères d'acceptation
 
 - [x] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test). Fait en 08a-2 : `NotificationTests` (serveur SMTP et récepteur HTTP factices).

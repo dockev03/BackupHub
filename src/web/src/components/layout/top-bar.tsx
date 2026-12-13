@@ -37,7 +37,13 @@ export function TopBar({ activeId, userInitials, onNavigate, onSignOut }: TopBar
       <div className="flex items-center gap-2">
         <LanguageSwitch className="max-[720px]:hidden" />
         <ThemeToggle className="max-[720px]:hidden" />
-        <IconButton aria-label={t('actions.notifications')} alert>
+        <IconButton
+          aria-label={t('actions.notifications')}
+          alert
+          onClick={() => {
+            onNavigate?.('/notifications')
+          }}
+        >
           <Bell aria-hidden className="size-[18px]" />
         </IconButton>
         <IconButton

@@ -17,6 +17,7 @@ import { AuditPage } from '@/pages/AuditPage'
 import { DashboardPage } from '@/dashboard/DashboardPage'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
 import { EmailAdminPage } from '@/pages/admin/EmailAdminPage'
+import { NotificationsPage } from '@/notifications/NotificationsPage'
 import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { SecondFactorPage } from '@/pages/auth/SecondFactorPage'
@@ -94,6 +95,7 @@ export function AppRoutes() {
             <Route path="destinations" element={<DestinationsPage />} />
             <Route path="integrity" element={<IntegrityPage />} />
             <Route path="audit" element={<AuditPage />} />
+            <Route path="notifications" element={<NotificationsPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<Navigate to="/settings" replace />} />
             <Route path="admin/brand" element={<BrandAdminPage />} />

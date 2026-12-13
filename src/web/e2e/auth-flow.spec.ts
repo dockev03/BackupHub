@@ -1,5 +1,7 @@
 import { expect, test, type BrowserContext, type Page, type Request } from '@playwright/test'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
 import {
   agentRunsAsRoot,
@@ -1355,4 +1357,167 @@ test('integrity, restore tests and deletion protection: a check, a damaged repos
   await expect(table).toContainText('Suppression de snapshots demandée')
   await expect(table).toContainText('Suppression de snapshots annulée')
   await expect(table).toContainText('Protection contre la suppression modifiée')
+})
+
+/** A webhook receiver of the test: keeps what it is sent, and answers with the status the test asks for. */
+async function startWebhookReceiver() {
+  const received: { path: string; body: unknown }[] = []
+  const answer = { status: 200 }
+  const server: Server = createServer((request, response) => {
+    const chunks: Buffer[] = []
+    request.on('data', (chunk: Buffer) => chunks.push(chunk))
+    request.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8')
+      received.push({ path: request.url ?? '', body: text === '' ? null : (JSON.parse(text) as unknown) })
+      response.statusCode = answer.status
+      response.end('ok')
+    })
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const port = (server.address() as AddressInfo).port
+  return {
+    received,
+    answer,
+    url: `http://127.0.0.1:${String(port)}/hook/secret-path`,
+    host: '127.0.0.1',
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve()
+        })
+      }),
+  }
+}
+
+test('notifications: a webhook channel with its test, a rule, the send log, protected job rules, then the audit', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+  const receiver = await startWebhookReceiver()
+  try {
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Notifications', level: 1 })).toBeVisible()
+
+    // The default e-mail channel carries the job alerts: it cannot be deleted.
+    const defaultChannel = page.getByTestId('channel').filter({ hasText: 'Par défaut' })
+    await expect(defaultChannel).toBeVisible()
+    await expect(defaultChannel.getByRole('button', { name: 'Supprimer' })).toHaveCount(0)
+
+    // A webhook channel: the URL is write-only, only its host is shown.
+    await page.getByRole('button', { name: 'Ajouter un canal' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Nouveau canal' })
+    await dialog.getByLabel('Type').selectOption('webhook')
+    await dialog.getByLabel('Nom', { exact: true }).fill('Receveur E2E')
+    await dialog.getByLabel('URL du webhook').fill('ftp://refuse')
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(dialog.getByText('Saisissez une adresse http ou https complète.')).toBeVisible()
+    await dialog.getByLabel('URL du webhook').fill(receiver.url)
+    await dialog.getByRole('button', { name: 'Enregistrer' }).click()
+    const channel = page.getByTestId('channel').filter({ hasText: 'Receveur E2E' })
+    await expect(channel).toBeVisible()
+    await expect(channel).toContainText(receiver.host)
+    await expect(page.locator('body')).not.toContainText('secret-path')
+
+    // The test: the receiver gets the documented JSON, then a refusal is worded from its code.
+    await channel.getByRole('button', { name: 'Envoyer un test' }).click()
+    await expect(channel.getByText('Message de test envoyé.')).toBeVisible()
+    expect(receiver.received).toHaveLength(1)
+    expect(receiver.received[0]?.path).toBe('/hook/secret-path')
+    expect(receiver.received[0]?.body).toMatchObject({ version: 1, event: 'test' })
+    receiver.answer.status = 503
+    await channel.getByRole('button', { name: 'Envoyer un test' }).click()
+    await expect(channel.getByText('Le service a refusé le message (HTTP 503).')).toBeVisible()
+    receiver.answer.status = 200
+    await shot('notifications-1-canaux')
+
+    // Rules: the rules of a job's alerts are read-only, a new rule is created on the webhook.
+    await page.getByRole('tab', { name: 'Règles' }).click()
+    const jobRule = page.getByTestId('rule').filter({ hasText: 'Alerte du job' }).first()
+    await expect(jobRule).toBeVisible()
+    await expect(jobRule.getByRole('button', { name: 'Modifier' })).toHaveCount(0)
+    await expect(jobRule.getByRole('link', { name: /^Voir / })).toBeVisible()
+
+    await page.getByRole('button', { name: 'Ajouter une règle' }).click()
+    const ruleDialog = page.getByRole('dialog', { name: 'Nouvelle règle' })
+    await ruleDialog.getByLabel('Nom', { exact: true }).fill('Échecs E2E')
+    await ruleDialog.getByLabel('Canal').selectOption({ label: 'Receveur E2E (Webhook)' })
+    await ruleDialog.getByLabel('Événement').selectOption('agentOffline')
+    await ruleDialog.getByLabel('Hors ligne depuis (minutes)').fill('2')
+    await ruleDialog.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(ruleDialog.getByText('Saisissez un entier entre 5 et 10080.')).toBeVisible()
+    await ruleDialog.getByLabel('Hors ligne depuis (minutes)').fill('20')
+    await ruleDialog.getByLabel(/Délai minimal/).fill('45')
+    await shot('notifications-2-regle')
+    await ruleDialog.getByRole('button', { name: 'Enregistrer' }).click()
+    const rule = page.getByTestId('rule').filter({ hasText: 'Échecs E2E' })
+    await expect(rule).toContainText('Agent hors ligne')
+    await expect(rule).toContainText('après 20 min')
+    await expect(rule).toContainText('délai minimal 45 min')
+    await shot('notifications-3-regles')
+
+    // A channel used by a rule is refused, then freed once the rule is gone.
+    await page.getByRole('tab', { name: 'Canaux' }).click()
+    await channel.getByRole('button', { name: 'Supprimer' }).click()
+    const confirm = page.getByRole('dialog', { name: 'Supprimer le canal' })
+    await confirm.getByRole('button', { name: 'Supprimer' }).click()
+    await expect(confirm.getByRole('alert')).toContainText('utilisé par une règle')
+    await confirm.getByRole('button', { name: 'Annuler' }).click()
+
+    // The send log renders (what it holds depends on the earlier scenarios).
+    await page.getByRole('tab', { name: 'Journal d’envoi' }).click()
+    await expect(page.getByRole('tabpanel')).toContainText(/Aucun message pour le moment|Statut/)
+    await shot('notifications-4-journal')
+
+    // Dark theme, then a phone: nothing widens the page.
+    await page.getByRole('tab', { name: 'Règles' }).click()
+    await page.getByRole('button', { name: 'Thème sombre' }).click()
+    await page.waitForTimeout(900)
+    await shot('notifications-5-sombre')
+    await page.getByRole('button', { name: 'Thème clair' }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(rule).toBeVisible()
+    for (const tab of ['Règles', 'Canaux', 'Journal d’envoi']) {
+      await page.getByRole('tab', { name: tab }).click()
+      await page.waitForTimeout(300)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      expect(overflow, `no horizontal scroll on ${tab}`).toBeLessThanOrEqual(0)
+    }
+    await page.getByRole('tab', { name: 'Règles' }).click()
+    await shot('notifications-6-mobile')
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // Clean up: the rule, then the channel.
+    await page
+      .getByTestId('rule')
+      .filter({ hasText: 'Échecs E2E' })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await page
+      .getByRole('dialog', { name: 'Supprimer la règle' })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await expect(page.getByTestId('rule').filter({ hasText: 'Échecs E2E' })).toHaveCount(0)
+    await page.getByRole('tab', { name: 'Canaux' }).click()
+    await channel.getByRole('button', { name: 'Supprimer' }).click()
+    await page
+      .getByRole('dialog', { name: 'Supprimer le canal' })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await expect(channel).toHaveCount(0)
+  } finally {
+    await receiver.close()
+  }
+
+  // Every change was audited.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Canal de notification créé')
+  await expect(table).toContainText('Canal de notification testé')
+  await expect(table).toContainText('Règle de notification créée')
+  await expect(table).toContainText('Règle de notification supprimée')
+  await expect(table).toContainText('Canal de notification supprimé')
 })
