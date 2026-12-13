@@ -6,6 +6,7 @@
 #   restore-hold  1: a `restore` waits until it is 0 again (or until SIGINT), to test the cancellation
 #   corrupt       1: `check` finds two errors and a broken pack (exit code 1), 0: the repository is healthy
 #   no-repository 1: the repository does not exist (exit code 10) until `init` runs, which sets it back to 0
+#   added         bytes a `backup` adds to the repository (data_added of its summary, default 20 MiB)
 #   extra         1: two more snapshots, ANCIENT (2026-01-01, old enough to delete) and FRESH (now, never old enough)
 # Two snapshots, OLD then NEW, hold a small fixed tree under /data (see `tree`).
 dir=${0%/*}
@@ -191,6 +192,8 @@ esac
 
 trap 'exit 1' INT
 read -r total < "$dir/duration"
+backup_added=20971520
+[ -f "$dir/added" ] && read -r backup_added < "$dir/added"
 i=0
 while [ "$i" -lt "$total" ]; do
   /bin/sleep 1
@@ -198,5 +201,5 @@ while [ "$i" -lt "$total" ]; do
   p=$((i * 99 / total))
   printf '{"message_type":"status","seconds_elapsed":%s,"seconds_remaining":%s,"percent_done":0.%02d,"total_files":200,"files_done":%s,"total_bytes":52428800,"bytes_done":%s}\n' "$i" "$((total - i))" "$p" "$((p * 2))" "$((p * 524288))"
 done
-printf '{"message_type":"summary","files_new":150,"files_changed":10,"files_unmodified":40,"data_added":20971520,"total_bytes_processed":52428800,"total_duration":%s.5,"snapshot_id":"%064d"}\n' "$total" 7
+printf '{"message_type":"summary","files_new":150,"files_changed":10,"files_unmodified":40,"data_added":%s,"total_bytes_processed":52428800,"total_duration":%s.5,"snapshot_id":"%064d"}\n' "$backup_added" "$total" 7
 exit 0

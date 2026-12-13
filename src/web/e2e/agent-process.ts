@@ -165,6 +165,8 @@ export function createFakeTools(): {
   corruptRepository: (on: boolean) => void
   /** Two more snapshots, one old enough to be deleted and one that never is. */
   extraSnapshots: (on: boolean) => void
+  /** The volume a `backup` adds to the repository, in bytes (20 MiB by default). */
+  setDataAdded: (bytes: number) => void
 } {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-tools-'))
   const restic = join(dir, 'restic')
@@ -175,17 +177,19 @@ export function createFakeTools(): {
   const corruptFile = join(dir, 'corrupt')
   const extraFile = join(dir, 'extra')
   const missingFile = join(dir, 'no-repository')
+  const addedFile = join(dir, 'added')
   writeFileSync(missingFile, '0\n')
   writeFileSync(corruptFile, '0\n')
   writeFileSync(extraFile, '0\n')
   writeFileSync(durationFile, '2\n')
+  writeFileSync(addedFile, '20971520\n')
   writeFileSync(holdFile, '0\n')
   writeFileSync(jobTagFile, 'bh-job:unknown\n')
   writeFileSync(restic, readFileSync(join(import.meta.dirname, 'fake-restic.sh'), 'utf8'))
   writeFileSync(rclone, '#!/bin/sh\necho "rclone v1.70.0"\nexit 0\n')
   for (const path of [restic, rclone]) chmodSync(path, 0o755)
   chmodSync(dir, 0o755)
-  for (const path of [durationFile, holdFile, jobTagFile, corruptFile, extraFile, missingFile])
+  for (const path of [durationFile, holdFile, jobTagFile, corruptFile, extraFile, missingFile, addedFile])
     chmodSync(path, 0o666)
   return {
     restic,
@@ -204,6 +208,9 @@ export function createFakeTools(): {
     },
     extraSnapshots: (on) => {
       writeFileSync(extraFile, on ? '1\n' : '0\n')
+    },
+    setDataAdded: (bytes) => {
+      writeFileSync(addedFile, `${String(bytes)}\n`)
     },
   }
 }
