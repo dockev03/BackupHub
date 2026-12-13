@@ -1,6 +1,6 @@
 # Notifications
 
-Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où envoyer), des **règles** (quoi, pour quels agents ou jobs, avec quel anti-rafale) et une **file d'envoi** persistante commune à tous les canaux. Tout se gère par l'API `/api/v1/notifications` (administrateur seulement) ; le front arrive en 08a-4.
+Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où envoyer), des **règles** (quoi, pour quels agents ou jobs, avec quel anti-rafale) et une **file d'envoi** persistante commune à tous les canaux. Tout se gère par l'API `/api/v1/notifications` (administrateur seulement) ; le front est la page `/notifications` (`UI.md`).
 
 ## Canaux
 
@@ -17,7 +17,7 @@ Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où env
 
 - **Secrets** : l'URL et le jeton sont chiffrés avec la clé du tenant, jamais renvoyés par l'API ni écrits dans un journal. L'API renvoie seulement `hasUrl`, `urlHost` (l'hôte, sans chemin) et `hasToken`. Une mise à jour sans `url` ni `token` garde les valeurs en place ; `clearToken: true` retire le jeton.
 - **Canal e-mail par défaut** : créé avec la première tâche, il porte les alertes cochées dans le formulaire des jobs ; il ne peut pas être supprimé. Un canal utilisé par une règle non plus (`409 channel_in_use`).
-- **Test** : `POST /channels/{id}/test` envoie aussitôt un message de test. Réponse `200 {"sent": true}`, ou un problème avec `code` : `409` pour `no_recipient`, `smtp_not_configured`, `private_network_blocked`, `502` sinon (`connection_failed`, `timeout`, `redirect_refused_3xx`, `http_NNN`, `invalid_url`...).
+- **Test** : `POST /channels/{id}/test` envoie aussitôt un message de test. Réponse `200 {"sent": true}`, ou un problème : `409` avec `code` `no_recipient`, `smtp_not_configured` ou `private_network_blocked` ; `502` avec `code` `send_failed` sinon, le code précis (`connection_failed`, `timeout`, `redirect_refused_3xx`, `http_NNN`, `invalid_url`...) étant le `message` du problème.
 
 ### Bornes des canaux HTTP (S12)
 

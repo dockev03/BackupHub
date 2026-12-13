@@ -72,7 +72,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 08a-1 | Moteur de notifications, canal e-mail, reprise des alertes e-mail par tâche (F36 devient des règles du job), journal d'envoi | M | Fait |
 | 08a-2 | Canaux HTTP (F30, F31) : webhook, Discord, Slack, Telegram, ntfy, Uptime Kuma, Healthchecks ; bornes S12 ; test d'envoi | M | Fait |
 | 08a-3 | Événements surveillés (agent hors ligne, certificat, espace, intégrité, test de restauration, suppression), filtres, anti-rafale, reprise | M | Fait |
-| 08a-4 | Front : canaux, règles, journal d'envoi ; E2E | M | À faire |
+| 08a-4 | Front : canaux, règles, journal d'envoi ; E2E | M | Fait |
 | 08b-1 | Modèles (W03) : éditeur, aperçu, réinitialisation | M | À faire |
 | 08b-2 | Rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
 | 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | À faire |
