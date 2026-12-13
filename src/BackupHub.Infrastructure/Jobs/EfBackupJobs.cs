@@ -1,3 +1,4 @@
+using BackupHub.Application.Alerts;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Tenants;
@@ -7,6 +8,7 @@ using BackupHub.Domain.Audit;
 using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
+using BackupHub.Infrastructure.Notifications;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,11 +37,21 @@ internal sealed class EfBackupJobs(
         }
 
         var jobs = await query.OrderBy(j => j.Name).ThenBy(j => j.Id).ToListAsync(cancellationToken);
-        return [.. jobs.Select(ToDto)];
+        var alerts = await JobAlertRules.LoadAsync(db, [.. jobs.Select(j => j.Id)], cancellationToken);
+        return [.. jobs.Select(j => ToDto(j, JobAlertRules.Dto(alerts.TryGetValue(j.Id, out var a) ? a : null, j.AlertLateAfterHours)))];
     }
 
-    public async Task<BackupJobDto?> GetAsync(Guid id, CancellationToken cancellationToken) =>
-        await db.BackupJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, cancellationToken) is { } job ? ToDto(job) : null;
+    public async Task<BackupJobDto?> GetAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var job = await db.BackupJobs.AsNoTracking().SingleOrDefaultAsync(j => j.Id == id, cancellationToken);
+        if (job is null)
+        {
+            return null;
+        }
+
+        var alerts = await JobAlertRules.LoadAsync(db, [id], cancellationToken);
+        return ToDto(job, JobAlertRules.Dto(alerts.TryGetValue(id, out var a) ? a : null, job.AlertLateAfterHours));
+    }
 
     public async Task<JobResult> CreateAsync(Guid agentId, Guid destinationId, JobInput input, Guid userId, CancellationToken cancellationToken)
     {
@@ -112,6 +124,7 @@ internal sealed class EfBackupJobs(
             }
 
             db.BackupJobs.Add(job);
+            await JobAlertRules.StageAsync(db, job.Id, settings.Alerts, now, cancellationToken);
             try
             {
                 await db.SaveChangesAsync(cancellationToken);
@@ -146,7 +159,7 @@ internal sealed class EfBackupJobs(
 
             await WriteAuditAsync(AuditAction.JobCreated, userId, job);
             scheduleSync.Request(job.TenantId, job.AgentId);
-            return new JobResult(JobOutcome.Done, ToDto(job), created);
+            return new JobResult(JobOutcome.Done, ToDto(job, Alerts(settings)), created);
         }
     }
 
@@ -182,7 +195,9 @@ internal sealed class EfBackupJobs(
             return JobResult.Of(JobOutcome.DuplicateName);
         }
 
-        job.Update(settings, timeProvider.GetUtcNow());
+        var updatedAt = timeProvider.GetUtcNow();
+        job.Update(settings, updatedAt);
+        await JobAlertRules.StageAsync(db, job.Id, settings.Alerts, updatedAt, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -195,7 +210,7 @@ internal sealed class EfBackupJobs(
 
         await WriteAuditAsync(AuditAction.JobUpdated, userId, job);
         scheduleSync.Request(job.TenantId, job.AgentId);
-        return new JobResult(JobOutcome.Done, ToDto(job));
+        return new JobResult(JobOutcome.Done, ToDto(job, Alerts(settings)));
     }
 
     public async Task<JobOutcome> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken)
@@ -334,7 +349,10 @@ internal sealed class EfBackupJobs(
             },
             CancellationToken.None);
 
-    private BackupJobDto ToDto(BackupJob job) => JobMapping.ToDto(job, cron, timeProvider.GetUtcNow());
+    private BackupJobDto ToDto(BackupJob job, JobAlertsDto alerts) => JobMapping.ToDto(job, alerts, cron, timeProvider.GetUtcNow());
+
+    private static JobAlertsDto Alerts(JobSettings settings) =>
+        new(settings.Alerts.OnFailure, settings.Alerts.OnSuccess, settings.Alerts.OnLate, settings.Alerts.Recipients, settings.Alerts.LateAfterHours);
 
     private sealed record Validation(JobResult? Refusal, JobSettings? Settings);
 }

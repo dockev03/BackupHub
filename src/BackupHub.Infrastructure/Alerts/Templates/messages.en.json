@@ -22,13 +22,61 @@
       "status": "Recovered",
       "subject": "[{{ productName }}] Backup \"{{ job }}\" is back on track",
       "title": "Backup recovered",
-      "intro": "The backup \"{{ job }}\" (agent {{ agent }}) succeeded again after being late."
+      "intro": "The backup \"{{ job }}\" (agent {{ agent }}) succeeded again after {{ after }}."
     },
     "test": {
       "status": "Test",
       "subject": "[{{ productName }}] Test e-mail",
       "title": "Test e-mail",
       "intro": "If you can read this message, e-mail sending from {{ productName }} works."
+    },
+    "channelTest": {
+      "status": "Test",
+      "subject": "[{{ productName }}] Test notification",
+      "title": "Test notification",
+      "intro": "If you can read this message, the channel \"{{ channel }}\" of {{ productName }} works."
+    },
+    "agentOffline": {
+      "status": "Offline",
+      "subject": "[{{ productName }}] Agent {{ agent }} is offline",
+      "title": "Agent offline",
+      "intro": "The agent {{ agent }} has not been heard from for more than {{ delay }}. It may be switched off or unreachable."
+    },
+    "agentOnline": {
+      "status": "Online",
+      "subject": "[{{ productName }}] Agent {{ agent }} is back online",
+      "title": "Agent back online",
+      "intro": "The agent {{ agent }} is connected again."
+    },
+    "certificateExpiring": {
+      "status": "Certificate",
+      "subject": "[{{ productName }}] Certificate of agent {{ agent }} expires soon",
+      "title": "Certificate expires soon",
+      "intro": "The certificate of agent {{ agent }} expires on {{ expires }} and has not been renewed yet. The agent renews it by itself while connected."
+    },
+    "quotaNearlyFull": {
+      "status": "Storage",
+      "subject": "[{{ productName }}] Destination \"{{ destination }}\" is nearly full",
+      "title": "Storage nearly full",
+      "intro": "The account of destination \"{{ destination }}\" is {{ percent }}% used (threshold: {{ threshold }}%)."
+    },
+    "integrityFailed": {
+      "status": "Integrity",
+      "subject": "[{{ productName }}] Integrity check failed (\"{{ job }}\")",
+      "title": "Integrity check failed",
+      "intro": "The integrity check of the repository of \"{{ job }}\" (agent {{ agent }}) found a problem or could not complete."
+    },
+    "restoreTestFailed": {
+      "status": "Restore test",
+      "subject": "[{{ productName }}] Restore test failed (\"{{ job }}\")",
+      "title": "Restore test failed",
+      "intro": "The restore test of \"{{ job }}\" (agent {{ agent }}) found a difference or could not complete."
+    },
+    "deletionRequested": {
+      "status": "Deletion",
+      "subject": "[{{ productName }}] Snapshot deletion requested (\"{{ job }}\")",
+      "title": "Snapshot deletion requested",
+      "intro": "A deletion of {{ snapshots }} snapshot(s) of \"{{ job }}\" (agent {{ agent }}) was requested. It can be cancelled until {{ effectiveAt }}."
     }
   },
   "labels": {
@@ -42,7 +90,29 @@
     "error": "Error",
     "lastSuccess": "Last success",
     "lateAfter": "Allowed delay",
-    "open": "Open in {{ productName }}"
+    "open": "Open in {{ productName }}",
+    "lastSeen": "Last seen",
+    "expires": "Expires",
+    "destination": "Destination",
+    "used": "Used",
+    "threshold": "Threshold",
+    "snapshots": "Snapshots",
+    "effectiveAt": "Deleted on",
+    "message": "Message"
   },
-  "units": { "minute": "min", "hour": "h", "day": "d", "second": "s", "never": "never" }
+  "units": {
+    "minute": "min",
+    "hour": "h",
+    "day": "d",
+    "second": "s",
+    "never": "never"
+  },
+  "grouped": {
+    "subject": "[{{ productName }}] {{ count }} × {{ title }}",
+    "intro": "{{ count }} notifications of this kind are grouped in this message."
+  },
+  "recoveredFrom": {
+    "failure": "a failure",
+    "late": "being late"
+  }
 }

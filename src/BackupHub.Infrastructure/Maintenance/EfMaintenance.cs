@@ -3,11 +3,13 @@ using BackupHub.Application.Agents;
 using BackupHub.Application.Audit;
 using BackupHub.Application.Jobs;
 using BackupHub.Application.Maintenance;
+using BackupHub.Application.Notifications;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Maintenance;
+using BackupHub.Domain.Notifications;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -26,6 +28,7 @@ internal sealed partial class EfMaintenance(
     IScheduleSync scheduleSync,
     ITenantContext tenant,
     IAuditLog audit,
+    INotificationEvents notifications,
     TimeProvider timeProvider,
     ILogger<EfMaintenance> logger) : IMaintenance
 {
@@ -379,6 +382,19 @@ internal sealed partial class EfMaintenance(
                 CancellationToken.None);
         }
 
+        if (deletion is not null)
+        {
+            // Told at once, during the grace period: someone who did not ask for it can still cancel it (F26).
+            var model = await OperationModelAsync(deletion, cancellationToken) with
+            {
+                SnapshotCount = deletion.SnapshotIds.Count,
+                EffectiveAt = deletion.EffectiveAt,
+            };
+            await notifications.PublishAsync(
+                new NotificationOccurrence(NotificationEvent.DeletionRequested, SubjectKeys.Job(job.Id), $"deletion:{deletion.Id:N}", job.AgentId, job.Id, model),
+                CancellationToken.None);
+        }
+
         return deletion is null
             ? new MaintenanceResult<DeletionRequestDto>(outcome.Outcome, AgentMessage: outcome.AgentMessage)
             : new MaintenanceResult<DeletionRequestDto>(MaintenanceOutcome.Started, DeletionRequestDto.From(deletion));
@@ -577,6 +593,7 @@ internal sealed partial class EfMaintenance(
         if (ended is not null)
         {
             await AuditFinishedAsync(agentId, ended);
+            await NotifyFinishedAsync(ended, cancellationToken);
         }
 
         return RunEventOutcome.Recorded;
@@ -969,6 +986,35 @@ internal sealed partial class EfMaintenance(
         }
 
         return audit.WriteAsync(new AuditEvent(action, success) { AgentId = agentId, Target = ended.Id.ToString(), Details = details }, CancellationToken.None);
+    }
+
+    /// <summary>A failed integrity check (damage found, or could not run) or restore test (difference, or could not run).</summary>
+    private async Task NotifyFinishedAsync(MaintenanceOperation ended, CancellationToken cancellationToken)
+    {
+        var (notificationEvent, subject) = ended switch
+        {
+            IntegrityCheck check when check.Damaged == true || check.Status == OperationStatus.Failed =>
+                (NotificationEvent.IntegrityFailed, SubjectKeys.Repository(check.RepositoryId)),
+            RestoreTest test when test.Passed == false || test.Status == OperationStatus.Failed =>
+                (NotificationEvent.RestoreTestFailed, SubjectKeys.Job(test.JobId)),
+            _ => ((NotificationEvent?)null, string.Empty),
+        };
+        if (notificationEvent is not { } kind)
+        {
+            return;
+        }
+
+        var model = await OperationModelAsync(ended, cancellationToken);
+        await notifications.PublishAsync(
+            new NotificationOccurrence(kind, subject, $"operation:{ended.Id:N}", ended.AgentId, ended.JobId, model with { FinishedAt = ended.FinishedAt, Error = ended.Message }),
+            CancellationToken.None);
+    }
+
+    private async Task<NotificationModel> OperationModelAsync(MaintenanceOperation operation, CancellationToken cancellationToken)
+    {
+        var jobName = await db.BackupJobs.AsNoTracking().Where(j => j.Id == operation.JobId).Select(j => j.Name).SingleOrDefaultAsync(cancellationToken);
+        var agentName = await db.Agents.AsNoTracking().Where(a => a.Id == operation.AgentId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
+        return new NotificationModel { JobId = operation.JobId, JobName = jobName, AgentId = operation.AgentId, AgentName = agentName, OperationId = operation.Id };
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Operation {OperationId} not taken by its agent: {Outcome}")]

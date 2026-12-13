@@ -1,4 +1,5 @@
 using BackupHub.Application.Alerts;
+using BackupHub.Application.Notifications;
 using BackupHub.Application.Tenants;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -34,16 +35,16 @@ internal static class TenantRounds
     }
 }
 
-/// <summary>Sends the queued alert mails at the interval of <see cref="AlertsOptions.DispatchInterval"/>.</summary>
-internal sealed partial class MailDispatcher(
+/// <summary>Sends the queued notifications at the interval of <see cref="AlertsOptions.DispatchInterval"/>.</summary>
+internal sealed partial class NotificationDispatcher(
     IServiceScopeFactory scopeFactory,
     IOptions<AlertsOptions> options,
     TimeProvider timeProvider,
-    ILogger<MailDispatcher> logger) : BackgroundService
+    ILogger<NotificationDispatcher> logger) : BackgroundService
 {
-    /// <summary>One pass over every tenant; returns the number of mails sent.</summary>
+    /// <summary>One pass over every tenant; returns the number of messages sent.</summary>
     internal Task<int> DispatchAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
-        TenantRounds.RunAsync(scopeFactory, services => services.GetRequiredService<IMailOutbox>().DispatchAsync(now, cancellationToken), cancellationToken);
+        TenantRounds.RunAsync(scopeFactory, services => services.GetRequiredService<INotificationOutbox>().DispatchAsync(now, cancellationToken), cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -62,13 +63,13 @@ internal sealed partial class MailDispatcher(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The mail queue could not be read ({ExceptionType}); trying again at the next pass")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The notification queue could not be read ({ExceptionType}); trying again at the next pass")]
     private static partial void LogFailed(ILogger logger, string exceptionType);
 }
 
 /// <summary>
 /// Looks for the scheduled jobs without success for too long, from the server's own records: an agent switched off
-/// cannot report it. Each late job is queued once (F36).
+/// cannot report it. Each late job is notified once per lateness (F36).
 /// </summary>
 internal sealed partial class LateJobSweeper(
     IServiceScopeFactory scopeFactory,

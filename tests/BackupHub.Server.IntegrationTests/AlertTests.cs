@@ -41,7 +41,7 @@ public sealed class AlertTests(PostgresFixture postgres)
         }
 
         public Task<int> DispatchAsync(DateTimeOffset? at = null) =>
-            Factory.Services.GetRequiredService<MailDispatcher>().DispatchAsync(at ?? DateTimeOffset.UtcNow, Ct);
+            Factory.Services.GetRequiredService<NotificationDispatcher>().DispatchAsync(at ?? DateTimeOffset.UtcNow, Ct);
 
         public Task<int> SweepLateAsync(DateTimeOffset at) =>
             Factory.Services.GetRequiredService<LateJobSweeper>().SweepAsync(at, Ct);

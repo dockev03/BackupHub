@@ -1,25 +1,40 @@
 using BackupHub.Application.Alerts;
+using BackupHub.Application.Notifications;
 using BackupHub.Infrastructure.Alerts;
+using BackupHub.Infrastructure.Notifications;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BackupHub.Infrastructure;
 
 public static class AlertsServiceCollectionExtensions
 {
-    /// <summary>E-mail alerts (F36): SMTP settings, queue, dispatcher, late-job check, templates and thresholds.</summary>
+    /// <summary>
+    /// Notifications (F36, phase 08): SMTP settings, channels and rules, the engine, the send queue and its dispatcher,
+    /// the late-job check and the sweep of the conditions, the templates and the thresholds.
+    /// </summary>
     public static IServiceCollection AddBackupHubAlerts(this IServiceCollection services)
     {
         services.AddOptions<AlertsOptions>().BindConfiguration(AlertsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<NotificationsOptions>().BindConfiguration(NotificationsOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddScoped<IEmailAdmin, EfEmailAdmin>();
         services.AddScoped<IRunAlerts, EfRunAlerts>();
-        services.AddScoped<IMailOutbox, EfMailOutbox>();
         services.AddScoped<IAlertThresholds, EfAlertThresholds>();
+        services.AddScoped<NotificationEngine>();
+        services.AddScoped<INotificationEvents>(sp => sp.GetRequiredService<NotificationEngine>());
+        services.AddScoped<ChannelSender>();
+        services.AddScoped<INotificationOutbox, NotificationOutbox>();
+        services.AddScoped<INotificationAdmin, EfNotificationAdmin>();
+        services.AddScoped<ConditionSweep>();
         services.AddSingleton<IMailTransport, MailKitTransport>();
-        services.AddSingleton<IMailRenderer, FluidMailRenderer>();
-        services.AddSingleton<MailDispatcher>();
-        services.AddHostedService(sp => sp.GetRequiredService<MailDispatcher>());
+        services.AddSingleton<NotificationRenderer>();
+        services.AddSingleton<IMailRenderer>(sp => sp.GetRequiredService<NotificationRenderer>());
+        services.AddSingleton<NotificationHttp>();
+        services.AddSingleton<NotificationDispatcher>();
+        services.AddHostedService(sp => sp.GetRequiredService<NotificationDispatcher>());
         services.AddSingleton<LateJobSweeper>();
         services.AddHostedService(sp => sp.GetRequiredService<LateJobSweeper>());
+        services.AddSingleton<NotificationSweeper>();
+        services.AddHostedService(sp => sp.GetRequiredService<NotificationSweeper>());
         return services;
     }
 }
