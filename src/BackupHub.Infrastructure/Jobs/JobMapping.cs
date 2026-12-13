@@ -10,7 +10,7 @@ namespace BackupHub.Infrastructure.Jobs;
 /// <summary>A job as the API and the agent's schedule see it.</summary>
 internal static class JobMapping
 {
-    public static BackupJobDto ToDto(BackupJob job, ICronSchedule cron, DateTimeOffset now)
+    public static BackupJobDto ToDto(BackupJob job, JobAlertsDto alerts, ICronSchedule cron, DateTimeOffset now)
     {
         var schedule = job.Schedule;
         var next = job.Enabled && schedule is not null ? schedule.NextOccurrences(cron, now, 1) : [];
@@ -33,7 +33,7 @@ internal static class JobMapping
                 retention.KeepYearly,
                 RetentionPolicy.ModeName(retention.Prune)),
             new JobHooksDto(job.PreHook, job.PostHook, job.ContinueOnPreHookFailure),
-            new JobAlertsDto(job.AlertOnFailure, job.AlertOnSuccess, job.AlertOnLate, job.AlertRecipients, job.AlertLateAfterHours),
+            alerts,
             next.Count > 0 ? next[0] : null,
             job.Revision,
             job.CreatedAt,

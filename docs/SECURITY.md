@@ -137,8 +137,9 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 ### S12. Notifications
 
 - Secrets des canaux (SMTP, tokens Telegram/Discord, URL de webhook) chiffrés comme les autres secrets.
-- Webhooks : délai, taille de réponse et redirections bornés. Les destinations en adresses privées sont autorisées (usage homelab) mais l'option `notifications.blockPrivateNetworks` permet de les interdire.
-- Aucune donnée sensible dans les messages : pas de chemin complet de secret, pas d'identifiant, pas de message d'erreur brut non filtré.
+- Webhooks : délai, taille de réponse et redirections bornés (fait en 08a : 10 s, 64 Kio lus au plus, aucune redirection suivie, ni cookie). Les destinations en adresses privées sont autorisées (usage homelab) mais l'option `BackupHub:Notifications:BlockPrivateNetworks` permet de les interdire ; elle est vérifiée sur l'adresse effectivement connectée (un nom qui se résout autrement ensuite ne la contourne pas).
+- Les URL des canaux ne sont jamais journalisées ni renvoyées par l'API (seulement leur hôte) : elles portent souvent un jeton (webhook Discord ou Slack, bot Telegram, monitor).
+- Aucune donnée sensible dans les messages : pas de chemin complet de secret, pas d'identifiant, pas de message d'erreur brut non filtré. Fait en 08a : les messages d'erreur sont nettoyés avant l'envoi (caractères de contrôle retirés, identifiants d'URL, valeurs de `password=`, `token=`, `secret=`, en-têtes `Authorization` et longues suites ressemblant à des clés masqués, longueur bornée).
 
 ### S13. Éléments de marque
 

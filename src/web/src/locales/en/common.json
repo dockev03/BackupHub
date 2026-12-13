@@ -452,7 +452,14 @@
       "SnapshotDeletionCancelled": "Snapshot deletion cancelled",
       "SnapshotDeletionSent": "Snapshot deletion sent to the agent",
       "SnapshotDeletionFinished": "Snapshot deletion finished",
-      "ProtectionSettingsChanged": "Deletion protection changed"
+      "ProtectionSettingsChanged": "Deletion protection changed",
+      "NotificationChannelCreated": "Notification channel created",
+      "NotificationChannelUpdated": "Notification channel updated",
+      "NotificationChannelDeleted": "Notification channel deleted",
+      "NotificationChannelTested": "Notification channel tested",
+      "NotificationRuleCreated": "Notification rule created",
+      "NotificationRuleUpdated": "Notification rule updated",
+      "NotificationRuleDeleted": "Notification rule deleted"
     },
     "total_one": "{{count}} event"
   },
@@ -1253,7 +1260,14 @@
       "runSucceeded": "Success",
       "jobLate": "Late",
       "jobRecovered": "Recovery",
-      "test": "Test"
+      "test": "Test",
+      "agentOffline": "Agent offline",
+      "agentOnline": "Agent back",
+      "certificateExpiring": "Certificate",
+      "quotaNearlyFull": "Storage",
+      "integrityFailed": "Integrity",
+      "restoreTestFailed": "Restore test",
+      "deletionRequested": "Deletion"
     },
     "status": {
       "pending": "Pending",

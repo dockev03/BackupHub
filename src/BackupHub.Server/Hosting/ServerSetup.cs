@@ -21,6 +21,7 @@ using BackupHub.Server.Destinations;
 using BackupHub.Server.Events;
 using BackupHub.Server.Jobs;
 using BackupHub.Server.Maintenance;
+using BackupHub.Server.Notifications;
 using BackupHub.Server.Restores;
 using BackupHub.Server.Setup;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -177,6 +178,7 @@ internal static class ServerSetup
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapAlertEndpoints();
+        app.MapNotificationEndpoints();
         app.MapDashboardEndpoints();
         app.MapScheduleEndpoints();
         app.MapRunEndpoints();

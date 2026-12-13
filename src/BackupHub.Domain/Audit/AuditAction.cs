@@ -256,4 +256,25 @@ public enum AuditAction
     /// defaults), or <c>reason</c>.
     /// </summary>
     ProtectionSettingsChanged,
+
+    /// <summary>An administrator created a notification channel (phase 08). <c>Details.channelId</c>, <c>type</c>; never the URL nor the token.</summary>
+    NotificationChannelCreated,
+
+    /// <summary>An administrator changed a channel. <c>Details.channelId</c>, <c>type</c>, <c>secretsChanged</c>.</summary>
+    NotificationChannelUpdated,
+
+    /// <summary>An administrator deleted a channel. <c>Details.channelId</c>, <c>type</c>.</summary>
+    NotificationChannelDeleted,
+
+    /// <summary>An administrator sent a test on a channel; <c>Success</c> when it went through. <c>Details.channelId</c>, <c>code</c>.</summary>
+    NotificationChannelTested,
+
+    /// <summary>An administrator created a notification rule. <c>Details.ruleId</c>, <c>event</c>, <c>channelId</c>.</summary>
+    NotificationRuleCreated,
+
+    /// <summary>An administrator changed a rule. <c>Details.ruleId</c>, <c>event</c>, <c>channelId</c>, <c>enabled</c>.</summary>
+    NotificationRuleUpdated,
+
+    /// <summary>An administrator deleted a rule. <c>Details.ruleId</c>, <c>event</c>.</summary>
+    NotificationRuleDeleted,
 }

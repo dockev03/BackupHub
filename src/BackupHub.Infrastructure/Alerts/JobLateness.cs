@@ -1,4 +1,3 @@
-using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Jobs;
 
 namespace BackupHub.Infrastructure.Alerts;
@@ -25,7 +24,7 @@ internal static class JobLateness
             return null;
         }
 
-        lateAfter = job.Alerts.LateAfter(upcoming[1] - upcoming[0], factor);
+        lateAfter = job.LateAfter(upcoming[1] - upcoming[0], factor);
         var since = lastSuccess ?? job.CreatedAt;
         return now - since > lateAfter ? since : null;
     }

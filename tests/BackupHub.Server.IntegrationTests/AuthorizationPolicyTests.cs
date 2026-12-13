@@ -148,7 +148,7 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
             // Route parameters get sample values that keep the endpoint reachable here: {slot} (brand images) and
             // {id:guid} and {restoreId:guid} (an entity that does not exist: authorization is decided before the lookup),
             // {snapshotId} (07a-1: a well-formed id, checked before the job is looked up), and the ids of 07b's
-            // operations ({testId:guid}, {operationId:guid}, {deletionId:guid}).
+            // operations ({testId:guid}, {operationId:guid}, {deletionId:guid}), and the notification channels and rules of 08a.
             var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/')
                 .Replace("{slot}", "light", StringComparison.Ordinal)
                 .Replace("{id:guid}", "00000000-0000-0000-0000-000000000001", StringComparison.Ordinal)
@@ -156,7 +156,9 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
                 .Replace("{snapshotId}", "aaaaaaaa", StringComparison.Ordinal)
                 .Replace("{testId:guid}", "00000000-0000-0000-0000-000000000003", StringComparison.Ordinal)
                 .Replace("{operationId:guid}", "00000000-0000-0000-0000-000000000004", StringComparison.Ordinal)
-                .Replace("{deletionId:guid}", "00000000-0000-0000-0000-000000000005", StringComparison.Ordinal);
+                .Replace("{deletionId:guid}", "00000000-0000-0000-0000-000000000005", StringComparison.Ordinal)
+                .Replace("{channelId:guid}", "00000000-0000-0000-0000-000000000006", StringComparison.Ordinal)
+                .Replace("{ruleId:guid}", "00000000-0000-0000-0000-000000000007", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;

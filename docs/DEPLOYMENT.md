@@ -63,11 +63,16 @@ Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jam
 | | `BackupHub__Agents__DockerDiscoveryTimeout` | `00:07:00` | Attente maximale d'une découverte Docker par un agent (F02), de 1 min à 30 min |
 | | `BackupHub__Storage__StatsInterval` | `1.00:00:00` | Intervalle des mesures d'espace de chaque dépôt (de 1 h à 7 jours) ; une mesure suit aussi chaque prune |
 | | `BackupHub__Storage__QuotaWarningPercent` | `85` | Remplissage du compte de destination au-delà duquel l'interface avertit (de 50 à 99) |
-| | `BackupHub__Alerts__DispatchInterval` | `00:00:10` | Intervalle d'envoi de la file des e-mails d'alerte |
+| | `BackupHub__Alerts__DispatchInterval` | `00:00:10` | Intervalle d'envoi de la file des notifications (tous canaux) |
 | | `BackupHub__Alerts__LateCheckInterval` | `00:01:00` | Intervalle de la recherche des jobs en retard |
-| | `BackupHub__Alerts__RetryDelays__0` ... | 1 min, 5 min, 30 min, 2 h, 6 h | Délais entre deux tentatives d'envoi d'un e-mail (10 au plus) ; une liste fournie remplace celle par défaut |
+| | `BackupHub__Alerts__RetryDelays__0` ... | 1 min, 5 min, 30 min, 2 h, 6 h | Délais entre deux tentatives d'envoi d'une notification (10 au plus) ; une liste fournie remplace celle par défaut |
 | | `BackupHub__Alerts__SmtpTimeout` | `00:00:20` | Délai maximal d'un échange avec le serveur SMTP |
-| | `BackupHub__Alerts__HistoryRetention` | `30.00:00:00` | Durée de conservation des e-mails envoyés ou abandonnés |
+| | `BackupHub__Alerts__HistoryRetention` | `30.00:00:00` | Durée de conservation des notifications envoyées ou abandonnées |
+| | `BackupHub__Notifications__BlockPrivateNetworks` | `false` | Refuse les canaux HTTP vers une adresse privée, locale ou de bouclage (S12), vérifiée sur l'adresse connectée |
+| | `BackupHub__Notifications__HttpTimeout` | `00:00:10` | Délai maximal d'un appel d'un canal HTTP (webhook, Discord, Slack, Telegram, ntfy, monitors) |
+| | `BackupHub__Notifications__MaxResponseBytes` | `65536` | Taille maximale lue de la réponse d'un canal HTTP |
+| | `BackupHub__Notifications__TelegramApiBaseUrl` | `https://api.telegram.org/` | Adresse de l'API des bots Telegram (une instance locale de l'API, par exemple) |
+| | `BackupHub__Notifications__SweepInterval` | `00:01:00` | Intervalle de la surveillance des agents hors ligne, des certificats et de l'espace des comptes |
 | | `BackupHub__Runs__LostAfter` | `00:10:00` | Un run sans nouvelles de son agent pendant cette durée est affiché perdu (de 2 min à 24 h) ; une nouvelle tardive le reprend |
 | | `BackupHub__Destinations__Google__Scope` | `https://www.googleapis.com/auth/drive.file` | Portée OAuth demandée à Google (une seule portée, sans espace) |
 | | `BackupHub__Destinations__Google__StateLifetime` | `00:10:00` | Délai laissé au navigateur entre le départ vers Google et le retour sur le callback (de 1 min à 1 h) |

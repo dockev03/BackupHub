@@ -1,99 +1,80 @@
 using BackupHub.Application.Alerts;
-using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Jobs;
+using BackupHub.Domain.Notifications;
+using BackupHub.Infrastructure.Notifications;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace BackupHub.Infrastructure.Alerts;
 
 /// <summary>
-/// Turns the end of a run, and a job left too long without success, into queued mails (F36). Nothing is sent here:
-/// the dispatcher sends. Idempotent (<see cref="MailMessage.DedupKey"/>), and a late alert goes out once per
-/// lateness: the job remembers it until its next success, which sends the recovery alert.
+/// Turns the end of a run, and a job left too long without success, into notifications (F36, phase 08). Nothing is
+/// queued here directly: the engine matches the rules, the job's e-mail alerts being some of them. A success first ends
+/// what the rules reported about the job (a failure, a lateness): each such rule tells the recovery, which replaces the
+/// plain success on its channel. A lateness is found once, and forgotten at the next success.
 /// </summary>
 internal sealed class EfRunAlerts(
     BackupHubDbContext db,
+    NotificationEngine engine,
     IAlertThresholds thresholds,
-    ICronSchedule cron,
-    TimeProvider timeProvider) : IRunAlerts
+    ICronSchedule cron) : IRunAlerts
 {
+    private static readonly NotificationEvent[] JobConditions = [NotificationEvent.RunFailed, NotificationEvent.JobLate];
+
     public async Task OnRunEndedAsync(Guid runId, CancellationToken cancellationToken)
     {
+        JobRun? run;
+        BackupJob? job;
+        string? agentName;
         try
         {
-            var run = await db.JobRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
+            run = await db.JobRuns.AsNoTracking().SingleOrDefaultAsync(r => r.Id == runId, cancellationToken);
             if (run is null || run.Status is not (RunStatus.Succeeded or RunStatus.Failed))
             {
                 return;
             }
 
             // A deleted job has nobody to tell.
-            var job = await db.BackupJobs.SingleOrDefaultAsync(j => j.Id == run.JobId, cancellationToken);
+            job = await db.BackupJobs.SingleOrDefaultAsync(j => j.Id == run.JobId, cancellationToken);
             if (job is null)
             {
                 return;
             }
 
-            var now = timeProvider.GetUtcNow();
-            var agentName = await db.Agents.AsNoTracking().Where(a => a.Id == run.AgentId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
-            var model = new MailModel(
-                job.Name,
-                agentName,
-                job.Id,
-                run.Id,
-                run.StartedAt,
-                run.FinishedAt,
-                run.DurationMs ?? (run.FinishedAt is { } end ? (long)(end - run.StartedAt).TotalMilliseconds : null),
-                run.DataAddedBytes,
-                run.TotalBytesProcessed,
-                run.ErrorMessage,
-                null,
-                null);
-            var wantsMail = job.AlertRecipients.Count > 0;
-            if (run.Status == RunStatus.Failed)
-            {
-                if (wantsMail && job.AlertOnFailure)
-                {
-                    Queue(MailKind.RunFailed, $"run:{run.Id:N}:failed", job, model, now);
-                }
-            }
-            else
-            {
-                // A success ends the lateness; the recovery mail replaces the plain success mail.
-                var recovered = job.ClearLate();
-                if (wantsMail && recovered && job.AlertOnLate)
-                {
-                    Queue(MailKind.JobRecovered, $"run:{run.Id:N}:recovered", job, model, now);
-                }
-                else if (wantsMail && job.AlertOnSuccess)
-                {
-                    Queue(MailKind.RunSucceeded, $"run:{run.Id:N}:succeeded", job, model, now);
-                }
-            }
-
-            try
+            agentName = await db.Agents.AsNoTracking().Where(a => a.Id == run.AgentId).Select(a => a.Name).SingleOrDefaultAsync(cancellationToken);
+            if (run.Status == RunStatus.Succeeded && job.ClearLate())
             {
                 await db.SaveChangesAsync(cancellationToken);
-            }
-            catch (DbUpdateException)
-            {
-                // The same event was queued meanwhile: one mail is enough.
             }
         }
         finally
         {
             db.ChangeTracker.Clear();
         }
+
+        var model = JobRunModels.Of(run, job.Name, agentName);
+        var subject = SubjectKeys.Job(job.Id);
+        if (run.Status == RunStatus.Failed)
+        {
+            await engine.PublishAsync(new NotificationOccurrence(NotificationEvent.RunFailed, subject, $"run:{run.Id:N}:failed", run.AgentId, job.Id, model), cancellationToken);
+            return;
+        }
+
+        var recovered = await engine.ResolveAsync(subject, JobConditions, NotificationEvent.Recovered, model with { Error = null }, $"run:{run.Id:N}:recovered", cancellationToken);
+        await engine.PublishAsync(
+            new NotificationOccurrence(NotificationEvent.RunSucceeded, subject, $"run:{run.Id:N}:succeeded", run.AgentId, job.Id, model with { Error = null }),
+            recovered,
+            cancellationToken);
     }
 
     public async Task<int> SweepLateJobsAsync(DateTimeOffset now, CancellationToken cancellationToken)
     {
+        var late = new List<NotificationOccurrence>();
         try
         {
             var jobs = await db.BackupJobs
-                .Where(j => j.Enabled && j.Cron != null && j.AlertOnLate && j.LateNotifiedAt == null)
+                .Where(j => j.Enabled && j.Cron != null && j.LateNotifiedAt == null)
                 .ToListAsync(cancellationToken);
-            jobs = [.. jobs.Where(j => j.AlertRecipients.Count > 0)];
             if (jobs.Count == 0)
             {
                 return 0;
@@ -110,7 +91,6 @@ internal sealed class EfRunAlerts(
                 .ToDictionary(a => a.Id, a => a.Name);
             var factor = (await thresholds.GetAsync(cancellationToken)).LateFactor;
 
-            var queued = 0;
             foreach (var job in jobs)
             {
                 var lastSuccessAt = lastSuccess.GetValueOrDefault(job.Id);
@@ -119,36 +99,34 @@ internal sealed class EfRunAlerts(
                     continue;
                 }
 
-                var model = new MailModel(
-                    job.Name,
-                    agentNames.GetValueOrDefault(job.AgentId),
-                    job.Id,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    null,
-                    lastSuccess.ContainsKey(job.Id) ? since : null,
-                    (long)lateAfter.TotalMinutes);
-                Queue(MailKind.JobLate, $"late:{job.Id:N}:{now.UtcTicks}", job, model, now);
-                queued++;
+                var model = new NotificationModel
+                {
+                    JobName = job.Name,
+                    AgentName = agentNames.GetValueOrDefault(job.AgentId),
+                    JobId = job.Id,
+                    AgentId = job.AgentId,
+                    LastSuccessAt = lastSuccess.ContainsKey(job.Id) ? since : null,
+                    LateAfterMinutes = (long)lateAfter.TotalMinutes,
+                };
+                late.Add(new NotificationOccurrence(NotificationEvent.JobLate, SubjectKeys.Job(job.Id), $"late:{job.Id:N}:{now.UtcTicks}", job.AgentId, job.Id, model));
             }
 
-            if (queued > 0)
+            if (late.Count > 0)
             {
                 await db.SaveChangesAsync(cancellationToken);
             }
-
-            return queued;
         }
         finally
         {
             db.ChangeTracker.Clear();
         }
-    }
 
-    private void Queue(MailKind kind, string key, BackupJob job, MailModel model, DateTimeOffset now) =>
-        db.MailMessages.Add(MailMessage.Queue(Guid.CreateVersion7(now), kind, key, job.AlertRecipients, model, now));
+        var notified = 0;
+        foreach (var occurrence in late)
+        {
+            notified += await engine.PublishAsync(occurrence, cancellationToken);
+        }
+
+        return notified;
+    }
 }

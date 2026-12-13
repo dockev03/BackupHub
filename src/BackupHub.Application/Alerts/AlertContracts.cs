@@ -1,4 +1,5 @@
 using BackupHub.Domain.Alerts;
+using BackupHub.Domain.Notifications;
 
 namespace BackupHub.Application.Alerts;
 
@@ -92,34 +93,28 @@ public interface IMailTransport
     Task SendAsync(SmtpConnection connection, OutgoingMail mail, CancellationToken cancellationToken);
 }
 
-/// <summary>Writes an alert in the brand and the language of the instance (Fluid templates, HTML and plain text).</summary>
+/// <summary>Writes a notification as an e-mail in the brand and the language of the instance (Fluid, HTML and plain text).</summary>
 public interface IMailRenderer
 {
-    Task<OutgoingMail> RenderAsync(MailKind kind, MailModel model, IReadOnlyList<string> recipients, CancellationToken cancellationToken);
+    /// <param name="items">One occurrence, or the occurrences of a burst grouped in one message.</param>
+    Task<OutgoingMail> RenderAsync(NotificationEvent notificationEvent, IReadOnlyList<NotificationModel> items, IReadOnlyList<string> recipients, CancellationToken cancellationToken);
 }
 
 /// <summary>
-/// Queues the alerts of the tenant in scope (F36) and drives the send queue. Queueing is idempotent: the same event
-/// queues one message.
+/// Turns the runs of the tenant in scope into notifications (F36, phase 08): the end of a run, and a scheduled job left
+/// too long without success. Idempotent: the same event is notified once by a rule.
 /// </summary>
 public interface IRunAlerts
 {
-    /// <summary>A run ended: queues the failure, success or recovery mail the job asks for.</summary>
+    /// <summary>A run ended: publishes the failure or the success, and the recovery of what it ends.</summary>
     Task OnRunEndedAsync(Guid runId, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Queues the late alert, once, of every enabled scheduled job without success for too long. Independent of the
+    /// Publishes the lateness, once, of every enabled scheduled job without success for too long. Independent of the
     /// agents: it works from the server's own clock and records.
     /// </summary>
-    /// <returns>The number of alerts queued.</returns>
+    /// <returns>The number of notifications the lateness gave (a job no rule watches is still marked late).</returns>
     Task<int> SweepLateJobsAsync(DateTimeOffset now, CancellationToken cancellationToken);
-}
-
-/// <summary>Sends the queued mails of the tenant in scope.</summary>
-public interface IMailOutbox
-{
-    /// <returns>The number of mails sent.</returns>
-    Task<int> DispatchAsync(DateTimeOffset now, CancellationToken cancellationToken);
 }
 
 /// <summary>The alert thresholds in force: the tenant's, or the server's defaults.</summary>

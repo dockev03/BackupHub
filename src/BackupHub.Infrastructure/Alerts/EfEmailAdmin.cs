@@ -5,6 +5,7 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Alerts;
 using BackupHub.Domain.Audit;
+using BackupHub.Domain.Notifications;
 using BackupHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -98,7 +99,7 @@ internal sealed class EfEmailAdmin(
             }
             else
             {
-                var mail = await renderer.RenderAsync(MailKind.Test, new MailModel(null, null, null, null, null, null, null, null, null, null, null, null), [to!], cancellationToken);
+                var mail = await renderer.RenderAsync(NotificationEvent.Test, [new NotificationModel()], [to!], cancellationToken);
                 await transport.SendAsync(connection, mail, cancellationToken);
                 result = new EmailTestResult(true, null, null);
             }
@@ -124,18 +125,19 @@ internal sealed class EfEmailAdmin(
 
     public async Task<IReadOnlyList<MailMessageDto>> ListOutboxAsync(int limit, CancellationToken cancellationToken)
     {
-        var mails = await db.MailMessages.AsNoTracking()
-            .OrderByDescending(m => m.CreatedAt).ThenByDescending(m => m.Id)
+        var mails = await db.NotificationDeliveries.AsNoTracking()
+            .Where(d => d.ChannelType == ChannelType.Email)
+            .OrderByDescending(d => d.CreatedAt).ThenByDescending(d => d.Id)
             .Take(Math.Clamp(limit, 1, 200))
             .ToListAsync(cancellationToken);
         return
         [
             .. mails.Select(m => new MailMessageDto(
                 m.Id,
-                KindName(m.Kind),
+                KindName(m.Event),
                 StatusName(m.Status),
                 m.Recipients,
-                m.Model.JobName,
+                m.Items.Count > 0 ? m.Items[0].JobName : null,
                 m.Attempts,
                 m.LastError,
                 m.CreatedAt,
@@ -144,19 +146,14 @@ internal sealed class EfEmailAdmin(
         ];
     }
 
-    internal static string KindName(MailKind kind) => kind switch
-    {
-        MailKind.RunFailed => "runFailed",
-        MailKind.RunSucceeded => "runSucceeded",
-        MailKind.JobLate => "jobLate",
-        MailKind.JobRecovered => "jobRecovered",
-        _ => "test",
-    };
+    /// <summary>The kinds of the 05c log are kept; a recovery keeps its name of then.</summary>
+    internal static string KindName(NotificationEvent kind) =>
+        kind == NotificationEvent.Recovered ? "jobRecovered" : NotificationEvents.Name(kind);
 
-    private static string StatusName(MailStatus status) => status switch
+    internal static string StatusName(DeliveryStatus status) => status switch
     {
-        MailStatus.Pending => "pending",
-        MailStatus.Sent => "sent",
+        DeliveryStatus.Pending => "pending",
+        DeliveryStatus.Sent => "sent",
         _ => "failed",
     };
 

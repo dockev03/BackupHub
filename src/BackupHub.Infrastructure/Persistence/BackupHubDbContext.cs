@@ -8,6 +8,7 @@ using BackupHub.Domain.Databases;
 using BackupHub.Domain.Destinations;
 using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Maintenance;
+using BackupHub.Domain.Notifications;
 using BackupHub.Domain.Restores;
 using BackupHub.Domain.Tenants;
 using BackupHub.Infrastructure.Agents;
@@ -79,7 +80,15 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
-    public DbSet<MailMessage> MailMessages => Set<MailMessage>();
+    public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
+
+    public DbSet<NotificationRule> NotificationRules => Set<NotificationRule>();
+
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+
+    public DbSet<NotificationEmission> NotificationEmissions => Set<NotificationEmission>();
+
+    public DbSet<NotificationCondition> NotificationConditions => Set<NotificationCondition>();
 
     public DbSet<AlertThresholds> AlertThresholds => Set<AlertThresholds>();
 
@@ -254,7 +263,6 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             job.Ignore(j => j.Retention);
             job.Ignore(j => j.Hooks);
             job.Ignore(j => j.DockerConsistency);
-            job.Ignore(j => j.Alerts);
             job.Ignore(j => j.RestoreTest);
             // Restrict: a destination used by a job cannot be deleted (the use case says why first).
             job.HasOne<Agent>().WithMany().HasForeignKey(j => j.AgentId).OnDelete(DeleteBehavior.Restrict);
@@ -505,28 +513,115 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             protection.HasQueryFilter(p => p.TenantId == CurrentTenantId);
         });
 
-        builder.Entity<MailMessage>(mail =>
+        builder.Entity<NotificationChannel>(channel =>
         {
-            mail.ToTable("MailMessages");
-            mail.HasKey(m => m.Id);
-            mail.Property(m => m.Id).ValueGeneratedNever();
-            mail.Property(m => m.Kind).HasConversion<string>().HasMaxLength(16);
-            mail.Property(m => m.Status).HasConversion<string>().HasMaxLength(16);
-            mail.Property(m => m.DedupKey).HasMaxLength(MailMessage.KeyMaxLength);
-            mail.Property(m => m.LastError).HasMaxLength(MailMessage.ErrorMaxLength);
-            mail.Property(m => m.Model)
+            channel.ToTable("NotificationChannels");
+            channel.HasKey(c => c.Id);
+            channel.Property(c => c.Id).ValueGeneratedNever();
+            channel.Property(c => c.Type).HasConversion<string>().HasMaxLength(16);
+            channel.Property(c => c.Name).HasMaxLength(NotificationChannel.NameMaxLength);
+            channel.Property(c => c.UrlHost).HasMaxLength(NotificationChannel.UrlMaxLength);
+            channel.Property(c => c.Settings)
                 .HasConversion(
-                    model => JsonSerializer.Serialize(model, JsonSerializerOptions.Web),
-                    json => JsonSerializer.Deserialize<MailModel>(json, JsonSerializerOptions.Web)!,
-                    new ValueComparer<MailModel>((a, b) => a == b, model => model.GetHashCode(), model => model))
+                    settings => JsonSerializer.Serialize(settings, JsonSerializerOptions.Web),
+                    json => JsonSerializer.Deserialize<ChannelSettings>(json, JsonSerializerOptions.Web)!,
+                    new ValueComparer<ChannelSettings>(
+                        (a, b) => JsonSerializer.Serialize(a, JsonSerializerOptions.Web) == JsonSerializer.Serialize(b, JsonSerializerOptions.Web),
+                        settings => JsonSerializer.Serialize(settings, JsonSerializerOptions.Web).GetHashCode(StringComparison.Ordinal),
+                        settings => settings))
                 .HasColumnType("jsonb");
-            mail.HasOne<Tenant>().WithMany().HasForeignKey(m => m.TenantId).OnDelete(DeleteBehavior.Restrict);
-            // The same event queues one message.
-            mail.HasIndex(m => new { m.TenantId, m.DedupKey }).IsUnique();
+            channel.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // One default e-mail channel per tenant (F36).
+            channel.HasIndex(c => c.TenantId).HasFilter("\"IsDefault\"").IsUnique();
+            channel.HasQueryFilter(c => c.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<NotificationRule>(rule =>
+        {
+            rule.ToTable("NotificationRules");
+            rule.HasKey(r => r.Id);
+            rule.Property(r => r.Id).ValueGeneratedNever();
+            rule.Property(r => r.Name).HasMaxLength(NotificationRule.NameMaxLength);
+            rule.Property(r => r.Event).HasConversion<string>().HasMaxLength(32);
+            rule.Property(r => r.Filter)
+                .HasConversion(
+                    filter => JsonSerializer.Serialize(filter, JsonSerializerOptions.Web),
+                    json => JsonSerializer.Deserialize<RuleFilter>(json, JsonSerializerOptions.Web)!,
+                    new ValueComparer<RuleFilter>(
+                        (a, b) => JsonSerializer.Serialize(a, JsonSerializerOptions.Web) == JsonSerializer.Serialize(b, JsonSerializerOptions.Web),
+                        filter => JsonSerializer.Serialize(filter, JsonSerializerOptions.Web).GetHashCode(StringComparison.Ordinal),
+                        filter => filter))
+                .HasColumnType("jsonb");
+            // Restrict: a channel used by a rule cannot be deleted (the use case says why first).
+            rule.HasOne<NotificationChannel>().WithMany().HasForeignKey(r => r.ChannelId).OnDelete(DeleteBehavior.Restrict);
+            // The rules of a job's e-mail alerts go with the job.
+            rule.HasOne<BackupJob>().WithMany().HasForeignKey(r => r.OwnerJobId).OnDelete(DeleteBehavior.Cascade);
+            rule.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            rule.HasIndex(r => new { r.TenantId, r.Event });
+            rule.HasIndex(r => new { r.OwnerJobId, r.Event }).IsUnique().HasFilter("\"OwnerJobId\" IS NOT NULL");
+            rule.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<NotificationDelivery>(delivery =>
+        {
+            delivery.ToTable("NotificationDeliveries");
+            delivery.HasKey(d => d.Id);
+            delivery.Property(d => d.Id).ValueGeneratedNever();
+            delivery.Property(d => d.ChannelType).HasConversion<string>().HasMaxLength(16);
+            delivery.Property(d => d.ChannelName).HasMaxLength(NotificationChannel.NameMaxLength);
+            delivery.Property(d => d.Event).HasConversion<string>().HasMaxLength(32);
+            delivery.Property(d => d.Status).HasConversion<string>().HasMaxLength(16);
+            delivery.Property(d => d.LastError).HasMaxLength(NotificationDelivery.ErrorMaxLength);
+            delivery.Property(d => d.Items)
+                .HasConversion(
+                    items => JsonSerializer.Serialize(items, JsonSerializerOptions.Web),
+                    json => JsonSerializer.Deserialize<List<NotificationModel>>(json, JsonSerializerOptions.Web)!,
+                    new ValueComparer<List<NotificationModel>>(
+                        (a, b) => a!.SequenceEqual(b!),
+                        items => items.Aggregate(0, (hash, item) => HashCode.Combine(hash, item.GetHashCode())),
+                        items => items.ToList()))
+                .HasColumnType("jsonb");
+            // The log outlives the channel and the rule.
+            delivery.HasOne<NotificationChannel>().WithMany().HasForeignKey(d => d.ChannelId).OnDelete(DeleteBehavior.SetNull);
+            delivery.HasOne<NotificationRule>().WithMany().HasForeignKey(d => d.RuleId).OnDelete(DeleteBehavior.SetNull);
+            delivery.HasOne<Tenant>().WithMany().HasForeignKey(d => d.TenantId).OnDelete(DeleteBehavior.Restrict);
             // The dispatcher reads what is pending and due.
-            mail.HasIndex(m => new { m.Status, m.NextAttemptAt });
-            mail.HasIndex(m => new { m.TenantId, m.CreatedAt });
-            mail.HasQueryFilter(m => m.TenantId == CurrentTenantId);
+            delivery.HasIndex(d => new { d.Status, d.NextAttemptAt });
+            delivery.HasIndex(d => new { d.TenantId, d.CreatedAt });
+            delivery.HasIndex(d => new { d.RuleId, d.Status });
+            delivery.HasQueryFilter(d => d.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<NotificationEmission>(emission =>
+        {
+            emission.ToTable("NotificationEmissions");
+            emission.HasKey(e => e.Id);
+            emission.Property(e => e.Id).ValueGeneratedNever();
+            emission.Property(e => e.Event).HasConversion<string>().HasMaxLength(32);
+            emission.Property(e => e.SubjectKey).HasMaxLength(NotificationEmission.KeyMaxLength);
+            emission.Property(e => e.EventKey).HasMaxLength(NotificationEmission.KeyMaxLength);
+            emission.HasOne<NotificationRule>().WithMany().HasForeignKey(e => e.RuleId).OnDelete(DeleteBehavior.Cascade);
+            emission.HasOne<Tenant>().WithMany().HasForeignKey(e => e.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // The same occurrence is notified once by a rule.
+            emission.HasIndex(e => new { e.RuleId, e.EventKey }).IsUnique();
+            // The minimal delay between two identical notifications.
+            emission.HasIndex(e => new { e.RuleId, e.Event, e.SubjectKey, e.CreatedAt });
+            emission.HasIndex(e => new { e.TenantId, e.CreatedAt });
+            emission.HasQueryFilter(e => e.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<NotificationCondition>(condition =>
+        {
+            condition.ToTable("NotificationConditions");
+            condition.HasKey(c => c.Id);
+            condition.Property(c => c.Id).ValueGeneratedNever();
+            condition.Property(c => c.Event).HasConversion<string>().HasMaxLength(32);
+            condition.Property(c => c.SubjectKey).HasMaxLength(NotificationEmission.KeyMaxLength);
+            condition.HasOne<NotificationRule>().WithMany().HasForeignKey(c => c.RuleId).OnDelete(DeleteBehavior.Cascade);
+            condition.HasOne<Tenant>().WithMany().HasForeignKey(c => c.TenantId).OnDelete(DeleteBehavior.Restrict);
+            condition.HasIndex(c => new { c.RuleId, c.Event, c.SubjectKey }).IsUnique();
+            condition.HasIndex(c => new { c.TenantId, c.SubjectKey });
+            condition.HasQueryFilter(c => c.TenantId == CurrentTenantId);
         });
 
         builder.Entity<BrandSettings>(brand =>

@@ -71,22 +71,18 @@ public sealed class BackupJob
 
     public DockerConsistency? DockerConsistency => DockerConsistency.Restore(ConsistencyProject, ConsistencyMaxStopSeconds);
 
-    public bool AlertOnFailure { get; private set; } = true;
-
-    public bool AlertOnSuccess { get; private set; }
-
-    public bool AlertOnLate { get; private set; } = true;
-
-    /// <summary>People who receive the job's alerts (F36).</summary>
-    public IReadOnlyList<string> AlertRecipients { get; private set; } = [];
-
     /// <summary>Hours without success after which the job is late; null: a multiple of its period.</summary>
     public int? AlertLateAfterHours { get; private set; }
 
-    /// <summary>When the late alert was sent; null while the job is not late. Cleared by the next success.</summary>
+    /// <summary>When the job was found late (once per lateness); null while it is not. Cleared by the next success.</summary>
     public DateTimeOffset? LateNotifiedAt { get; private set; }
 
-    public JobAlerts Alerts => JobAlerts.Restore(AlertOnFailure, AlertOnSuccess, AlertOnLate, AlertRecipients, AlertLateAfterHours);
+    /// <summary>
+    /// How long without a success makes the job late: its own hours, or <paramref name="factor"/> periods. The e-mail
+    /// alerts themselves (F36) are rules of the notification engine owned by the job (phase 08).
+    /// </summary>
+    public TimeSpan LateAfter(TimeSpan period, int factor) =>
+        AlertLateAfterHours is { } hours ? TimeSpan.FromHours(hours) : period * factor;
 
     public JobHooks Hooks => JobHooks.Restore(PreHook, PostHook, ContinueOnPreHookFailure);
 
@@ -166,12 +162,7 @@ public sealed class BackupJob
         ContinueOnPreHookFailure = settings.Hooks.ContinueOnPreHookFailure;
         ConsistencyProject = settings.DockerConsistency?.Project;
         ConsistencyMaxStopSeconds = settings.DockerConsistency?.MaxStopSeconds ?? 0;
-        var alerts = settings.Alerts;
-        AlertOnFailure = alerts.OnFailure;
-        AlertOnSuccess = alerts.OnSuccess;
-        AlertOnLate = alerts.OnLate;
-        AlertRecipients = alerts.Recipients;
-        AlertLateAfterHours = alerts.LateAfterHours;
+        AlertLateAfterHours = settings.Alerts.LateAfterHours;
         UpdatedAt = now.ToUniversalTime();
     }
 

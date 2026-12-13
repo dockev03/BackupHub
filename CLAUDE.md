@@ -24,6 +24,7 @@ Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque
 | `docs/DEPLOYMENT.md` | Docker Compose serveur, installation des agents |
 | `docs/FEATURES.md` | Catalogue des fonctionnalités retenues et phase cible |
 | `docs/DATABASES.md` | Sauvegarde et restauration des bases de données |
+| `docs/NOTIFICATIONS.md` | Canaux, règles, format du webhook, file d'envoi |
 | `docs/WHITE-LABEL.md` | Marque blanche : ce qui est personnalisable et comment |
 | `docs/WINDOWS-CLIENT.md` | Client Windows de barre des tâches et installeur |
 | `docs/MACOS-CLIENT.md` | Agent et client de barre de menus macOS |

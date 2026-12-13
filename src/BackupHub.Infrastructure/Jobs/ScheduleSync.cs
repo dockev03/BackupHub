@@ -113,7 +113,8 @@ internal sealed partial class ScheduleSync(
             var now = timeProvider.GetUtcNow();
             request = new SyncScheduleRequest(
                 revision,
-                [.. jobs.Select(j => JobMapping.ToDto(j, cron, now))],
+                // The agent never sees the alerts: the server alone notifies.
+                [.. jobs.Select(j => JobMapping.ToDto(j, Notifications.JobAlertRules.Dto(null, j.AlertLateAfterHours), cron, now))],
                 [.. instances.Select(DatabaseInstanceDto.From)])
             {
                 MinimumRetentionDays = minimumDays,

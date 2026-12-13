@@ -69,8 +69,13 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 07b-2 | Test de restauration automatique (F23) : `VerifyRestore`, rapport téléchargeable | M | Fait |
 | 07b-3 | Protection contre la suppression (F26) : âge minimal sur toute rétention, `DeletionRequest` différée, TOTP | M | Fait |
 | 07b-4 | Front : santé et contrôles des dépôts, tests de restauration, suppressions et protection ; E2E, `v0.7.0` | M | Fait |
-| 08a | Canaux (F30, F31), règles, reprise des alertes e-mail par tâche | M | À faire |
-| 08b | Modèles (W03), rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
+| 08a-1 | Moteur de notifications, canal e-mail, reprise des alertes e-mail par tâche (F36 devient des règles du job), journal d'envoi | M | Fait |
+| 08a-2 | Canaux HTTP (F30, F31) : webhook, Discord, Slack, Telegram, ntfy, Uptime Kuma, Healthchecks ; bornes S12 ; test d'envoi | M | Fait |
+| 08a-3 | Événements surveillés (agent hors ligne, certificat, espace, intégrité, test de restauration, suppression), filtres, anti-rafale, reprise | M | Fait |
+| 08a-4 | Front : canaux, règles, journal d'envoi ; E2E | M | À faire |
+| 08b-1 | Modèles (W03) : éditeur, aperçu, réinitialisation | M | À faire |
+| 08b-2 | Rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
+| 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | À faire |
 | 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | À faire |
 | 09b | Client de barre des tâches Avalonia | L | À faire |
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | À faire |

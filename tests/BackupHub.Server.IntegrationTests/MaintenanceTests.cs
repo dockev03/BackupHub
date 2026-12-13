@@ -66,6 +66,22 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
         await EventuallyAsync(async () => (await IntegrityListAsync(setup)).Single().GetProperty("initialized").GetBoolean());
     }
 
+    /// <summary>A webhook rule per event: what the maintenance announces is queued for it (phase 08).</summary>
+    private static async Task WatchAsync(Setup setup, params string[] events)
+    {
+        using var channel = await setup.Admin.PostAsync("/api/v1/notifications/channels", new { type = "webhook", name = "Maintenance", url = "https://hooks.example.test/maintenance" });
+        channel.StatusCode.Should().Be(HttpStatusCode.Created);
+        var channelId = (await JsonOf(channel)).GetProperty("id").GetGuid();
+        foreach (var notificationEvent in events)
+        {
+            using var rule = await setup.Admin.PostAsync("/api/v1/notifications/rules", new { @event = notificationEvent, channelId });
+            rule.StatusCode.Should().Be(HttpStatusCode.Created);
+        }
+    }
+
+    private static async Task<List<string>> NotifiedAsync(Setup setup) =>
+        [.. (await JsonOf(await setup.Admin.GetAsync("/api/v1/notifications/deliveries"))).EnumerateArray().Select(d => d.GetProperty("event").GetString()!)];
+
     private static long Now() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
     private static async Task<List<JsonElement>> IntegrityListAsync(Setup setup) =>
@@ -126,6 +142,7 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
     {
         await using var setup = await ArrangeAsync(postgres);
         await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        await WatchAsync(setup, "integrityFailed");
         var repositoryId = (await IntegrityListAsync(setup)).Single().GetProperty("repositoryId").GetGuid();
         var checksUrl = $"/api/v1/repositories/{repositoryId}/integrity/checks";
 
@@ -183,6 +200,7 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
         var finished = (await AuditAsync(setup.Factory, AuditAction.IntegrityCheckFinished)).Should().ContainSingle().Subject;
         finished.Success.Should().BeFalse("a damaged repository is a failure to look at");
         finished.GetDetails()["damaged"].Should().Be("true");
+        await EventuallyAsync(async () => (await NotifiedAsync(setup)).SequenceEqual(["integrityFailed"]));
         setup.Factory.Logs.AllMessages.Should().NotContain(m => m.Contains(secrets.ResticPassword, StringComparison.Ordinal));
     }
 
@@ -258,6 +276,7 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
         await using var setup = await ArrangeAsync(postgres);
         await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
         await InitializeAsync(setup, agent);
+        await WatchAsync(setup, "restoreTestFailed");
         var url = $"/api/v1/jobs/{setup.JobId}/restore-tests";
 
         using (var saved = await setup.Admin.SendAsync(HttpMethod.Put, $"{url}/settings", new { enabled = true, intervalDays = 30, sampleSize = 3 }))
@@ -315,6 +334,7 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
         dashboard.GetProperty("attention").EnumerateArray()
             .Should().Contain(a => a.GetProperty("kind").GetString() == "restoreTestFailed" && a.GetProperty("jobId").GetGuid() == setup.JobId);
         (await AuditAsync(setup.Factory, AuditAction.RestoreTestFinished)).Select(e => e.Success).Should().Equal(true, false);
+        await EventuallyAsync(async () => (await NotifiedAsync(setup)).SequenceEqual(["restoreTestFailed"]));
     }
 
     [Fact]
@@ -322,6 +342,7 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
     {
         await using var setup = await ArrangeAsync(postgres);
         await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        await WatchAsync(setup, "deletionRequested");
         var url = $"/api/v1/jobs/{setup.JobId}/deletion-requests";
         var key = setup.User.AuthenticatorKey!;
 
@@ -415,6 +436,8 @@ public sealed class MaintenanceTests(PostgresFixture postgres)
         (await AuditAsync(setup.Factory, AuditAction.SnapshotDeletionCancelled)).Should().ContainSingle(e => e.Success);
         (await AuditAsync(setup.Factory, AuditAction.SnapshotDeletionSent)).Should().ContainSingle(e => e.Success);
         (await AuditAsync(setup.Factory, AuditAction.SnapshotDeletionFinished)).Should().ContainSingle(e => e.Success);
+        // Two requests of one job within the default minimal delay: one notification.
+        (await NotifiedAsync(setup)).Should().Equal("deletionRequested");
     }
 
     [Fact]

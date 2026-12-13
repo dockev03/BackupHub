@@ -22,13 +22,61 @@
       "status": "Rétabli",
       "subject": "[{{ productName }}] Sauvegarde « {{ job }} » rétablie",
       "title": "Sauvegarde rétablie",
-      "intro": "La sauvegarde « {{ job }} » (agent {{ agent }}) a de nouveau réussi après un retard."
+      "intro": "La sauvegarde « {{ job }} » (agent {{ agent }}) a de nouveau réussi après {{ after }}."
     },
     "test": {
       "status": "Test",
       "subject": "[{{ productName }}] E-mail de test",
       "title": "E-mail de test",
       "intro": "Si vous lisez ce message, l'envoi d'e-mails de {{ productName }} fonctionne."
+    },
+    "channelTest": {
+      "status": "Test",
+      "subject": "[{{ productName }}] Notification de test",
+      "title": "Notification de test",
+      "intro": "Si vous lisez ce message, le canal « {{ channel }} » de {{ productName }} fonctionne."
+    },
+    "agentOffline": {
+      "status": "Hors ligne",
+      "subject": "[{{ productName }}] Agent {{ agent }} hors ligne",
+      "title": "Agent hors ligne",
+      "intro": "L'agent {{ agent }} ne s'est pas manifesté depuis plus de {{ delay }}. Il est peut-être éteint ou injoignable."
+    },
+    "agentOnline": {
+      "status": "En ligne",
+      "subject": "[{{ productName }}] Agent {{ agent }} de nouveau en ligne",
+      "title": "Agent de nouveau en ligne",
+      "intro": "L'agent {{ agent }} est de nouveau connecté."
+    },
+    "certificateExpiring": {
+      "status": "Certificat",
+      "subject": "[{{ productName }}] Certificat de l'agent {{ agent }} bientôt expiré",
+      "title": "Certificat bientôt expiré",
+      "intro": "Le certificat de l'agent {{ agent }} expire le {{ expires }} et n'a pas encore été renouvelé. L'agent le renouvelle seul lorsqu'il est connecté."
+    },
+    "quotaNearlyFull": {
+      "status": "Espace",
+      "subject": "[{{ productName }}] Destination « {{ destination }} » presque pleine",
+      "title": "Espace presque plein",
+      "intro": "Le compte de la destination « {{ destination }} » est utilisé à {{ percent }} % (seuil : {{ threshold }} %)."
+    },
+    "integrityFailed": {
+      "status": "Intégrité",
+      "subject": "[{{ productName }}] Contrôle d'intégrité en échec (« {{ job }} »)",
+      "title": "Contrôle d'intégrité en échec",
+      "intro": "Le contrôle d'intégrité du dépôt de « {{ job }} » (agent {{ agent }}) a trouvé un problème ou n'a pas pu aboutir."
+    },
+    "restoreTestFailed": {
+      "status": "Test de restauration",
+      "subject": "[{{ productName }}] Test de restauration en échec (« {{ job }} »)",
+      "title": "Test de restauration en échec",
+      "intro": "Le test de restauration de « {{ job }} » (agent {{ agent }}) a trouvé une différence ou n'a pas pu aboutir."
+    },
+    "deletionRequested": {
+      "status": "Suppression",
+      "subject": "[{{ productName }}] Suppression de snapshots demandée (« {{ job }} »)",
+      "title": "Suppression de snapshots demandée",
+      "intro": "Une suppression de {{ snapshots }} snapshot(s) de « {{ job }} » (agent {{ agent }}) a été demandée. Elle peut être annulée jusqu'au {{ effectiveAt }}."
     }
   },
   "labels": {
@@ -42,7 +90,29 @@
     "error": "Erreur",
     "lastSuccess": "Dernier succès",
     "lateAfter": "Délai toléré",
-    "open": "Ouvrir dans {{ productName }}"
+    "open": "Ouvrir dans {{ productName }}",
+    "lastSeen": "Dernier contact",
+    "expires": "Expiration",
+    "destination": "Destination",
+    "used": "Utilisé",
+    "threshold": "Seuil",
+    "snapshots": "Snapshots",
+    "effectiveAt": "Suppression le",
+    "message": "Message"
   },
-  "units": { "minute": "min", "hour": "h", "day": "j", "second": "s", "never": "jamais" }
+  "units": {
+    "minute": "min",
+    "hour": "h",
+    "day": "j",
+    "second": "s",
+    "never": "jamais"
+  },
+  "grouped": {
+    "subject": "[{{ productName }}] {{ count }} × {{ title }}",
+    "intro": "{{ count }} notifications de ce type sont regroupées dans ce message."
+  },
+  "recoveredFrom": {
+    "failure": "un échec",
+    "late": "un retard"
+  }
 }
