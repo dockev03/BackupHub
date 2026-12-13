@@ -1596,13 +1596,13 @@ test('templates, weekly report and anomalies: a modified template with its previ
 
     await page.getByRole('button', { name: 'Ajouter une règle' }).click()
     const reportRule = page.getByRole('dialog', { name: 'Nouvelle règle' })
-    await reportRule.getByLabel('Nom', { exact: true }).fill('Rapport E2E')
+    await reportRule.getByLabel('Nom', { exact: true }).fill('Envoi du rapport')
     await reportRule.getByLabel('Canal').selectOption({ label: 'Receveur rapport (Webhook)' })
     await reportRule.getByLabel('Événement').selectOption('weeklyReport')
     // The report covers the whole instance: no filter to choose.
     await expect(reportRule.getByText('Ce que la règle surveille')).toHaveCount(0)
     await reportRule.getByRole('button', { name: 'Enregistrer' }).click()
-    await expect(page.getByTestId('rule').filter({ hasText: 'Rapport E2E' })).toContainText(
+    await expect(page.getByTestId('rule').filter({ hasText: 'Envoi du rapport' })).toContainText(
       'Rapport hebdomadaire',
     )
 
@@ -1660,6 +1660,7 @@ test('templates, weekly report and anomalies: a modified template with its previ
     // The report: its schedule and the anomaly factor, then a send right away.
     await page.getByRole('button', { name: 'Notifications', exact: true }).click()
     await page.getByRole('tab', { name: 'Rapport et anomalies' }).click()
+    const nextBefore = await page.getByTestId('report-next').innerText()
     await page.getByLabel('Jour d’envoi').selectOption('friday')
     await page.getByLabel('Heure d’envoi').selectOption('18')
     await page.getByLabel('Facteur d’anomalie').fill('1')
@@ -1669,7 +1670,8 @@ test('templates, weekly report and anomalies: a modified template with its previ
     await page.getByRole('button', { name: 'Enregistrer' }).click()
     await expect(page.getByText('Réglages enregistrés. Rien n’est envoyé tout de suite.')).toBeVisible()
     await expect(page.getByLabel('Jour d’envoi')).toHaveValue('friday')
-    await expect(page.getByTestId('report-next')).toContainText('18:00')
+    // Friday 18:00 in Paris is never the Monday 08:00 of before (the display follows the browser's time zone).
+    await expect(page.getByTestId('report-next')).not.toHaveText(nextBefore)
     await page.getByRole('button', { name: 'Envoyer le rapport maintenant' }).click()
     await expect(page.getByText(/^Rapport mis en file d’envoi/)).toBeVisible()
     await shot('rapport-1-reglages')
@@ -1684,12 +1686,14 @@ test('templates, weekly report and anomalies: a modified template with its previ
     const report = (
       receiver.received.find((m) => (m.body as { event?: string } | null)?.event === 'weeklyReport')
         ?.body as {
-        report: { totals: { runsSucceeded: number; anomalies: number }; actions: { type: string }[] }
+        items: {
+          report: { totals: { runsSucceeded: number; anomalies: number }; actions: { kind: string }[] }
+        }[]
       }
-    ).report
-    expect(report.totals.runsSucceeded).toBeGreaterThanOrEqual(6)
-    expect(report.totals.anomalies).toBeGreaterThanOrEqual(1)
-    expect(report.actions.map((a) => a.type)).toContain('checkAnomaly')
+    ).items[0]?.report
+    expect(report?.totals.runsSucceeded).toBeGreaterThanOrEqual(6)
+    expect(report?.totals.anomalies).toBeGreaterThanOrEqual(1)
+    expect(report?.actions.map((a) => a.kind)).toContain('checkAnomaly')
 
     // Templates: the preview follows what is typed, an invalid template is refused in the server's words.
     await page.getByRole('tab', { name: 'Modèles' }).click()
@@ -1724,7 +1728,7 @@ test('templates, weekly report and anomalies: a modified template with its previ
       .click()
     await expect(entry).not.toContainText('Modifié')
     await expect(templateEditor.getByLabel('Corps HTML')).not.toHaveValue(/Alerte E2E/)
-    await expect(templateEditor.getByText('Modèle par défaut')).toBeVisible()
+    await expect(templateEditor.getByText('Modèle par défaut', { exact: true })).toBeVisible()
 
     // The messages of a chat channel have one text only.
     await page.getByLabel('Type de canal').selectOption('text')
@@ -1765,7 +1769,7 @@ test('templates, weekly report and anomalies: a modified template with its previ
     // Clean up: the rules, then the channel.
     await page.getByRole('button', { name: 'Notifications', exact: true }).click()
     await page.getByRole('tab', { name: 'Règles' }).click()
-    for (const name of ['Anomalies E2E', 'Rapport E2E']) {
+    for (const name of ['Anomalies E2E', 'Envoi du rapport']) {
       await page
         .getByTestId('rule')
         .filter({ hasText: name })
