@@ -159,6 +159,12 @@ export function createFakeTools(): {
   rclone: string
   setDuration: (seconds: number) => void
   holdRestore: (on: boolean) => void
+  /** The repository does not exist until the agent runs `init` (a first run, which marks it initialized). */
+  missingRepository: (on: boolean) => void
+  /** `check` finds errors and a broken pack while on. */
+  corruptRepository: (on: boolean) => void
+  /** Two more snapshots, one old enough to be deleted and one that never is. */
+  extraSnapshots: (on: boolean) => void
 } {
   const dir = mkdtempSync(join(tmpdir(), 'e2e-tools-'))
   const restic = join(dir, 'restic')
@@ -166,6 +172,12 @@ export function createFakeTools(): {
   const durationFile = join(dir, 'duration')
   const holdFile = join(dir, 'restore-hold')
   const jobTagFile = join(dir, 'job-tag')
+  const corruptFile = join(dir, 'corrupt')
+  const extraFile = join(dir, 'extra')
+  const missingFile = join(dir, 'no-repository')
+  writeFileSync(missingFile, '0\n')
+  writeFileSync(corruptFile, '0\n')
+  writeFileSync(extraFile, '0\n')
   writeFileSync(durationFile, '2\n')
   writeFileSync(holdFile, '0\n')
   writeFileSync(jobTagFile, 'bh-job:unknown\n')
@@ -173,7 +185,8 @@ export function createFakeTools(): {
   writeFileSync(rclone, '#!/bin/sh\necho "rclone v1.70.0"\nexit 0\n')
   for (const path of [restic, rclone]) chmodSync(path, 0o755)
   chmodSync(dir, 0o755)
-  for (const path of [durationFile, holdFile, jobTagFile]) chmodSync(path, 0o666)
+  for (const path of [durationFile, holdFile, jobTagFile, corruptFile, extraFile, missingFile])
+    chmodSync(path, 0o666)
   return {
     restic,
     rclone,
@@ -182,6 +195,15 @@ export function createFakeTools(): {
     },
     holdRestore: (on) => {
       writeFileSync(holdFile, on ? '1\n' : '0\n')
+    },
+    missingRepository: (on) => {
+      writeFileSync(missingFile, on ? '1\n' : '0\n')
+    },
+    corruptRepository: (on) => {
+      writeFileSync(corruptFile, on ? '1\n' : '0\n')
+    },
+    extraSnapshots: (on) => {
+      writeFileSync(extraFile, on ? '1\n' : '0\n')
     },
   }
 }
