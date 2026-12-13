@@ -200,7 +200,7 @@ internal sealed partial class NotificationRenderer(
         var units = messages.Units;
 
         var first = items[0];
-        var scope = Scope(first, document.ProductName, channelName, messages, comma);
+        var scope = await ScopeAsync(first, document.ProductName, channelName, messages, comma);
         var title = await RenderTextAsync(text.Title, scope);
         string subject;
         string intro;
@@ -210,6 +210,10 @@ internal sealed partial class NotificationRenderer(
             subject = await RenderTextAsync(text.Subject, scope);
             intro = await RenderTextAsync(text.Intro, scope);
             AddRows(rows, notificationEvent, first, labels, units, comma);
+            if (notificationEvent == NotificationEvent.WeeklyReport && first.Report is { } report)
+            {
+                await AddReportRowsAsync(rows, report, messages, comma);
+            }
         }
         else
         {
@@ -226,7 +230,7 @@ internal sealed partial class NotificationRenderer(
                 rows.Add(new MailRow
                 {
                     Label = item.JobName ?? item.AgentName ?? item.DestinationName ?? "-",
-                    Value = await RenderTextAsync(text.Intro, Scope(item, document.ProductName, channelName, messages, comma)),
+                    Value = await RenderTextAsync(text.Intro, await ScopeAsync(item, document.ProductName, channelName, messages, comma)),
                 });
             }
         }
@@ -247,14 +251,14 @@ internal sealed partial class NotificationRenderer(
             {
                 NotificationEvent.RunFailed or NotificationEvent.IntegrityFailed or NotificationEvent.RestoreTestFailed or NotificationEvent.AgentOffline => Danger,
                 NotificationEvent.RunSucceeded or NotificationEvent.Recovered or NotificationEvent.AgentOnline => Success,
-                NotificationEvent.JobLate or NotificationEvent.CertificateExpiring or NotificationEvent.QuotaNearlyFull or NotificationEvent.DeletionRequested => Warning,
+                NotificationEvent.JobLate or NotificationEvent.CertificateExpiring or NotificationEvent.QuotaNearlyFull or NotificationEvent.DeletionRequested or NotificationEvent.Anomaly => Warning,
                 _ => Neutral,
             },
             Severity = notificationEvent switch
             {
                 NotificationEvent.RunFailed or NotificationEvent.IntegrityFailed or NotificationEvent.RestoreTestFailed or NotificationEvent.AgentOffline => "danger",
                 NotificationEvent.RunSucceeded or NotificationEvent.Recovered or NotificationEvent.AgentOnline => "success",
-                NotificationEvent.JobLate or NotificationEvent.CertificateExpiring or NotificationEvent.QuotaNearlyFull or NotificationEvent.DeletionRequested => "warning",
+                NotificationEvent.JobLate or NotificationEvent.CertificateExpiring or NotificationEvent.QuotaNearlyFull or NotificationEvent.DeletionRequested or NotificationEvent.Anomaly => "warning",
                 _ => "info",
             },
             Title = title,
@@ -293,6 +297,15 @@ internal sealed partial class NotificationRenderer(
             Snapshots = Number(model.SnapshotCount),
             EffectiveAt = Time(model.EffectiveAt),
             RecoveredFrom = model.RecoveredFrom is null ? string.Empty : messages.RecoveredFrom[model.RecoveredFrom == NotificationEvent.JobLate ? "late" : "failure"],
+            Metric = model.AnomalyMetric switch
+            {
+                AnomalyMetric.DataAdded => "dataAdded",
+                AnomalyMetric.Duration => "duration",
+                _ => string.Empty,
+            },
+            Value = model.AnomalyMetric is { } metric ? FormatMetric(metric, model.AnomalyValue ?? 0, units, comma) : string.Empty,
+            Usual = model.AnomalyMetric is { } usualMetric ? FormatMetric(usualMetric, model.AnomalyUsual ?? 0, units, comma) : string.Empty,
+            Ratio = model.AnomalyRatio is { } ratio ? FormatNumber(ratio, comma) : string.Empty,
         };
     }
 
@@ -326,13 +339,42 @@ internal sealed partial class NotificationRenderer(
             SnapshotCount = 3,
             EffectiveAt = finished.AddHours(24),
             RecoveredFrom = notificationEvent == NotificationEvent.Recovered ? NotificationEvent.RunFailed : null,
+            AnomalyMetric = notificationEvent == NotificationEvent.Anomaly ? Domain.Notifications.AnomalyMetric.DataAdded : null,
+            AnomalyValue = notificationEvent == NotificationEvent.Anomaly ? 1400L * 1024 * 1024 : null,
+            AnomalyUsual = notificationEvent == NotificationEvent.Anomaly ? 100L * 1024 * 1024 : null,
+            AnomalyRatio = notificationEvent == NotificationEvent.Anomaly ? 14 : null,
+            Report = notificationEvent == NotificationEvent.WeeklyReport ? SampleReport(finished) : null,
         };
     }
 
-    private static Dictionary<string, string> Scope(NotificationModel model, string productName, string? channelName, Messages messages, bool comma)
+    private static WeeklyReport SampleReport(DateTimeOffset end)
+    {
+        var agentId = new Guid("0194a1c2-0000-7000-8000-000000000003");
+        var jobId = new Guid("0194a1c2-0000-7000-8000-000000000001");
+        return new WeeklyReport(
+            end.AddDays(-7),
+            end,
+            new ReportTotals(2, 3, 19, 2, 2100L * 1024 * 1024, 1),
+            [new ReportAgent(agentId, "vps-01", true, end, 2, 14, 0), new ReportAgent(Guid.Empty, "nas", false, end.AddDays(-2), 1, 5, 2)],
+            [
+                new ReportJob(jobId, "Documents", "vps-01", true, 7, 0, 1600L * 1024 * 1024, end.AddHours(-6), false),
+                new ReportJob(Guid.Empty, "Mails", "vps-01", true, 7, 0, 300L * 1024 * 1024, end.AddHours(-2), false),
+                new ReportJob(Guid.Empty, "Photos", "nas", true, 5, 2, 200L * 1024 * 1024, end.AddDays(-2), true),
+            ],
+            [new ReportDestination(new Guid("0194a1c2-0000-7000-8000-000000000004"), "Google Drive", 48L * 1024 * 1024 * 1024, 91)],
+            [new ReportAnomaly(jobId, "Documents", Domain.Notifications.AnomalyMetric.DataAdded, 1400L * 1024 * 1024, 100L * 1024 * 1024, 14, end.AddDays(-3))],
+            [
+                new ReportAction(ReportActionKind.AgentOffline, "nas"),
+                new ReportAction(ReportActionKind.JobLate, "Photos"),
+                new ReportAction(ReportActionKind.QuotaNearlyFull, "Google Drive"),
+                new ReportAction(ReportActionKind.CheckAnomaly, "Documents"),
+            ]);
+    }
+
+    private static async Task<Dictionary<string, string>> ScopeAsync(NotificationModel model, string productName, string? channelName, Messages messages, bool comma)
     {
         var units = messages.Units;
-        return new Dictionary<string, string>(StringComparer.Ordinal)
+        var scope = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["productName"] = productName,
             ["channel"] = channelName ?? string.Empty,
@@ -347,7 +389,133 @@ internal sealed partial class NotificationRenderer(
             ["snapshots"] = model.SnapshotCount?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
             ["after"] = messages.RecoveredFrom[model.RecoveredFrom == NotificationEvent.JobLate ? "late" : "failure"],
         };
+        if (model.AnomalyMetric is { } metric)
+        {
+            scope["detail"] = await AnomalyDetailAsync(metric, model.AnomalyValue ?? 0, model.AnomalyUsual ?? 0, model.AnomalyRatio, messages, comma);
+        }
+
+        if (model.Report is { } report)
+        {
+            scope["start"] = FormatTime(report.PeriodStart);
+            scope["end"] = FormatTime(report.PeriodEnd);
+            scope["succeeded"] = report.Totals.RunsSucceeded.ToString(CultureInfo.InvariantCulture);
+            scope["failed"] = report.Totals.RunsFailed.ToString(CultureInfo.InvariantCulture);
+            scope["added"] = FormatBytes(report.Totals.DataAddedBytes, comma);
+            scope["anomalies"] = report.Totals.Anomalies.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return scope;
     }
+
+    /// <summary>« volume added 15 times the usual (1.5 GiB for about 100 MiB), check... » (F35).</summary>
+    private static Task<string> AnomalyDetailAsync(AnomalyMetric metric, long value, long usual, double? ratio, Messages messages, bool comma)
+    {
+        var key = metric == AnomalyMetric.Duration ? "duration" : ratio is null ? "dataAddedFromZero" : "dataAdded";
+        return RenderTextAsync(messages.Anomaly[key], new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["ratio"] = ratio is { } times ? FormatNumber(times, comma) : string.Empty,
+            ["value"] = FormatMetric(metric, value, messages.Units, comma),
+            ["usual"] = FormatMetric(metric, usual, messages.Units, comma),
+        });
+    }
+
+    private static string FormatMetric(AnomalyMetric metric, long value, Dictionary<string, string> units, bool comma) =>
+        metric == AnomalyMetric.Duration ? FormatSpan(TimeSpan.FromMilliseconds(value), units) : FormatBytes(value, comma);
+
+    private static string FormatNumber(double value, bool comma)
+    {
+        var text = value.ToString("0.#", CultureInfo.InvariantCulture);
+        return comma ? text.Replace('.', ',') : text;
+    }
+
+    /// <summary>The weekly report as rows (F33): totals, agents, jobs, destinations, anomalies, then the actions.</summary>
+    private static async Task AddReportRowsAsync(List<MailRow> rows, WeeklyReport report, Messages messages, bool comma)
+    {
+        var labels = messages.Labels;
+        var text = messages.Report;
+        var units = messages.Units;
+        rows.Add(new MailRow { Label = labels["period"], Value = $"{FormatTime(report.PeriodStart)} - {FormatTime(report.PeriodEnd)}" });
+        rows.Add(new MailRow { Label = labels["succeededCount"], Value = report.Totals.RunsSucceeded.ToString(CultureInfo.InvariantCulture) });
+        rows.Add(new MailRow { Label = labels["failedCount"], Value = report.Totals.RunsFailed.ToString(CultureInfo.InvariantCulture) });
+        rows.Add(new MailRow { Label = labels["addedTotal"], Value = FormatBytes(report.Totals.DataAddedBytes, comma) });
+        rows.Add(new MailRow { Label = labels["anomalyCount"], Value = report.Totals.Anomalies.ToString(CultureInfo.InvariantCulture) });
+        foreach (var agent in report.Agents)
+        {
+            rows.Add(new MailRow
+            {
+                Label = await RenderTextAsync(text.AgentLabel, new() { ["name"] = agent.Name }),
+                Value = await RenderTextAsync(agent.Online ? text.AgentOnline : text.AgentOffline, new()
+                {
+                    ["seen"] = agent.LastSeenAt is { } seen ? FormatTime(seen) : units["never"],
+                    ["jobs"] = agent.Jobs.ToString(CultureInfo.InvariantCulture),
+                    ["succeeded"] = agent.RunsSucceeded.ToString(CultureInfo.InvariantCulture),
+                    ["failed"] = agent.RunsFailed.ToString(CultureInfo.InvariantCulture),
+                }),
+            });
+        }
+
+        foreach (var job in report.Jobs)
+        {
+            var state = !job.Enabled ? text.Disabled : job.Late ? text.Late : string.Empty;
+            rows.Add(new MailRow
+            {
+                Label = await RenderTextAsync(text.JobLabel, new() { ["name"] = job.Name, ["agent"] = job.AgentName }),
+                Value = await RenderTextAsync(text.Job, new()
+                {
+                    ["succeeded"] = job.RunsSucceeded.ToString(CultureInfo.InvariantCulture),
+                    ["failed"] = job.RunsFailed.ToString(CultureInfo.InvariantCulture),
+                    ["added"] = FormatBytes(job.DataAddedBytes, comma),
+                    ["lastSuccess"] = job.LastSuccessAt is { } last ? FormatTime(last) : units["never"],
+                    ["state"] = state,
+                }),
+            });
+        }
+
+        foreach (var destination in report.Destinations)
+        {
+            rows.Add(new MailRow
+            {
+                Label = destination.Name,
+                Value = await RenderTextAsync(destination.UsedPercent is null ? text.DestinationNoQuota : text.Destination, new()
+                {
+                    ["stored"] = FormatBytes(destination.StoredBytes, comma),
+                    ["percent"] = destination.UsedPercent?.ToString(CultureInfo.InvariantCulture) ?? string.Empty,
+                }),
+            });
+        }
+
+        foreach (var anomaly in report.Anomalies)
+        {
+            rows.Add(new MailRow
+            {
+                Label = await RenderTextAsync(text.AnomalyLabel, new() { ["job"] = anomaly.JobName }),
+                Value = await AnomalyDetailAsync(anomaly.Metric, anomaly.Value, anomaly.Usual, anomaly.Ratio, messages, comma),
+            });
+        }
+
+        if (report.Actions.Count == 0)
+        {
+            rows.Add(new MailRow { Label = text.ActionLabel, Value = text.NoAction });
+        }
+
+        foreach (var action in report.Actions)
+        {
+            rows.Add(new MailRow
+            {
+                Label = text.ActionLabel,
+                Value = await RenderTextAsync(text.Actions[ActionKey(action.Kind)], new() { ["subject"] = action.Subject }),
+            });
+        }
+    }
+
+    private static string ActionKey(ReportActionKind kind) => kind switch
+    {
+        ReportActionKind.AgentOffline => "agentOffline",
+        ReportActionKind.JobFailing => "jobFailing",
+        ReportActionKind.JobLate => "jobLate",
+        ReportActionKind.QuotaNearlyFull => "quotaNearlyFull",
+        _ => "checkAnomaly",
+    };
 
     private static void AddRows(List<MailRow> rows, NotificationEvent notificationEvent, NotificationModel model, Dictionary<string, string> labels, Dictionary<string, string> units, bool comma)
     {
@@ -379,6 +547,20 @@ internal sealed partial class NotificationRenderer(
                 Add("agent", model.AgentName);
                 Add("snapshots", model.SnapshotCount?.ToString(CultureInfo.InvariantCulture));
                 Add("effectiveAt", model.EffectiveAt is { } effective ? FormatTime(effective) : null);
+                return;
+            case NotificationEvent.Anomaly:
+                Add("job", model.JobName);
+                Add("agent", model.AgentName);
+                Add("finished", model.FinishedAt is { } at ? FormatTime(at) : null);
+                if (model.AnomalyMetric is { } metric)
+                {
+                    Add("value", FormatMetric(metric, model.AnomalyValue ?? 0, units, comma));
+                    Add("usual", FormatMetric(metric, model.AnomalyUsual ?? 0, units, comma));
+                }
+
+                return;
+            case NotificationEvent.WeeklyReport:
+                // Written by AddReportRowsAsync.
                 return;
             case NotificationEvent.IntegrityFailed or NotificationEvent.RestoreTestFailed:
                 Add("job", model.JobName);
@@ -426,6 +608,9 @@ internal sealed partial class NotificationRenderer(
             NotificationEvent.DeletionRequested when single && model.JobId is { } jobId => $"jobs/{jobId:D}?tab=deletions",
             NotificationEvent.RestoreTestFailed or NotificationEvent.DeletionRequested => "jobs",
             NotificationEvent.Test => null,
+            NotificationEvent.Anomaly when single && model.JobId is { } jobId => $"jobs/{jobId:D}",
+            NotificationEvent.Anomaly => "jobs",
+            NotificationEvent.WeeklyReport => string.Empty,
             _ when single && model.JobId is { } jobId => $"runs?job={jobId:D}" + (model.RunId is { } runId ? $"&run={runId:D}" : string.Empty),
             _ => "runs",
         };
@@ -556,7 +741,24 @@ internal sealed partial class NotificationRenderer(
         GroupedText Grouped,
         Dictionary<string, string> Labels,
         Dictionary<string, string> Units,
-        Dictionary<string, string> RecoveredFrom);
+        Dictionary<string, string> RecoveredFrom,
+        Dictionary<string, string> Anomaly,
+        ReportText Report);
+
+    private sealed record ReportText(
+        string AgentLabel,
+        string AgentOnline,
+        string AgentOffline,
+        string JobLabel,
+        string Job,
+        string Late,
+        string Disabled,
+        string Destination,
+        string DestinationNoQuota,
+        string AnomalyLabel,
+        string ActionLabel,
+        Dictionary<string, string> Actions,
+        string NoAction);
 
     private sealed record KindText(string Status, string Subject, string Title, string Intro);
 
@@ -662,4 +864,13 @@ internal sealed class TemplateItem
 
     /// <summary>For a recovery: « a failure » or « being late », in the message's language.</summary>
     public string RecoveredFrom { get; init; } = string.Empty;
+
+    /// <summary>For an anomaly: <c>dataAdded</c> or <c>duration</c>, the unusual value, the usual one and the ratio.</summary>
+    public string Metric { get; init; } = string.Empty;
+
+    public string Value { get; init; } = string.Empty;
+
+    public string Usual { get; init; } = string.Empty;
+
+    public string Ratio { get; init; } = string.Empty;
 }

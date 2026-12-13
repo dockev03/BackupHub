@@ -462,7 +462,9 @@
       "NotificationRuleUpdated": "Notification rule updated",
       "NotificationRuleDeleted": "Notification rule deleted",
       "NotificationTemplateUpdated": "Notification template changed",
-      "NotificationTemplateReset": "Notification template reset"
+      "NotificationTemplateReset": "Notification template reset",
+      "NotificationSettingsUpdated": "Notification settings changed",
+      "WeeklyReportRequested": "Weekly report requested"
     },
     "total_one": "{{count}} event"
   },

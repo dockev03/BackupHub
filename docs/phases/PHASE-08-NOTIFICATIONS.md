@@ -44,7 +44,7 @@ Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
 - **Conditions surveillées** (balayage toutes les `BackupHub:Notifications:SweepInterval`) : agent hors ligne (défaut 15 min, de 5 min à 7 jours), certificat courant de l'agent proche de sa fin (défaut 14 jours, 1 à 60), espace du compte de la destination (seuil de la règle, sinon celui du tenant). Chacune n'est signalée qu'une fois tant qu'elle dure.
 - **Anti-rafale** : délai minimal entre deux notifications identiques (règle, événement, sujet ; défaut 30 min, 0 à 1 440) et regroupement des notifications d'une rafale en un message (0 à 3 600 s, 20 éléments au plus).
 - **Uptime Kuma, Healthchecks** : une règle de monitor ne prend que `runSucceeded` ou `runFailed` et exactement un job ; ni délai, ni regroupement, ni reprise.
-- **Événements différés** : l'anomalie (F35) arrive avec 08b-2.
+- **Événements différés** : l'anomalie (F35) est arrivée avec 08b-2.
 
 ### Notes de réalisation (08a-4, front)
 
@@ -61,11 +61,18 @@ Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
 - `NotificationRenderer` devient *scoped* (il lit les modèles du tenant). Le texte des messages par défaut est inchangé (`MessageTemplateTests.TheDefaultChatTemplate_WritesTheSameTextAsBefore`).
 - L'éditeur (front) vient en 08b-3 ; seuls les libellés d'audit sont ajoutés au front.
 
+### Notes de réalisation (08b-2, rapport et anomalies)
+
+- Référence des anomalies recalculée à chaque run (20 derniers succès), pas de table de référence ; seules les anomalies sont gardées (`JobAnomaly`). Échelle bornée par un plancher (10 % de la médiane, 16 Mio, 60 s) pour qu'un historique très régulier ne donne pas de faux positif ; seuls les dépassements vers le haut comptent. Facteur réglable par tenant (2 à 20, défaut 5).
+- Rapport : réglages par tenant (jour, heure, fuseau IANA ; défaut lundi 8 h `Europe/Paris`), envoyé par le balayage des conditions, une fois par créneau, rattrapé 24 h au plus. Il passe par les règles (`weeklyReport`, sans filtre) : les canaux sont ceux des règles, pas un e-mail imposé. Envoi immédiat possible (`POST /api/v1/notifications/report/send`).
+- Deux nouveaux événements, `anomaly` et `weeklyReport`, avec leurs textes FR/EN et leurs modèles par défaut (W03). Détail des formats : `docs/NOTIFICATIONS.md`.
+- Le front (réglages, liste des anomalies, section du tableau de bord) vient en 08b-3 ; seuls les libellés d'audit sont ajoutés.
+
 ## Critères d'acceptation
 
 - [x] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test). Fait en 08a-2 : `NotificationTests` (serveur SMTP et récepteur HTTP factices).
 - [x] Un échec suivi d'un succès produit exactement une alerte et une notification de reprise. Fait en 08a-3 : `NotificationTests.AFailure_IsReportedOnce_WithinTheCooldown_ThenOneRecovery_WithoutItsSecrets`.
 - [x] Aucune donnée sensible dans les messages (tests sur le rendu). Fait en 08a-2 : `NotificationTextTests` et la charge webhook de `NotificationTests`.
 - [x] Modèles personnalisés appliqués ; aucune balise ne permet d'accéder à autre chose que le modèle de données fourni. Fait en 08b-1 : `MessageTemplateTests` (e-mail et messages Discord/Slack personnalisés, valeurs échappées en HTML, membres hors modèle vides, balises, plages, `raw`, filtres inconnus et dépassements refusés).
-- [ ] Rapport hebdomadaire exact sur un jeu de données de test.
-- [ ] Anomalie détectée sur un scénario simulé (volume x 15), pas de faux positif sur un historique stable.
+- [x] Rapport hebdomadaire exact sur un jeu de données de test. Fait en 08b-2 : `ReportAndAnomalyTests.TheWeeklyReport_IsExact_OnATestDataSet` (et envoi unique au créneau par les règles), `NotificationSettingsTests` (créneaux, changement d'heure).
+- [x] Anomalie détectée sur un scénario simulé (volume x 15), pas de faux positif sur un historique stable. Fait en 08b-2 : `AnomalyDetectorTests` et `ReportAndAnomalyTests.AVolumeFifteenTimesTheUsual_IsAnAnomaly_KeptAndNotified_AfterAStableHistoryWithout`.

@@ -53,10 +53,10 @@ Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où env
 }
 ```
 
-- `event` : `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `agentOnline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested`, `recovered`, `test`.
+- `event` : `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `agentOnline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested`, `anomaly`, `weeklyReport`, `recovered`, `test`.
 - `severity` : `danger`, `warning`, `success` ou `info`.
 - `productName`, `subject`, `title`, `message` suivent la marque et la langue de l'instance.
-- `items` : un élément par occurrence (plusieurs quand une rafale est regroupée, 20 au plus). Les champs absents sont omis. Champs possibles : `jobName`, `agentName`, `jobId`, `runId`, `agentId`, `startedAt`, `finishedAt`, `durationMs`, `dataAddedBytes`, `totalBytesProcessed`, `error`, `lastSuccessAt`, `lateAfterMinutes`, `lastSeenAt`, `expiresAt`, `destinationId`, `destinationName`, `usedPercent`, `thresholdPercent`, `operationId`, `snapshotCount`, `effectiveAt`, `recoveredFrom` (`RunFailed` ou `JobLate` pour une reprise).
+- `items` : un élément par occurrence (plusieurs quand une rafale est regroupée, 20 au plus). Les champs absents sont omis. Champs possibles : `jobName`, `agentName`, `jobId`, `runId`, `agentId`, `startedAt`, `finishedAt`, `durationMs`, `dataAddedBytes`, `totalBytesProcessed`, `error`, `lastSuccessAt`, `lateAfterMinutes`, `lastSeenAt`, `expiresAt`, `destinationId`, `destinationName`, `usedPercent`, `thresholdPercent`, `operationId`, `snapshotCount`, `effectiveAt`, `recoveredFrom` (`RunFailed` ou `JobLate` pour une reprise), `anomalyMetric` (`dataAdded` ou `duration`), `anomalyValue`, `anomalyUsual` (octets ou millisecondes), `anomalyRatio` (absent si l'habitude est nulle), `report` (rapport hebdomadaire, voir plus bas).
 - `error` est toujours **nettoyé** : caractères de contrôle retirés, identifiants d'URL, valeurs de `password=`, `token=`, `secret=`, `api_key=`, en-têtes `Authorization` et longues suites ressemblant à des clés remplacés par `***`, 300 caractères au plus.
 - Un champ ajouté plus tard ne change pas la version ; un champ retiré ou renommé la change.
 
@@ -64,7 +64,7 @@ Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où env
 
 | Champ | Rôle |
 |---|---|
-| `event` | `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested` |
+| `event` | `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested`, `anomaly`, `weeklyReport` (sans filtre : le rapport couvre tout le tenant) |
 | `channelId` | Canal d'envoi |
 | `filter` | `agentIds`, `groupIds` (groupes d'agents), `jobIds` ; vide = tout. Les listes se combinent (et) |
 | `recipients` | Canal e-mail seulement : remplace les destinataires du canal |
@@ -105,6 +105,21 @@ Le webhook garde son format versionné ci-dessus, Uptime Kuma et Healthchecks le
 - `PUT /templates/{event}/{locale}/{kind}` `{ subject?, html?, text }` : enregistre après vérification, sinon `400` avec l'erreur par champ (position comprise) ; audit `NotificationTemplateUpdated` ;
 - `DELETE /templates/{event}/{locale}/{kind}` : retour au modèle par défaut ; audit `NotificationTemplateReset` ;
 - `POST /templates/preview` `{ event, locale, kind, subject?, html?, text }` : rend une source non enregistrée sur des données d'exemple (job « Documents », agent « vps-01 »...) avec la marque en vigueur ; réponse `{ subject, html, text }` ou `400`.
+
+## Anomalies (F35)
+
+- À la fin de chaque sauvegarde réussie, le volume ajouté et la durée sont comparés aux 20 derniers runs réussis du job (5 au moins) : médiane et écart absolu médian (MAD).
+- Anomalie si la valeur dépasse `médiane + facteur x échelle`, avec `échelle = max(MAD, 10 % de la médiane, plancher)` ; plancher : 16 Mio pour le volume, 60 s pour la durée. Le plancher évite les faux positifs d'un historique très régulier. Seuls les écarts vers le haut comptent (un volume en baisse n'est pas suspect).
+- Facteur : réglage du tenant `anomalyFactor`, défaut 5, de 2 à 20.
+- Chaque anomalie est gardée (`JobAnomaly`, une par run et par mesure) et publiée comme événement `anomaly` (sévérité `warning`), un par run au plus. Message explicite : « volume ajouté 15 fois supérieur à l'habitude (1,5 GiB pour environ 100 MiB d'ordinaire), vérifier un éventuel chiffrement massif de fichiers ».
+- `GET /api/v1/anomalies?jobId=&limit=` (lecteurs et plus) : les plus récentes d'abord, 200 au plus.
+
+## Rapport hebdomadaire (F33)
+
+- Réglages du tenant : `GET`/`PUT /api/v1/notifications/settings` (administrateurs) : `reportDay` (`monday`...`sunday`, défaut `monday`), `reportHour` (0 à 23, défaut 8), `reportTimeZone` (IANA, défaut `Europe/Paris`), `anomalyFactor` ; la réponse donne aussi `lastReportAt` et `nextReportAt`. Changer l'horaire n'envoie rien tout de suite.
+- Le balayage des conditions envoie le rapport à l'heure prévue (heure locale, changement d'heure compris), une seule fois par créneau, et jusqu'à 24 h après si le serveur était arrêté. Il couvre les 7 jours précédant le créneau.
+- Le rapport passe par les règles : sans règle `weeklyReport` active, rien n'est envoyé. `POST /api/v1/notifications/report/send` l'envoie tout de suite sur les 7 derniers jours (`409 no_report_rule` sans règle), action journalisée.
+- Contenu (élément `report` du webhook) : `periodStart`, `periodEnd`, `totals` (`agents`, `jobs`, `runsSucceeded`, `runsFailed`, `dataAddedBytes`, `anomalies`), `agents`, `jobs` (succès, échecs, volume, dernier succès, retard), `destinations` (espace occupé, part du quota), `anomalies` de la période, `actions` recommandées (`agentOffline`, `jobFailing`, `jobLate`, `quotaNearlyFull`, `checkAnomaly`). 50 éléments au plus par liste.
 
 ## File d'envoi
 

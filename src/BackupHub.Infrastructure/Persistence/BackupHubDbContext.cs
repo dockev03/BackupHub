@@ -92,6 +92,10 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
 
+    public DbSet<JobAnomaly> JobAnomalies => Set<JobAnomaly>();
+
+    public DbSet<NotificationSettings> NotificationSettings => Set<NotificationSettings>();
+
     public DbSet<AlertThresholds> AlertThresholds => Set<AlertThresholds>();
 
     public DbSet<IntegrityCheck> IntegrityChecks => Set<IntegrityCheck>();
@@ -579,6 +583,33 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // At most one custom template per event, language and kind of channel.
             template.HasIndex(t => new { t.TenantId, t.Event, t.Locale, t.Kind }).IsUnique();
             template.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<JobAnomaly>(anomaly =>
+        {
+            anomaly.ToTable("JobAnomalies");
+            anomaly.HasKey(a => a.Id);
+            anomaly.Property(a => a.Id).ValueGeneratedNever();
+            anomaly.Property(a => a.Metric).HasConversion<string>().HasMaxLength(16);
+            // No key to the job nor the run: the history stays when the job is deleted. Agents are never deleted.
+            anomaly.HasOne<Agent>().WithMany().HasForeignKey(a => a.AgentId).OnDelete(DeleteBehavior.Restrict);
+            anomaly.HasOne<Tenant>().WithMany().HasForeignKey(a => a.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // One anomaly per run and figure, whatever the number of times the end of the run is handled.
+            anomaly.HasIndex(a => new { a.RunId, a.Metric }).IsUnique();
+            anomaly.HasIndex(a => new { a.TenantId, a.DetectedAt });
+            anomaly.HasIndex(a => new { a.JobId, a.DetectedAt });
+            anomaly.HasQueryFilter(a => a.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<NotificationSettings>(settings =>
+        {
+            settings.ToTable("NotificationSettings");
+            settings.HasKey(s => s.TenantId);
+            settings.Property(s => s.TenantId).ValueGeneratedNever();
+            settings.Property(s => s.ReportDay).HasConversion<string>().HasMaxLength(16);
+            settings.Property(s => s.ReportTimeZone).HasMaxLength(Domain.Notifications.NotificationSettings.TimeZoneMaxLength);
+            settings.HasOne<Tenant>().WithMany().HasForeignKey(s => s.TenantId).OnDelete(DeleteBehavior.Restrict);
+            settings.HasQueryFilter(s => s.TenantId == CurrentTenantId);
         });
 
         builder.Entity<NotificationDelivery>(delivery =>

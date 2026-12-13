@@ -11,13 +11,15 @@ namespace BackupHub.Infrastructure.Alerts;
 /// Turns the end of a run, and a job left too long without success, into notifications (F36, phase 08). Nothing is
 /// queued here directly: the engine matches the rules, the job's e-mail alerts being some of them. A success first ends
 /// what the rules reported about the job (a failure, a lateness): each such rule tells the recovery, which replaces the
-/// plain success on its channel. A lateness is found once, and forgotten at the next success.
+/// plain success on its channel. A lateness is found once, and forgotten at the next success. A success far from the
+/// habit of its job is also an anomaly (F35): kept, and notified once per run.
 /// </summary>
 internal sealed class EfRunAlerts(
     BackupHubDbContext db,
     NotificationEngine engine,
     IAlertThresholds thresholds,
-    ICronSchedule cron) : IRunAlerts
+    ICronSchedule cron,
+    TimeProvider timeProvider) : IRunAlerts
 {
     private static readonly NotificationEvent[] JobConditions = [NotificationEvent.RunFailed, NotificationEvent.JobLate];
 
@@ -65,6 +67,57 @@ internal sealed class EfRunAlerts(
             new NotificationOccurrence(NotificationEvent.RunSucceeded, subject, $"run:{run.Id:N}:succeeded", run.AgentId, job.Id, model with { Error = null }),
             recovered,
             cancellationToken);
+
+        if (await DetectAnomalyAsync(run, cancellationToken) is { } finding)
+        {
+            var anomaly = model with
+            {
+                Error = null,
+                AnomalyMetric = finding.Metric,
+                AnomalyValue = finding.Value,
+                AnomalyUsual = finding.Usual,
+                AnomalyRatio = finding.Ratio,
+            };
+            await engine.PublishAsync(new NotificationOccurrence(NotificationEvent.Anomaly, subject, $"run:{run.Id:N}:anomaly", run.AgentId, job.Id, anomaly), cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Compares a successful run with the previous successes of its job (F35) and keeps what is unusual, once per run and
+    /// figure. Returns the finding to notify: the volume first, as the likelier sign of files encrypted en masse.
+    /// </summary>
+    private async Task<AnomalyFinding?> DetectAnomalyAsync(JobRun run, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var factor = await db.NotificationSettings.AsNoTracking().Select(s => (int?)s.AnomalyFactor).SingleOrDefaultAsync(cancellationToken)
+                ?? AnomalyDetector.DefaultFactor;
+            var history = await db.JobRuns.AsNoTracking()
+                .Where(r => r.JobId == run.JobId && r.Id != run.Id && r.Status == RunStatus.Succeeded && r.FinishedAt < run.FinishedAt)
+                .OrderByDescending(r => r.FinishedAt)
+                .Take(AnomalyDetector.HistorySize)
+                .Select(r => new RunSample(r.DataAddedBytes, r.DurationMs))
+                .ToListAsync(cancellationToken);
+            var findings = AnomalyDetector.Detect(history, new RunSample(run.DataAddedBytes, run.DurationMs), factor);
+            if (findings.Count == 0)
+            {
+                return null;
+            }
+
+            var known = await db.JobAnomalies.AsNoTracking().Where(a => a.RunId == run.Id).Select(a => a.Metric).ToListAsync(cancellationToken);
+            var now = timeProvider.GetUtcNow();
+            foreach (var finding in findings.Where(f => !known.Contains(f.Metric)))
+            {
+                db.JobAnomalies.Add(JobAnomaly.Create(Guid.CreateVersion7(now), run.JobId, run.Id, run.AgentId, finding, now));
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            return findings[0];
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     public async Task<int> SweepLateJobsAsync(DateTimeOffset now, CancellationToken cancellationToken)

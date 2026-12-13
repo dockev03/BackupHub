@@ -74,7 +74,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 08a-3 | Événements surveillés (agent hors ligne, certificat, espace, intégrité, test de restauration, suppression), filtres, anti-rafale, reprise | M | Fait |
 | 08a-4 | Front : canaux, règles, journal d'envoi ; E2E | M | Fait |
 | 08b-1 | Modèles (W03) : éditeur, aperçu, réinitialisation | M | Fait |
-| 08b-2 | Rapport hebdomadaire (F33), détection d'anomalies (F35) | M | À faire |
+| 08b-2 | Rapport hebdomadaire (F33), détection d'anomalies (F35) | M | Fait |
 | 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | À faire |
 | 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | À faire |
 | 09b | Client de barre des tâches Avalonia | L | À faire |

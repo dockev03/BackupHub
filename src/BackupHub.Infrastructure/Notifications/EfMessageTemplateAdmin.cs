@@ -26,7 +26,7 @@ internal sealed class EfMessageTemplateAdmin(
         "items[].job", "items[].agent", "items[].destination", "items[].started", "items[].finished", "items[].duration",
         "items[].added", "items[].processed", "items[].error", "items[].lastSuccess", "items[].lateAfter", "items[].lastSeen",
         "items[].expires", "items[].usedPercent", "items[].thresholdPercent", "items[].snapshots", "items[].effectiveAt",
-        "items[].recoveredFrom",
+        "items[].recoveredFrom", "items[].metric", "items[].value", "items[].usual", "items[].ratio",
     ];
 
     public async Task<IReadOnlyList<MessageTemplateSummaryDto>> ListAsync(CancellationToken cancellationToken)

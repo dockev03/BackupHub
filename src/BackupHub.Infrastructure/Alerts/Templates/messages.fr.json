@@ -77,6 +77,18 @@
       "subject": "[{{ productName }}] Suppression de snapshots demandée (« {{ job }} »)",
       "title": "Suppression de snapshots demandée",
       "intro": "Une suppression de {{ snapshots }} snapshot(s) de « {{ job }} » (agent {{ agent }}) a été demandée. Elle peut être annulée jusqu'au {{ effectiveAt }}."
+    },
+    "anomaly": {
+      "status": "Anomalie",
+      "subject": "[{{ productName }}] Sauvegarde inhabituelle de « {{ job }} »",
+      "title": "Sauvegarde inhabituelle",
+      "intro": "La sauvegarde « {{ job }} » de l'agent {{ agent }} sort de l'habitude : {{ detail }}."
+    },
+    "weeklyReport": {
+      "status": "Rapport",
+      "subject": "[{{ productName }}] Rapport hebdomadaire : {{ succeeded }} réussie(s), {{ failed }} en échec",
+      "title": "Rapport hebdomadaire",
+      "intro": "Sauvegardes du {{ start }} au {{ end }} : {{ succeeded }} réussie(s), {{ failed }} en échec, {{ added }} ajoutés, {{ anomalies }} anomalie(s)."
     }
   },
   "labels": {
@@ -98,7 +110,14 @@
     "threshold": "Seuil",
     "snapshots": "Snapshots",
     "effectiveAt": "Suppression le",
-    "message": "Message"
+    "message": "Message",
+    "value": "Valeur",
+    "usual": "D'ordinaire",
+    "period": "Période",
+    "succeededCount": "Sauvegardes réussies",
+    "failedCount": "Sauvegardes en échec",
+    "addedTotal": "Volume ajouté",
+    "anomalyCount": "Anomalies"
   },
   "units": {
     "minute": "min",
@@ -114,5 +133,31 @@
   "recoveredFrom": {
     "failure": "un échec",
     "late": "un retard"
+  },
+  "anomaly": {
+    "dataAdded": "volume ajouté {{ ratio }} fois supérieur à l'habitude ({{ value }} pour environ {{ usual }} d'ordinaire), vérifier un éventuel chiffrement massif de fichiers",
+    "dataAddedFromZero": "volume ajouté de {{ value }} alors qu'il est d'ordinaire presque nul, vérifier un éventuel chiffrement massif de fichiers",
+    "duration": "durée {{ ratio }} fois supérieure à l'habitude ({{ value }} pour environ {{ usual }} d'ordinaire), vérifier la charge de l'agent et la connexion"
+  },
+  "report": {
+    "agentLabel": "Agent {{ name }}",
+    "agentOnline": "en ligne ; {{ jobs }} job(s), {{ succeeded }} réussie(s), {{ failed }} en échec",
+    "agentOffline": "hors ligne (vu : {{ seen }}) ; {{ jobs }} job(s), {{ succeeded }} réussie(s), {{ failed }} en échec",
+    "jobLabel": "{{ name }} ({{ agent }})",
+    "job": "{{ succeeded }} réussie(s), {{ failed }} en échec, {{ added }} ajoutés, dernier succès : {{ lastSuccess }}{{ state }}",
+    "late": " ; en retard",
+    "disabled": " ; désactivé",
+    "destination": "{{ stored }} de sauvegardes ; compte utilisé à {{ percent }} %",
+    "destinationNoQuota": "{{ stored }} de sauvegardes",
+    "anomalyLabel": "Anomalie : {{ job }}",
+    "actionLabel": "Action recommandée",
+    "actions": {
+      "agentOffline": "Vérifier l'agent {{ subject }}, hors ligne",
+      "jobFailing": "Corriger le job « {{ subject }} », sans succès sur la période",
+      "jobLate": "Vérifier le job « {{ subject }} », en retard",
+      "quotaNearlyFull": "Libérer de l'espace sur « {{ subject }} » ou agrandir le compte",
+      "checkAnomaly": "Examiner l'anomalie du job « {{ subject }} »"
+    },
+    "noAction": "Aucune, tout va bien."
   }
 }

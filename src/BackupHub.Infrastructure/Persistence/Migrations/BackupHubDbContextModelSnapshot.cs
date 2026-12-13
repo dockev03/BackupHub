@@ -1175,6 +1175,54 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.ToTable("RestoreTests", (string)null);
                 });
 
+            modelBuilder.Entity("BackupHub.Domain.Notifications.JobAnomaly", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AgentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("DetectedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Metric")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<double?>("Ratio")
+                        .HasColumnType("double precision");
+
+                    b.Property<Guid>("RunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("Usual")
+                        .HasColumnType("bigint");
+
+                    b.Property<long>("Value")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgentId");
+
+                    b.HasIndex("JobId", "DetectedAt");
+
+                    b.HasIndex("RunId", "Metric")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "DetectedAt");
+
+                    b.ToTable("JobAnomalies", (string)null);
+                });
+
             modelBuilder.Entity("BackupHub.Domain.Notifications.MessageTemplate", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1488,6 +1536,38 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                     b.HasIndex("TenantId", "Event");
 
                     b.ToTable("NotificationRules", (string)null);
+                });
+
+            modelBuilder.Entity("BackupHub.Domain.Notifications.NotificationSettings", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("AnomalyFactor")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("LastReportAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReportDay")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<int>("ReportHour")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("ReportTimeZone")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TenantId");
+
+                    b.ToTable("NotificationSettings", (string)null);
                 });
 
             modelBuilder.Entity("BackupHub.Domain.Restores.FileRestore", b =>
@@ -2103,6 +2183,21 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("BackupHub.Domain.Notifications.JobAnomaly", b =>
+                {
+                    b.HasOne("BackupHub.Domain.Agents.Agent", null)
+                        .WithMany()
+                        .HasForeignKey("AgentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("BackupHub.Domain.Notifications.MessageTemplate", b =>
                 {
                     b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
@@ -2183,6 +2278,15 @@ namespace BackupHub.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OwnerJobId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("BackupHub.Domain.Notifications.NotificationSettings", b =>
+                {
                     b.HasOne("BackupHub.Domain.Tenants.Tenant", null)
                         .WithMany()
                         .HasForeignKey("TenantId")

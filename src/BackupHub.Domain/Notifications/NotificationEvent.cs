@@ -31,6 +31,12 @@ public enum NotificationEvent
     /// <summary>Someone asked to delete snapshots (F26): sent at once, during the grace period.</summary>
     DeletionRequested,
 
+    /// <summary>A successful backup far from the habit of its job (F35): volume added or duration.</summary>
+    Anomaly,
+
+    /// <summary>The weekly report of the tenant (F33), at the day and hour of its settings.</summary>
+    WeeklyReport,
+
     /// <summary>The first success of a job after a failure or a lateness that the rule reported.</summary>
     Recovered,
 
@@ -54,6 +60,8 @@ public static class NotificationEvents
         NotificationEvent.IntegrityFailed,
         NotificationEvent.RestoreTestFailed,
         NotificationEvent.DeletionRequested,
+        NotificationEvent.Anomaly,
+        NotificationEvent.WeeklyReport,
     ];
 
     public static bool IsSubscribable(NotificationEvent value) => Subscribable.Contains(value);
@@ -74,6 +82,8 @@ public static class NotificationEvents
         NotificationEvent.IntegrityFailed => "integrityFailed",
         NotificationEvent.RestoreTestFailed => "restoreTestFailed",
         NotificationEvent.DeletionRequested => "deletionRequested",
+        NotificationEvent.Anomaly => "anomaly",
+        NotificationEvent.WeeklyReport => "weeklyReport",
         NotificationEvent.Recovered => "recovered",
         NotificationEvent.AgentOnline => "agentOnline",
         _ => "test",

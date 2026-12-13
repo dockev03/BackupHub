@@ -122,7 +122,10 @@ internal sealed class ConditionSweep(BackupHubDbContext db, NotificationEngine e
     }
 }
 
-/// <summary>Runs <see cref="ConditionSweep"/> for every tenant at the interval of <see cref="NotificationsOptions.SweepInterval"/>.</summary>
+/// <summary>
+/// Runs <see cref="ConditionSweep"/>, then sends the weekly report when due (<see cref="WeeklyReports"/>), for every
+/// tenant at the interval of <see cref="NotificationsOptions.SweepInterval"/>.
+/// </summary>
 internal sealed partial class NotificationSweeper(
     IServiceScopeFactory scopeFactory,
     IOptions<NotificationsOptions> options,
@@ -131,7 +134,11 @@ internal sealed partial class NotificationSweeper(
 {
     /// <summary>One pass over every tenant; returns the number of notifications queued.</summary>
     internal Task<int> SweepAsync(DateTimeOffset now, CancellationToken cancellationToken) =>
-        TenantRounds.RunAsync(scopeFactory, services => services.GetRequiredService<ConditionSweep>().SweepAsync(now, cancellationToken), cancellationToken);
+        TenantRounds.RunAsync(
+            scopeFactory,
+            async services => await services.GetRequiredService<ConditionSweep>().SweepAsync(now, cancellationToken)
+                + await services.GetRequiredService<WeeklyReports>().SendDueAsync(now, cancellationToken),
+            cancellationToken);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
