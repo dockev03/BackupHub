@@ -452,7 +452,14 @@
       "SnapshotDeletionCancelled": "Suppression de snapshots annulée",
       "SnapshotDeletionSent": "Suppression de snapshots envoyée à l’agent",
       "SnapshotDeletionFinished": "Suppression de snapshots terminée",
-      "ProtectionSettingsChanged": "Protection contre la suppression modifiée"
+      "ProtectionSettingsChanged": "Protection contre la suppression modifiée",
+      "NotificationChannelCreated": "Canal de notification créé",
+      "NotificationChannelUpdated": "Canal de notification modifié",
+      "NotificationChannelDeleted": "Canal de notification supprimé",
+      "NotificationChannelTested": "Canal de notification testé",
+      "NotificationRuleCreated": "Règle de notification créée",
+      "NotificationRuleUpdated": "Règle de notification modifiée",
+      "NotificationRuleDeleted": "Règle de notification supprimée"
     },
     "total_one": "{{count}} événement"
   },
@@ -1253,7 +1260,14 @@
       "runSucceeded": "Succès",
       "jobLate": "Retard",
       "jobRecovered": "Reprise",
-      "test": "Test"
+      "test": "Test",
+      "agentOffline": "Agent hors ligne",
+      "agentOnline": "Agent de retour",
+      "certificateExpiring": "Certificat",
+      "quotaNearlyFull": "Espace",
+      "integrityFailed": "Intégrité",
+      "restoreTestFailed": "Test de restauration",
+      "deletionRequested": "Suppression"
     },
     "status": {
       "pending": "En attente",

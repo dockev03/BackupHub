@@ -75,6 +75,13 @@ export const auditActions = [
   'SnapshotDeletionSent',
   'SnapshotDeletionFinished',
   'ProtectionSettingsChanged',
+  'NotificationChannelCreated',
+  'NotificationChannelUpdated',
+  'NotificationChannelDeleted',
+  'NotificationChannelTested',
+  'NotificationRuleCreated',
+  'NotificationRuleUpdated',
+  'NotificationRuleDeleted',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]
