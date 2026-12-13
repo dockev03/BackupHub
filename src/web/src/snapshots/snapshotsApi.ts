@@ -112,12 +112,18 @@ export function snapshotsPath(jobId: string, filter: SnapshotFilter): string {
   return `${jobsBase}/${encodeURIComponent(jobId)}/snapshots?${params.toString()}`
 }
 
-export function useSnapshots(jobId: string | undefined, filter: SnapshotFilter, enabled = true) {
+/** `maxAgeMs`: how long a cached list is trusted; 0 reads it again each time it is shown (a deletion is chosen from fresh data). */
+export function useSnapshots(
+  jobId: string | undefined,
+  filter: SnapshotFilter,
+  enabled = true,
+  maxAgeMs = staleAfterMs,
+) {
   return useQuery({
     queryKey: [...snapshotsKey(jobId ?? ''), 'list', filter],
     queryFn: ({ signal }) => apiRequest<SnapshotList>(snapshotsPath(jobId ?? '', filter), { signal }),
     enabled: enabled && jobId !== undefined && jobId !== '',
-    staleTime: staleAfterMs,
+    staleTime: maxAgeMs,
     refetchOnWindowFocus: false,
     retry: busy,
     retryDelay: () => busyRetry.delayMs,

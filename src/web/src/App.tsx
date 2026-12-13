@@ -5,6 +5,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
 import { AgentDetailPage } from '@/agents/AgentDetailPage'
 import { AgentsPage } from '@/agents/AgentsPage'
 import { DatabasesPage } from '@/databases/DatabasesPage'
+import { IntegrityPage } from '@/integrity/IntegrityPage'
 import { JobsPage } from '@/jobs/JobsPage'
 import { JobDetailPage } from '@/snapshots/JobDetailPage'
 import { RunsPage } from '@/runs/RunsPage'
@@ -91,6 +92,7 @@ export function AppRoutes() {
             <Route path="databases" element={<DatabasesPage />} />
             <Route path="runs" element={<RunsPage />} />
             <Route path="destinations" element={<DestinationsPage />} />
+            <Route path="integrity" element={<IntegrityPage />} />
             <Route path="audit" element={<AuditPage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="admin" element={<Navigate to="/settings" replace />} />

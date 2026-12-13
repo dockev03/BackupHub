@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 import { useMe } from '@/auth/session'
 import { AlertThresholdsCard } from './AlertThresholdsCard'
+import { ProtectionCard } from './ProtectionCard'
 
 /** Settings: for now the entry to the administration screens. The server decides who may open them (Admin policy). */
 export function SettingsPage() {
@@ -12,6 +13,7 @@ export function SettingsPage() {
     <main className="flex flex-col gap-4">
       <h1 className="text-2xl font-bold tracking-tight">{t('nav.settings')}</h1>
       <AlertThresholdsCard canEdit={isAdmin} />
+      <ProtectionCard canEdit={isAdmin} />
       {isAdmin ? (
         <nav aria-label={t('settings.administration')} className="flex flex-col gap-2">
           <h2 className="text-muted-foreground text-sm font-semibold">{t('settings.administration')}</h2>
