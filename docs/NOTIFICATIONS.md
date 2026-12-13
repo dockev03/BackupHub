@@ -1,0 +1,89 @@
+# Notifications
+
+Moteur de notifications de la phase 08 (F30, F31, F36) : des **canaux** (où envoyer), des **règles** (quoi, pour quels agents ou jobs, avec quel anti-rafale) et une **file d'envoi** persistante commune à tous les canaux. Tout se gère par l'API `/api/v1/notifications` (administrateur seulement) ; le front arrive en 08a-4.
+
+## Canaux
+
+| Type (`type`) | Réglages | Secret | Envoi |
+|---|---|---|---|
+| `email` | `recipients` (10 adresses au plus) | aucun | Serveur SMTP unique d'Administration > E-mail ; HTML et texte brut aux couleurs de la marque |
+| `webhook` | aucun | `url` | `POST` JSON, format ci-dessous |
+| `discord` | aucun | `url` (webhook Discord) | `POST {"content": "...", "allowed_mentions": {"parse": []}}`, 2 000 caractères au plus, aucune mention |
+| `slack` | aucun | `url` (webhook entrant) | `POST {"text": "..."}`, `&`, `<` et `>` échappés |
+| `telegram` | `chatId` (numérique ou `@canal`) | `token` (jeton du bot) | `POST {base}/bot{token}/sendMessage`, texte brut sans mise en forme, aperçu des liens désactivé |
+| `ntfy` | aucun | `url` (`https://serveur/sujet`), `token` facultatif | `POST` JSON à la racine du serveur (`topic`, `title`, `message`, `priority` 4 pour une erreur sinon 3, `tags`, `click`), jeton en `Authorization: Bearer` |
+| `uptimeKuma` | aucun | `url` (URL de push du monitor) | `GET` sur l'URL, `status=up` ou `down`, `msg` (court, nettoyé), `ping` (durée du run en ms) |
+| `healthchecks` | aucun | `url` (URL de ping du check) | `POST` sur l'URL après un succès, sur `URL/fail` après un échec |
+
+- **Secrets** : l'URL et le jeton sont chiffrés avec la clé du tenant, jamais renvoyés par l'API ni écrits dans un journal. L'API renvoie seulement `hasUrl`, `urlHost` (l'hôte, sans chemin) et `hasToken`. Une mise à jour sans `url` ni `token` garde les valeurs en place ; `clearToken: true` retire le jeton.
+- **Canal e-mail par défaut** : créé avec la première tâche, il porte les alertes cochées dans le formulaire des jobs ; il ne peut pas être supprimé. Un canal utilisé par une règle non plus (`409 channel_in_use`).
+- **Test** : `POST /channels/{id}/test` envoie aussitôt un message de test. Réponse `200 {"sent": true}`, ou un problème avec `code` : `409` pour `no_recipient`, `smtp_not_configured`, `private_network_blocked`, `502` sinon (`connection_failed`, `timeout`, `redirect_refused_3xx`, `http_NNN`, `invalid_url`...).
+
+### Bornes des canaux HTTP (S12)
+
+- Délai de 10 s par appel, 64 Kio de réponse lus au plus, aucune redirection suivie (`redirect_refused_3xx`), aucun cookie.
+- `BackupHub:Notifications:BlockPrivateNetworks` (faux par défaut, usage homelab) refuse les adresses privées, locales et de bouclage ; la vérification porte sur l'adresse effectivement connectée.
+- Une réponse 4xx (hors 408 et 429), une redirection ou une URL invalide abandonnent l'envoi ; les autres erreurs sont retentées selon `BackupHub:Alerts:RetryDelays`.
+
+## Format du webhook (version 1)
+
+```json
+{
+  "version": 1,
+  "event": "runFailed",
+  "severity": "danger",
+  "productName": "BackupHub",
+  "subject": "[BackupHub] Échec de la sauvegarde Documents",
+  "title": "Échec de la sauvegarde",
+  "message": "La sauvegarde Documents sur vps-01 a échoué.",
+  "link": "https://backups.example.org/runs?job=...&run=...",
+  "sentAt": "2026-12-13T16:00:00+00:00",
+  "items": [
+    {
+      "jobName": "Documents",
+      "agentName": "vps-01",
+      "jobId": "...",
+      "runId": "...",
+      "agentId": "...",
+      "startedAt": "...",
+      "finishedAt": "...",
+      "error": "Fatal: repository at rclone:https://***@drive.example/repo is locked"
+    }
+  ]
+}
+```
+
+- `event` : `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `agentOnline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested`, `recovered`, `test`.
+- `severity` : `danger`, `warning`, `success` ou `info`.
+- `productName`, `subject`, `title`, `message` suivent la marque et la langue de l'instance.
+- `items` : un élément par occurrence (plusieurs quand une rafale est regroupée, 20 au plus). Les champs absents sont omis. Champs possibles : `jobName`, `agentName`, `jobId`, `runId`, `agentId`, `startedAt`, `finishedAt`, `durationMs`, `dataAddedBytes`, `totalBytesProcessed`, `error`, `lastSuccessAt`, `lateAfterMinutes`, `lastSeenAt`, `expiresAt`, `destinationId`, `destinationName`, `usedPercent`, `thresholdPercent`, `operationId`, `snapshotCount`, `effectiveAt`, `recoveredFrom` (`RunFailed` ou `JobLate` pour une reprise).
+- `error` est toujours **nettoyé** : caractères de contrôle retirés, identifiants d'URL, valeurs de `password=`, `token=`, `secret=`, `api_key=`, en-têtes `Authorization` et longues suites ressemblant à des clés remplacés par `***`, 300 caractères au plus.
+- Un champ ajouté plus tard ne change pas la version ; un champ retiré ou renommé la change.
+
+## Règles
+
+| Champ | Rôle |
+|---|---|
+| `event` | `runFailed`, `runSucceeded`, `jobLate`, `agentOffline`, `certificateExpiring`, `quotaNearlyFull`, `integrityFailed`, `restoreTestFailed`, `deletionRequested` |
+| `channelId` | Canal d'envoi |
+| `filter` | `agentIds`, `groupIds` (groupes d'agents), `jobIds` ; vide = tout. Les listes se combinent (et) |
+| `recipients` | Canal e-mail seulement : remplace les destinataires du canal |
+| `threshold` | `agentOffline` : minutes (défaut 15, de 5 à 10 080) ; `certificateExpiring` : jours avant la fin (défaut 14, de 1 à 60) ; `quotaNearlyFull` : pourcentage (50 à 99, défaut : seuil du tenant) |
+| `cooldownMinutes` | Délai minimal entre deux notifications identiques (même règle, événement et sujet), défaut 30, de 0 à 1 440 |
+| `groupSeconds` | Fenêtre de regroupement d'une rafale en un seul message, défaut 0, jusqu'à 3 600 |
+| `notifyRecovery` | `runFailed`, `jobLate`, `agentOffline` : prévient du retour à la normale (défaut vrai) |
+
+- **Conditions** : un retard, un agent hors ligne, un certificat proche de sa fin ou un compte presque plein n'est signalé qu'une fois tant qu'il dure. Un échec ouvre aussi une condition quand la règle prévient de la reprise.
+- **Reprise** : le succès suivant un échec ou un retard envoie une seule notification `recovered`, à la place de la notification de succès sur le même canal ; un agent revenu envoie `agentOnline`.
+- **Monitors** (`uptimeKuma`, `healthchecks`) : une règle ne prend que `runSucceeded` ou `runFailed` et exactement un job ; ni délai minimal, ni regroupement, ni reprise. Le service externe alerte en l'absence de ping.
+- **Règles d'un job** (F36) : les cases « Alertes e-mail » du formulaire de job sont trois règles appartenant au job (`ownerJobId`), sur le canal e-mail par défaut, sans délai minimal ni regroupement. Elles ne se modifient qu'avec le job (`409 rule_owned_by_job`) et disparaissent avec lui.
+
+## File d'envoi
+
+- `GET /api/v1/notifications/deliveries?limit=` : journal d'envoi (canal, événement, sujets, destinataires, statut `pending`, `sent` ou `failed`, tentatives, dernière erreur sous forme de code court).
+- Un message en attente d'un canal supprimé ou désactivé est abandonné (`channel_deleted`, `channel_disabled`).
+- Les messages envoyés ou abandonnés sont oubliés après `BackupHub:Alerts:HistoryRetention`.
+
+## Réglages du serveur
+
+Voir `DEPLOYMENT.md` : `BackupHub__Notifications__*` (canaux HTTP, surveillance) et `BackupHub__Alerts__*` (file d'envoi, SMTP, retards).

@@ -33,11 +33,24 @@ Fonctionnalités : F30, F31, F33, F35, W03.
 - Anomalie si l'écart dépasse un seuil configurable (défaut : 5 fois l'écart absolu médian) après au moins 5 runs.
 - Message explicite (« volume ajouté 14 fois supérieur à l'habitude, vérifier un éventuel chiffrement massif de fichiers »).
 
+## Notes de réalisation (08a)
+
+Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
+
+- **File unique** : `NotificationDelivery` remplace `MailMessage` (05c) pour tous les canaux ; reprises selon `BackupHub:Alerts:RetryDelays`, journal gardé `HistoryRetention`. Les e-mails en attente et l'historique sont repris par la migration `AddNotifications`.
+- **Un seul serveur SMTP** (Administration > E-mail) : le canal e-mail ne porte que des destinataires. Un canal e-mail par défaut (« E-mail »), non supprimable, est créé au besoin.
+- **Alertes par tâche (F36)** : les trois cases du formulaire de job deviennent trois règles appartenant au job (`OwnerJobId`), sur le canal e-mail par défaut, sans délai minimal ni regroupement ; elles ne se modifient qu'avec le job. Comportement visible inchangé, à une exception près, voulue : la case « En cas d'échec » abonne aussi à la reprise après un échec (avant : seulement après un retard).
+- **Reprise** : un échec ou un retard ouvre une condition par règle et par sujet ; le succès suivant la ferme et envoie une seule reprise, qui remplace la notification de succès sur le même canal. Un agent hors ligne revient de la même façon (`agentOnline`).
+- **Conditions surveillées** (balayage toutes les `BackupHub:Notifications:SweepInterval`) : agent hors ligne (défaut 15 min, de 5 min à 7 jours), certificat courant de l'agent proche de sa fin (défaut 14 jours, 1 à 60), espace du compte de la destination (seuil de la règle, sinon celui du tenant). Chacune n'est signalée qu'une fois tant qu'elle dure.
+- **Anti-rafale** : délai minimal entre deux notifications identiques (règle, événement, sujet ; défaut 30 min, 0 à 1 440) et regroupement des notifications d'une rafale en un message (0 à 3 600 s, 20 éléments au plus).
+- **Uptime Kuma, Healthchecks** : une règle de monitor ne prend que `runSucceeded` ou `runFailed` et exactement un job ; ni délai, ni regroupement, ni reprise.
+- **Événements différés** : l'anomalie (F35) arrive avec 08b-2.
+
 ## Critères d'acceptation
 
-- [ ] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test).
-- [ ] Un échec suivi d'un succès produit exactement une alerte et une notification de reprise.
-- [ ] Aucune donnée sensible dans les messages (tests sur le rendu).
+- [x] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test). Fait en 08a-2 : `NotificationTests` (serveur SMTP et récepteur HTTP factices).
+- [x] Un échec suivi d'un succès produit exactement une alerte et une notification de reprise. Fait en 08a-3 : `NotificationTests.AFailure_IsReportedOnce_WithinTheCooldown_ThenOneRecovery_WithoutItsSecrets`.
+- [x] Aucune donnée sensible dans les messages (tests sur le rendu). Fait en 08a-2 : `NotificationTextTests` et la charge webhook de `NotificationTests`.
 - [ ] Modèles personnalisés appliqués ; aucune balise ne permet d'accéder à autre chose que le modèle de données fourni.
 - [ ] Rapport hebdomadaire exact sur un jeu de données de test.
 - [ ] Anomalie détectée sur un scénario simulé (volume x 15), pas de faux positif sur un historique stable.
