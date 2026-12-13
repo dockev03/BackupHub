@@ -1743,7 +1743,8 @@
         "snapshots": "Snapshots",
         "restores": "Restores",
         "tests": "Restore tests",
-        "deletions": "Deletions"
+        "deletions": "Deletions",
+        "anomalies": "Anomalies"
       }
     }
   },
@@ -1930,7 +1931,9 @@
       "label": "Notifications",
       "channels": "Channels",
       "rules": "Rules",
-      "deliveries": "Send log"
+      "deliveries": "Send log",
+      "templates": "Templates",
+      "report": "Report and anomalies"
     },
     "types": {
       "email": "E-mail",
@@ -1954,7 +1957,9 @@
       "restoreTestFailed": "Restore test failed",
       "deletionRequested": "Deletion requested",
       "recovered": "Back to normal",
-      "test": "Test message"
+      "test": "Test message",
+      "anomaly": "Backup anomaly",
+      "weeklyReport": "Weekly report"
     },
     "channel": {
       "add": "Add a channel",
@@ -2082,7 +2087,8 @@
       "groupValue_one": "grouping {{count}} s",
       "groupValue_other": "grouping {{count}} s",
       "deleteTitle": "Delete the rule",
-      "deleteBody": "Delete the rule “{{name}}”?"
+      "deleteBody": "Delete the rule “{{name}}”?",
+      "wholeTenant": "The weekly report covers the whole instance: there is no filter to choose."
     },
     "deliveries": {
       "empty": "No message yet.",
@@ -2108,6 +2114,98 @@
       "notFound": "Item not found: refresh the page.",
       "forbidden": "Administrators only.",
       "generic": "The operation failed. Try again."
+    },
+    "templates": {
+      "intro": "The text of each message is written by a template (Liquid syntax), per event, language and kind of channel. A modified template replaces the default one only once saved, and the default template takes over if one fails when sending.",
+      "events": "Events",
+      "customized": "Modified",
+      "locale": "Language",
+      "locales": {
+        "fr": "Français",
+        "en": "English"
+      },
+      "kind": "Kind of channel",
+      "kinds": {
+        "email": "E-mail",
+        "text": "Message (Discord, Slack, Telegram, ntfy)"
+      },
+      "noTemplate": "The webhook keeps its versioned format, Uptime Kuma and Healthchecks their short ping: they have no template.",
+      "customizedOn": "Custom template, modified on {{date}}",
+      "isDefault": "Default template",
+      "variables": "Variables",
+      "variablesHelp": "Click a variable to insert it at the cursor. A missing value is empty; HTML escapes every value.",
+      "subject": "Subject",
+      "html": "HTML body",
+      "textPlain": "Plain text",
+      "message": "Message text",
+      "preview": "Preview",
+      "previewHelp": "Rendered on sample data, in the brand colours, without saving anything.",
+      "previewInvalid": "The template cannot be rendered: fix the error shown.",
+      "previewFrame": "E-mail preview",
+      "previewText": "Text version",
+      "saved": "Template saved.",
+      "saveError": "The template could not be saved.",
+      "resetError": "The template could not be reset.",
+      "tooLong": "A field exceeds the allowed size (subject 500 characters, HTML 64 KiB, text 16 KiB).",
+      "save": "Save",
+      "useDefault": "Copy the default template",
+      "reset": "Reset",
+      "resetTitle": "Reset the template",
+      "resetBody": "The custom template of “{{name}}” will be deleted and the default template will apply again."
+    },
+    "report": {
+      "intro": "The weekly report sums up the last 7 days: backups, volumes, late jobs, destination space, anomalies and recommended actions. It goes out on the channels of the “Weekly report” rules.",
+      "title": "Report schedule and anomaly threshold",
+      "day": "Day to send",
+      "days": {
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday",
+        "sunday": "Sunday"
+      },
+      "hour": "Hour to send",
+      "hourValue": "{{hour}}:00",
+      "timeZone": "Time zone",
+      "timeZoneInvalid": "Enter a time zone, for example Europe/Paris.",
+      "factor": "Anomaly factor",
+      "factorHelp": "A backup is an anomaly when its volume or duration exceeds the usual by this factor, from {{min}} to {{max}} (default 5). Changing the factor sends nothing.",
+      "factorInvalid": "Enter a whole number from {{min}} to {{max}}.",
+      "save": "Save",
+      "saved": "Settings saved. Nothing is sent right now.",
+      "scheduleTitle": "Next send",
+      "next": "Next report",
+      "last": "Last report",
+      "never": "Never sent",
+      "rulesHelp": "Without an enabled “Weekly report” rule, nothing is sent. The report has no filter: it covers the whole instance.",
+      "sendNow": "Send the report now",
+      "showRules": "Show the rules",
+      "sent_one": "Report queued ({{count}} notification).",
+      "sent_other": "Report queued ({{count}} notifications).",
+      "noRule": "No enabled “Weekly report” rule: create one in the Rules tab to choose the channel."
     }
+  },
+  "anomalies": {
+    "title": "Anomalies",
+    "loading": "Loading anomalies…",
+    "loadError": "The anomalies could not be loaded.",
+    "jobIntro": "Backups whose added volume or duration is well above the job’s usual (median of the last 20 successes). A much larger volume may point to mass file encryption: check the source.",
+    "empty": "No anomaly on this job.",
+    "none": "No recent anomaly: volumes and durations stay within the usual.",
+    "date": "Detected",
+    "job": "Job",
+    "metric": "Measure",
+    "metrics": {
+      "dataAdded": "Added volume",
+      "duration": "Duration"
+    },
+    "value": "Value",
+    "usual": "Usually",
+    "gap": "Gap",
+    "ratio": "{{ratio}} times the usual",
+    "noRatio": "No reference",
+    "compare": "{{value}} against {{usual}} usually"
   }
 }

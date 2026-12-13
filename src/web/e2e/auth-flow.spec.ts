@@ -1521,3 +1521,278 @@ test('notifications: a webhook channel with its test, a rule, the send log, prot
   await expect(table).toContainText('Règle de notification supprimée')
   await expect(table).toContainText('Canal de notification supprimé')
 })
+
+test('templates, weekly report and anomalies: a modified template with its preview, the report sent, a volume 15 times the usual', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+
+  const tools = createFakeTools()
+  const receiver = await startWebhookReceiver()
+  let agent: RunningAgent | undefined
+  try {
+    // A real agent and a job of it, then a webhook channel with a rule for the anomalies and one for the report.
+    const root = createFixtures(1)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+    await wizard.getByLabel('Libellé du jeton').fill('Rapport E2E')
+    await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+    await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+    const text = await wizard.getByTestId('install-command').innerText()
+    const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+    const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+    const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+    expect(token && fingerprint && server).toBeTruthy()
+    agent = startAgent({
+      serverUrl: server ?? '',
+      caFingerprint: fingerprint ?? '',
+      token: token ?? '',
+      root,
+      tools,
+    })
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill('agent-rapport')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name: 'agent-rapport' })).toBeVisible()
+    await page.getByRole('tab', { name: 'Fichiers' }).click()
+    await page.getByRole('button', { name: `Ouvrir ${agent.root}` }).click()
+    await page.getByRole('checkbox', { name: 'Sélectionner small' }).click()
+    await page.getByRole('link', { name: 'Créer un job avec cette sélection' }).click()
+    const editor = page.getByRole('dialog', { name: 'Nouveau job' })
+    await editor.getByLabel('Nom', { exact: true }).fill('Rapport E2E')
+    await editor.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await editor.getByRole('button', { name: 'Créer le job' }).click()
+    await page
+      .getByRole('dialog', { name: 'Mot de passe du dépôt' })
+      .getByRole('button', { name: 'Je l’ai noté' })
+      .click()
+
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un canal' }).click()
+    const channelDialog = page.getByRole('dialog', { name: 'Nouveau canal' })
+    await channelDialog.getByLabel('Type').selectOption('webhook')
+    await channelDialog.getByLabel('Nom', { exact: true }).fill('Receveur rapport')
+    await channelDialog.getByLabel('URL du webhook').fill(receiver.url)
+    await channelDialog.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByTestId('channel').filter({ hasText: 'Receveur rapport' })).toBeVisible()
+
+    await page.getByRole('tab', { name: 'Règles' }).click()
+    await page.getByRole('button', { name: 'Ajouter une règle' }).click()
+    const anomalyRule = page.getByRole('dialog', { name: 'Nouvelle règle' })
+    await anomalyRule.getByLabel('Nom', { exact: true }).fill('Anomalies E2E')
+    await anomalyRule.getByLabel('Canal').selectOption({ label: 'Receveur rapport (Webhook)' })
+    await anomalyRule.getByLabel('Événement').selectOption('anomaly')
+    await anomalyRule.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByTestId('rule').filter({ hasText: 'Anomalies E2E' })).toContainText(
+      'Anomalie de sauvegarde',
+    )
+
+    await page.getByRole('button', { name: 'Ajouter une règle' }).click()
+    const reportRule = page.getByRole('dialog', { name: 'Nouvelle règle' })
+    await reportRule.getByLabel('Nom', { exact: true }).fill('Envoi du rapport')
+    await reportRule.getByLabel('Canal').selectOption({ label: 'Receveur rapport (Webhook)' })
+    await reportRule.getByLabel('Événement').selectOption('weeklyReport')
+    // The report covers the whole instance: no filter to choose.
+    await expect(reportRule.getByText('Ce que la règle surveille')).toHaveCount(0)
+    await reportRule.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByTestId('rule').filter({ hasText: 'Envoi du rapport' })).toContainText(
+      'Rapport hebdomadaire',
+    )
+
+    // Five normal backups (20 MiB each) build the history, the sixth adds 15 times as much.
+    const run = async (done: number) => {
+      await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+      await page
+        .getByTestId('job-card')
+        .filter({ hasText: 'Rapport E2E' })
+        .getByRole('button', { name: 'Exécuter maintenant le job Rapport E2E' })
+        .click()
+      await page.getByRole('link', { name: 'Exécutions' }).click()
+      await expect(
+        page.getByTestId('run-row').filter({ hasText: 'Rapport E2E' }).filter({ hasText: 'Réussie' }),
+      ).toHaveCount(done, { timeout: 60_000 })
+    }
+    tools.setDuration(1)
+    tools.missingRepository(true) // the first run creates the repository
+    for (let done = 1; done <= 5; done++) await run(done)
+    expect(
+      receiver.received.filter((m) => (m.body as { event?: string } | null)?.event === 'anomaly'),
+    ).toHaveLength(0)
+    tools.setDataAdded(15 * 20 * 1024 * 1024)
+    await run(6)
+    await expect
+      .poll(
+        () =>
+          receiver.received.filter((m) => (m.body as { event?: string } | null)?.event === 'anomaly').length,
+        { timeout: 30_000 },
+      )
+      .toBe(1)
+    const sent = receiver.received.find((m) => (m.body as { event?: string } | null)?.event === 'anomaly')
+    expect(JSON.stringify(sent?.body)).toContain('Rapport E2E')
+
+    // The anomaly, on the job and on the dashboard.
+    await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+    await page.getByRole('link', { name: 'Rapport E2E', exact: true }).click()
+    await page.getByRole('tab', { name: 'Anomalies' }).click()
+    const anomaly = page.getByTestId('anomaly')
+    await expect(anomaly).toHaveCount(1)
+    await expect(anomaly).toContainText('Volume ajouté')
+    await expect(anomaly).toContainText('300 Mo')
+    await expect(anomaly).toContainText('20 Mo')
+    await expect(anomaly).toContainText('15 fois l’habitude')
+    await page.waitForTimeout(900)
+    await shot('anomalies-1-job')
+
+    await page.getByRole('link', { name: 'Tableau de bord' }).click()
+    const dashboardAnomaly = page.getByTestId('dashboard-anomaly').filter({ hasText: 'Rapport E2E' })
+    await expect(dashboardAnomaly).toContainText('300 Mo pour 20 Mo d’ordinaire')
+    await dashboardAnomaly.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(900)
+    await shot('anomalies-2-tableau-de-bord')
+
+    // The report: its schedule and the anomaly factor, then a send right away.
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+    await page.getByRole('tab', { name: 'Rapport et anomalies' }).click()
+    const nextBefore = await page.getByTestId('report-next').innerText()
+    await page.getByLabel('Jour d’envoi').selectOption('friday')
+    await page.getByLabel('Heure d’envoi').selectOption('18')
+    await page.getByLabel('Facteur d’anomalie').fill('1')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByText('Saisissez un entier de 2 à 20.')).toBeVisible()
+    await page.getByLabel('Facteur d’anomalie').fill('8')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByText('Réglages enregistrés. Rien n’est envoyé tout de suite.')).toBeVisible()
+    await expect(page.getByLabel('Jour d’envoi')).toHaveValue('friday')
+    // Friday 18:00 in Paris is never the Monday 08:00 of before (the display follows the browser's time zone).
+    await expect(page.getByTestId('report-next')).not.toHaveText(nextBefore)
+    await page.getByRole('button', { name: 'Envoyer le rapport maintenant' }).click()
+    await expect(page.getByText(/^Rapport mis en file d’envoi/)).toBeVisible()
+    await shot('rapport-1-reglages')
+    await expect
+      .poll(
+        () =>
+          receiver.received.filter((m) => (m.body as { event?: string } | null)?.event === 'weeklyReport')
+            .length,
+        { timeout: 30_000 },
+      )
+      .toBe(1)
+    const report = (
+      receiver.received.find((m) => (m.body as { event?: string } | null)?.event === 'weeklyReport')
+        ?.body as {
+        items: {
+          report: { totals: { runsSucceeded: number; anomalies: number }; actions: { kind: string }[] }
+        }[]
+      }
+    ).items[0]?.report
+    expect(report?.totals.runsSucceeded).toBeGreaterThanOrEqual(6)
+    expect(report?.totals.anomalies).toBeGreaterThanOrEqual(1)
+    expect(report?.actions.map((a) => a.kind)).toContain('checkAnomaly')
+
+    // Templates: the preview follows what is typed, an invalid template is refused in the server's words.
+    await page.getByRole('tab', { name: 'Modèles' }).click()
+    const entry = page.getByTestId('template-event').filter({ hasText: 'Anomalie de sauvegarde' })
+    await entry.click()
+    const templateEditor = page.getByTestId('template-editor')
+    await expect(
+      templateEditor.getByRole('heading', { name: 'Anomalie de sauvegarde', level: 2 }),
+    ).toBeVisible()
+    const frame = page.frameLocator('iframe[title="Aperçu de l’e-mail"]')
+    await expect(frame.locator('body')).not.toContainText('{{')
+    await templateEditor.getByLabel('Corps HTML').fill('<p>Alerte E2E {{ productName }} : {{ title }}</p>')
+    await expect(frame.locator('body')).toContainText(`Alerte E2E ${productName} :`, { timeout: 15_000 })
+    await expect(frame.locator('body')).not.toContainText('{{')
+    await templateEditor.getByLabel('Texte brut').fill('{% bad %}')
+    await expect(templateEditor.getByTestId('template-error-text')).toBeVisible({ timeout: 15_000 })
+    await shot('rapport-2-modele-erreur')
+    await templateEditor.getByLabel('Texte brut').fill('Alerte E2E : {{ title }}')
+    await expect(templateEditor.getByTestId('template-error-text')).toHaveCount(0, { timeout: 15_000 })
+    await page.waitForTimeout(600) // the preview of the corrected source
+    await shot('rapport-3-modele-apercu')
+    await templateEditor.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(templateEditor.getByText('Modèle enregistré.')).toBeVisible()
+    await expect(entry).toContainText('Modifié')
+    await expect(templateEditor.getByLabel('Corps HTML')).toHaveValue(/Alerte E2E/)
+
+    // A reset gives the default template back.
+    await templateEditor.getByRole('button', { name: 'Réinitialiser' }).click()
+    await page
+      .getByRole('dialog', { name: 'Réinitialiser le modèle' })
+      .getByRole('button', { name: 'Réinitialiser' })
+      .click()
+    await expect(entry).not.toContainText('Modifié')
+    await expect(templateEditor.getByLabel('Corps HTML')).not.toHaveValue(/Alerte E2E/)
+    await expect(templateEditor.getByText('Modèle par défaut', { exact: true })).toBeVisible()
+
+    // The messages of a chat channel have one text only.
+    await page.getByLabel('Type de canal').selectOption('text')
+    await expect(page.getByTestId('template-editor').getByLabel('Corps HTML')).toHaveCount(0)
+    await expect(page.getByTestId('template-editor').getByLabel('Texte du message')).toBeVisible()
+    await page.getByLabel('Type de canal').selectOption('email')
+
+    // The send log names the report and the anomaly.
+    await page.getByRole('tab', { name: 'Journal d’envoi' }).click()
+    await expect(page.getByTestId('delivery').filter({ hasText: 'Rapport hebdomadaire' })).toBeVisible()
+    await expect(page.getByTestId('delivery').filter({ hasText: 'Anomalie de sauvegarde' })).toBeVisible()
+
+    // Dark theme, then a phone: nothing widens the page.
+    await page.getByRole('tab', { name: 'Modèles' }).click()
+    await page.getByRole('button', { name: 'Thème sombre' }).click()
+    await page.waitForTimeout(900)
+    await shot('rapport-4-modeles-sombre')
+    await page.getByRole('button', { name: 'Thème clair' }).click()
+    await page.setViewportSize({ width: 390, height: 844 })
+    for (const tab of ['Modèles', 'Rapport et anomalies']) {
+      await page.getByRole('tab', { name: tab }).click()
+      await page.waitForTimeout(300)
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+      expect(overflow, `no horizontal scroll on ${tab}`).toBeLessThanOrEqual(0)
+    }
+    await page.getByRole('tab', { name: 'Modèles' }).click()
+    await shot('rapport-5-modeles-mobile')
+    await page.getByRole('link', { name: 'Tableau de bord' }).click()
+    await expect(page.getByTestId('dashboard-anomaly').first()).toBeVisible()
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      'no horizontal scroll on the dashboard',
+    ).toBeLessThanOrEqual(0)
+    await page.waitForTimeout(900)
+    await shot('anomalies-3-tableau-de-bord-mobile')
+    await page.setViewportSize({ width: 1440, height: 900 })
+
+    // Clean up: the rules, then the channel.
+    await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+    await page.getByRole('tab', { name: 'Règles' }).click()
+    for (const name of ['Anomalies E2E', 'Envoi du rapport']) {
+      await page
+        .getByTestId('rule')
+        .filter({ hasText: name })
+        .getByRole('button', { name: 'Supprimer' })
+        .click()
+      await page
+        .getByRole('dialog', { name: 'Supprimer la règle' })
+        .getByRole('button', { name: 'Supprimer' })
+        .click()
+      await expect(page.getByTestId('rule').filter({ hasText: name })).toHaveCount(0)
+    }
+  } catch (error) {
+    if (agent !== undefined) console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    await receiver.close()
+    agent?.cleanup()
+  }
+
+  // Every change was audited.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Modèle de notification modifié')
+  await expect(table).toContainText('Modèle de notification réinitialisé')
+  await expect(table).toContainText('Rapport hebdomadaire demandé')
+})

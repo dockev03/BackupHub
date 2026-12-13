@@ -27,6 +27,8 @@ export const ruleEvents = [
   'integrityFailed',
   'restoreTestFailed',
   'deletionRequested',
+  'anomaly',
+  'weeklyReport',
 ] as const
 export type RuleEvent = (typeof ruleEvents)[number]
 

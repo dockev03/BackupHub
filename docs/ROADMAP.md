@@ -12,7 +12,7 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 05 | Planification, rétention, hooks, hors ligne, tableau de bord, quotas, alertes e-mail par tâche | F13, F36 | [PHASE-05](phases/PHASE-05-PLANIFICATION.md) | Terminée (`v0.5.0`) |
 | 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | Terminée (`v0.6.0`) |
 | 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | Terminée (`v0.7.0`) |
-| 08 | Notifications, rapports, anomalies | F30, F31, F33, F35, W03 | [PHASE-08](phases/PHASE-08-NOTIFICATIONS.md) | À faire |
+| 08 | Notifications, rapports, anomalies | F30, F31, F33, F35, W03 | [PHASE-08](phases/PHASE-08-NOTIFICATIONS.md) | Terminée (`v0.8.0`) |
 | 09 | Client Windows de barre des tâches et MSI | WIN | [PHASE-09](phases/PHASE-09-CLIENT-WINDOWS.md) | À faire |
 | 10 | Administration avancée, mises à jour signées, durcissement, release | F40, F41, F45 | [PHASE-10](phases/PHASE-10-ADMIN-RELEASE.md) | À faire |
 | 11 | Agent macOS et client de barre de menus | MAC | [PHASE-11](phases/PHASE-11-MACOS.md) | À faire |
@@ -75,7 +75,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 08a-4 | Front : canaux, règles, journal d'envoi ; E2E | M | Fait |
 | 08b-1 | Modèles (W03) : éditeur, aperçu, réinitialisation | M | Fait |
 | 08b-2 | Rapport hebdomadaire (F33), détection d'anomalies (F35) | M | Fait |
-| 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | À faire |
+| 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | Fait |
 | 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | À faire |
 | 09b | Client de barre des tâches Avalonia | L | À faire |
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | À faire |

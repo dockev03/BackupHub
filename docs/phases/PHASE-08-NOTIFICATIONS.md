@@ -68,6 +68,12 @@ Détail des formats et des réglages : `docs/NOTIFICATIONS.md`.
 - Deux nouveaux événements, `anomaly` et `weeklyReport`, avec leurs textes FR/EN et leurs modèles par défaut (W03). Détail des formats : `docs/NOTIFICATIONS.md`.
 - Le front (réglages, liste des anomalies, section du tableau de bord) vient en 08b-3 ; seuls les libellés d'audit sont ajoutés.
 
+### Notes de réalisation (08b-3, front)
+
+- Décisions D1 à D4 validées : deux onglets ajoutés à `/notifications` (« Modèles », « Rapport et anomalies »), éditeur en `textarea` sans bibliothèque, aperçu HTML dans une `iframe sandbox` sans script, drapeau de volume du faux restic pour l'E2E. Aucune nouvelle dépendance.
+- Code : `src/web/src/notifications/` (TemplatesTab, TemplateEditor, ReportTab, templatesApi, règles `anomaly` et `weeklyReport`), `src/web/src/anomalies/` (anomaliesApi, AnomalyList, JobAnomalies, AnomaliesCard, useAnomalyFormat), onglet « Anomalies » de `/jobs/:id`, carte du tableau de bord, `lib/useSettled`. La mutation d'enregistrement vit dans le composant parent : le formulaire est recréé à partir des valeurs enregistrées et le message de confirmation doit lui survivre.
+- E2E : `fake-restic.sh` lit un fichier `added` (octets ajoutés par une sauvegarde, 20 Mio par défaut ; `setDataAdded`). Le scénario « templates, weekly report and anomalies » fait 5 sauvegardes normales puis une à 15 fois le volume : le webhook reçoit l'événement `anomaly`, puis le rapport envoyé tout de suite (`weeklyReport`, élément `report`).
+
 ## Critères d'acceptation
 
 - [x] Chaque canal testé (tests d'intégration avec serveurs factices, ex. smtp4dev / serveur HTTP de test). Fait en 08a-2 : `NotificationTests` (serveur SMTP et récepteur HTTP factices).

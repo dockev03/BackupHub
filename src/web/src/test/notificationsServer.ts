@@ -1,3 +1,4 @@
+import type { JobAnomaly } from '@/anomalies/anomaliesApi'
 import type {
   ChannelInput,
   NotificationChannel,
@@ -5,6 +6,12 @@ import type {
   NotificationRule,
   RuleInput,
 } from '@/notifications/notificationsApi'
+import type {
+  MessageTemplate,
+  NotificationSettings,
+  NotificationSettingsInput,
+  TemplateSource,
+} from '@/notifications/templatesApi'
 import { respond } from './renderApp'
 
 interface Problem {
@@ -23,6 +30,11 @@ export interface FakeNotificationsState {
   testFailure: Problem | null
   /** Problem answered by the next write (create, update, delete). */
   notificationFailure: Problem | null
+  templates: MessageTemplate[]
+  settings: NotificationSettings
+  anomalies: JobAnomaly[]
+  /** Number of enabled weekly report rules: none makes « send now » answer 409 no_report_rule. */
+  reportRules: number
 }
 
 export const emptyNotificationsState = (): FakeNotificationsState => ({
@@ -31,7 +43,61 @@ export const emptyNotificationsState = (): FakeNotificationsState => ({
   deliveries: [],
   testFailure: null,
   notificationFailure: null,
+  templates: [],
+  settings: notificationSettings(),
+  anomalies: [],
+  reportRules: 1,
 })
+
+export function notificationSettings(overrides: Partial<NotificationSettings> = {}): NotificationSettings {
+  return {
+    reportDay: 'monday',
+    reportHour: 8,
+    reportTimeZone: 'Europe/Paris',
+    anomalyFactor: 5,
+    lastReportAt: null,
+    nextReportAt: '2026-12-14T07:00:00Z',
+    ...overrides,
+  }
+}
+
+export function template(
+  event: string,
+  overrides: Partial<MessageTemplate> & { locale?: 'fr' | 'en'; kind?: 'email' | 'text' } = {},
+): MessageTemplate {
+  const kind = overrides.kind ?? 'email'
+  const source: TemplateSource =
+    kind === 'email'
+      ? { subject: '{{ subject }}', html: '<p>{{ title }}</p>', text: '{{ title }}' }
+      : { subject: null, html: null, text: '{{ title }}' }
+  return {
+    event,
+    locale: 'fr',
+    kind,
+    customized: false,
+    updatedAt: null,
+    source,
+    default: source,
+    variables: ['productName', 'title', 'subject', 'items'],
+    ...overrides,
+  }
+}
+
+export function anomaly(id: string, overrides: Partial<JobAnomaly> = {}): JobAnomaly {
+  return {
+    id,
+    jobId: 'j1',
+    jobName: 'Documents',
+    runId: `run-${id}`,
+    agentId: 'a1',
+    metric: 'dataAdded',
+    value: 1_610_612_736,
+    usual: 104_857_600,
+    ratio: 15.4,
+    detectedAt: '2026-12-13T10:00:00Z',
+    ...overrides,
+  }
+}
 
 export function channel(id: string, overrides: Partial<NotificationChannel> = {}): NotificationChannel {
   return {
@@ -109,6 +175,11 @@ export function handleNotifications(
   params: URLSearchParams,
   body: unknown,
 ): Response | undefined {
+  if (path === '/api/v1/anomalies' && method === 'GET') {
+    const jobId = params.get('jobId')
+    const found = state.anomalies.filter((a) => jobId === null || a.jobId === jobId)
+    return respond(found.slice(0, Number(params.get('limit') ?? '50')))
+  }
   if (!path.startsWith('/api/v1/notifications/')) return undefined
   const route = path.slice('/api/v1/notifications/'.length)
 
@@ -117,6 +188,60 @@ export function handleNotifications(
   }
   if (route === 'channels' && method === 'GET') return respond(state.channels)
   if (route === 'rules' && method === 'GET') return respond(state.rules)
+  if (route === 'settings' && method === 'GET') return respond(state.settings)
+  if (route === 'settings' && method === 'PUT') {
+    if (state.notificationFailure !== null) return problem(state.notificationFailure)
+    Object.assign(state.settings, body as NotificationSettingsInput)
+    return respond(state.settings)
+  }
+  if (route === 'report/send' && method === 'POST') {
+    return state.reportRules === 0
+      ? problem({ status: 409, code: 'no_report_rule' })
+      : respond({ queued: state.reportRules })
+  }
+  if (route === 'templates' && method === 'GET') {
+    return respond(
+      state.templates.map(({ event, locale, kind, customized, updatedAt }) => ({
+        event,
+        locale,
+        kind,
+        customized,
+        updatedAt,
+      })),
+    )
+  }
+  if (route === 'templates/preview' && method === 'POST') {
+    const input = body as { subject?: string; html?: string; text: string }
+    if (input.text.includes('{% bad')) {
+      return respond({ title: 'invalid', errors: { text: ['Unknown tag "bad" (line 1, column 4).'] } }, 400)
+    }
+    return respond({ subject: input.subject ?? null, html: input.html ?? null, text: input.text })
+  }
+  const templateMatch = /^templates\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(route)
+  if (templateMatch !== null) {
+    const found = state.templates.find(
+      (item) =>
+        item.event === templateMatch[1] && item.locale === templateMatch[2] && item.kind === templateMatch[3],
+    )
+    if (found === undefined) return respond({ title: 'Not Found' }, 404)
+    if (method === 'PUT') {
+      const input = body as { subject?: string; html?: string; text: string }
+      if (input.text.includes('{% bad')) {
+        return respond({ title: 'invalid', errors: { text: ['Unknown tag "bad" (line 1, column 4).'] } }, 400)
+      }
+      Object.assign(found, {
+        customized: true,
+        updatedAt: '2026-12-13T12:00:00Z',
+        source: { subject: input.subject ?? null, html: input.html ?? null, text: input.text },
+      })
+      return respond(found)
+    }
+    if (method === 'DELETE') {
+      Object.assign(found, { customized: false, updatedAt: null, source: found.default })
+      return respond(found)
+    }
+    return respond(found)
+  }
 
   const writing = method === 'POST' || method === 'PUT' || method === 'DELETE'
   const test = /^channels\/([^/]+)\/test$/.exec(route)

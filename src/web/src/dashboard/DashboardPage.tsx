@@ -3,6 +3,7 @@ import { useMemo, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router'
 import { useAgents } from '@/agents/agentsApi'
+import { AnomaliesCard } from '@/anomalies/AnomaliesCard'
 import { Card, CardHeader } from '@/components/ui/card'
 import { CircleAction } from '@/components/ui/circle-action'
 import { DeltaBadge } from '@/components/ui/delta-badge'
@@ -131,6 +132,7 @@ function DashboardView({ data }: { data: Dashboard }) {
           <CardHeader title={t('dashboard.upcoming.title')} />
           <UpcomingCard upcoming={data.upcoming} />
         </Card>
+        <AnomaliesCard index={7} className={span.full} />
         <RecentRunsCard />
       </div>
     </div>
@@ -401,7 +403,7 @@ function RecentRunsCard() {
     )
   }
   return (
-    <Card index={7} className={span.full}>
+    <Card index={8} className={span.full}>
       <CardHeader
         title={t('cards.runs.title')}
         action={
