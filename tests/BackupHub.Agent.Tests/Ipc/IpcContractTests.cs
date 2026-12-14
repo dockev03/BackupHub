@@ -67,13 +67,15 @@ public sealed class IpcContractTests
                 IpcConnectionState.Disconnected,
                 "1.2.3",
                 [new IpcJobStatus(jobId, "Documents", true, null, IpcRunOutcome.Failed, DateTimeOffset.UnixEpoch, null)],
-                null),
+                null,
+                "https://backup.example:9443"),
         };
 
         var json = IpcJson.Serialize(response);
 
         json.Should().Contain("\"connection\":\"Disconnected\"").And.Contain("\"lastOutcome\":\"Failed\"");
         IpcJson.TryParseResponse(json)!.Status!.Jobs.Single().JobId.Should().Be(jobId);
+        IpcJson.TryParseResponse(json)!.Status!.ServerUrl.Should().Be("https://backup.example:9443");
     }
 
     [Fact]

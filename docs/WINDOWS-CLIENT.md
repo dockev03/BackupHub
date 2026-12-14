@@ -13,12 +13,13 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
 
 ## Fonctionnalités du client
 
-- Icône dans la zone de notification, couleur selon l'état :
+- Icône dans la zone de notification, couleur selon l'état (jetons fixes du design system : `--success`, `--label-blue`, `--warning`, `--danger`, `--label-gray`, jamais l'accent de marque) et un pictogramme distinct par état (coche, arcs, point d'exclamation, croix, tiret) :
   - vert : connecté, dernières sauvegardes réussies ;
-  - bleu animé : sauvegarde en cours ;
-  - orange : avertissement (serveur injoignable, sauvegarde en retard) ;
+  - bleu animé : sauvegarde en cours (animation figée si Windows désactive les animations) ;
+  - orange : avertissement (serveur injoignable, sauvegarde en retard de plus de 15 min) ;
   - rouge : dernière sauvegarde en échec ;
   - gris : service arrêté.
+  - Priorité quand plusieurs états s'appliquent : gris, bleu, rouge, orange, vert.
 - Infobulle : état, dernière sauvegarde réussie, prochaine sauvegarde.
 - Menu contextuel :
   - fenêtre d'état (jobs de cette machine, dernier résultat, progression en cours) ;
@@ -40,7 +41,7 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
 
 | Requête | Effet | Qui peut l'appeler |
 |---|---|---|
-| `GetStatus` | État de la connexion au serveur, jobs de cette machine (dernier succès, dernier résultat, prochaine échéance), sauvegarde en cours et sa progression | Tout utilisateur local |
+| `GetStatus` | État de la connexion au serveur, adresse de la console web (`serverUrl`, schéma + hôte + port), jobs de cette machine (dernier succès, dernier résultat, prochaine échéance), sauvegarde en cours et sa progression | Tout utilisateur local |
 | `SubscribeEvents` | Après un acquittement, flux d'événements `Started`, `Progress`, `Succeeded`, `Failed`, `Cancelled` des sauvegardes (jamais de nom de fichier ni de message d'erreur) | Tout utilisateur local |
 | `RunJobNow(jobId)` | Lance une sauvegarde d'un job planifié ici et actif | Selon `tray.allowRunNow` dans `agent.json` : `none`, `admins` (défaut), `everyone` |
 | `CancelRun` | Arrête la **sauvegarde en cours** (restic reçoit `SIGINT`, comme une annulation du serveur). Une restauration ou une opération de maintenance n'est pas touchée | Comme `RunJobNow` |

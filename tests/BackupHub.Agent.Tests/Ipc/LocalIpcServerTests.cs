@@ -37,7 +37,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
     public LocalIpcServerTests()
     {
         Apply(Job(JobId, "Documents"), Job(DisabledJobId, "Archive", enabled: false));
-        _status = new IpcStatusProvider(_schedule, _history, _ => null, _outbox, "9.9.9");
+        _status = new IpcStatusProvider(_schedule, _history, _ => null, _outbox, "9.9.9", "https://backup.example:9443");
         _handler = new IpcRequestHandler(
             Options.Create(_options), _schedule, _runs, _runs, new NoSecrets(), _status, NullLogger<IpcRequestHandler>.Instance);
     }
@@ -104,6 +104,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
 
         response.Ok.Should().BeTrue();
         response.Status!.AgentVersion.Should().Be("9.9.9");
+        response.Status.ServerUrl.Should().Be("https://backup.example:9443", "the tray opens the console without talking to the server");
         response.Status.Connection.Should().Be(IpcConnectionState.Disconnected, "no stream is open");
         response.Status.Jobs.Select(j => (j.JobId, j.Name, j.Enabled)).Should().BeEquivalentTo([(JobId, "Documents", true), (DisabledJobId, "Archive", false)]);
         response.Status.Jobs.Single(j => j.JobId == JobId).LastSuccess.Should().Be(new DateTimeOffset(2026, 12, 14, 8, 0, 0, TimeSpan.Zero));

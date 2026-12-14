@@ -22,12 +22,13 @@ public sealed class IpcStatusProvider : IDisposable
     private readonly Func<Guid, DateTimeOffset?> _nextRun;
     private readonly JobEventOutbox _outbox;
     private readonly string _agentVersion;
+    private readonly string? _serverUrl;
     private readonly Lock _gate = new();
     private readonly Dictionary<Guid, (IpcRunOutcome Outcome, DateTimeOffset At)> _last = [];
     private readonly List<Subscription> _subscribers = [];
     private IpcRunProgress? _running;
 
-    public IpcStatusProvider(ScheduleState schedule, JobLocalState history, Func<Guid, DateTimeOffset?> nextRun, JobEventOutbox outbox, string agentVersion)
+    public IpcStatusProvider(ScheduleState schedule, JobLocalState history, Func<Guid, DateTimeOffset?> nextRun, JobEventOutbox outbox, string agentVersion, string? serverUrl = null)
     {
         ArgumentNullException.ThrowIfNull(schedule);
         ArgumentNullException.ThrowIfNull(history);
@@ -38,6 +39,7 @@ public sealed class IpcStatusProvider : IDisposable
         _nextRun = nextRun;
         _outbox = outbox;
         _agentVersion = agentVersion;
+        _serverUrl = serverUrl;
         outbox.Published += OnPublished;
     }
 
@@ -73,7 +75,8 @@ public sealed class IpcStatusProvider : IDisposable
             _outbox.IsConnected ? IpcConnectionState.Connected : IpcConnectionState.Disconnected,
             _agentVersion,
             jobs,
-            running);
+            running,
+            _serverUrl);
     }
 
     /// <returns>Null when <see cref="MaxSubscribers"/> clients already listen.</returns>

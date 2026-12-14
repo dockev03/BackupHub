@@ -43,12 +43,16 @@ public enum IpcRunOutcome
     Cancelled,
 }
 
-/// <summary>What the tray shows: the state of the agent and of the jobs of this machine.</summary>
+/// <summary>
+/// What the tray shows: the state of the agent and of the jobs of this machine. <see cref="ServerUrl"/> is the address
+/// of the web console (scheme, host and port, no path), so that the tray can open it without ever talking to the server.
+/// </summary>
 public sealed record IpcStatus(
     IpcConnectionState Connection,
     string AgentVersion,
     IReadOnlyList<IpcJobStatus> Jobs,
-    IpcRunProgress? Running);
+    IpcRunProgress? Running,
+    string? ServerUrl = null);
 
 /// <summary>A job of this machine, as the server last scheduled it.</summary>
 public sealed record IpcJobStatus(

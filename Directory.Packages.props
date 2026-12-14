@@ -38,6 +38,13 @@
     <!-- DPAPI (machine scope) protects the agent's private key on Windows. MIT. -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
+  <ItemGroup Label="Desktop client">
+    <!-- Tray client (Windows, later macOS): Avalonia, MIT. Desktop brings the Win32, macOS and X11 backends and Skia. -->
+    <PackageVersion Include="Avalonia" Version="12.2.1" />
+    <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <!-- Headless platform for the tray tests and the rendering of the icon states (tests only). MIT. -->
+    <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
+  </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.15" />
     <PackageVersion Include="AwesomeAssertions" Version="9.6.0" />

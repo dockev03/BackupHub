@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- White-label (W04): the tray is stamped with the agent brand (pipe name = service name, product name). -->
+  <Import Project="..\..\build\AgentBrand.props" />
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- LibraryImport: the "reduce motion" setting of Windows (user32). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <Company Condition="'$(AgentCompany)' != ''">$(AgentCompany)</Company>
+    <Product Condition="'$(AgentProductName)' != ''">$(AgentProductName)</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="BackupHub.ServiceName" Value="$(AgentServiceName)" />
+    <AssemblyMetadata Include="BackupHub.ProductName" Value="$(AgentProductName)" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\BackupHub.Agent.Ipc\BackupHub.Agent.Ipc.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="BackupHub.Tray.Tests" />
+  </ItemGroup>
+  <Import Project="..\..\build\AvaloniaNoTelemetry.props" />
+</Project>
