@@ -1,5 +1,7 @@
 # Déploiement
 
+Version courte, étape par étape : `INSTALLATION.md`.
+
 Les valeurs entre chevrons (`<...>`) sont à définir au moment du déploiement. Les ports indiqués sont les **valeurs par défaut de BackupHub**, toutes configurables.
 
 ## Serveur central (VPS dédié, Docker)
