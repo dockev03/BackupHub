@@ -57,13 +57,16 @@ public sealed class WindowsPipeTests
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
         var name = "bh-id-" + Guid.NewGuid().ToString("N");
+        var step = TimeSpan.FromSeconds(15);
+        var ct = TestContext.Current.CancellationToken;
         using var server = new WindowsPipeServerFactory(name).Create();
+        var accepted = server.WaitForConnectionAsync(ct);
         await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
-        await client.ConnectAsync(10_000, TestContext.Current.CancellationToken);
-        await server.WaitForConnectionAsync(TestContext.Current.CancellationToken);
+        await client.ConnectAsync(10_000, ct).WaitAsync(step, ct);
+        await accepted.WaitAsync(step, ct);
         // Windows lets a server impersonate its client only after the client has written something.
-        await client.WriteAsync(new byte[] { (byte)'x' }, TestContext.Current.CancellationToken);
-        (await server.ReadAsync(new byte[1], TestContext.Current.CancellationToken)).Should().Be(1);
+        await client.WriteAsync(new byte[] { (byte)'x' }, ct).AsTask().WaitAsync(step, ct);
+        (await server.ReadAsync(new byte[1], ct).AsTask().WaitAsync(step, ct)).Should().Be(1);
 
         var caller = new WindowsCallerIdentityResolver().Resolve(server);
 
