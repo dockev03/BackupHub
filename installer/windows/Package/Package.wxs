@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  MSI of the Windows agent (09c, docs/WINDOWS-CLIENT.md): the agent service, the tray client, restic and rclone.
+  Every name comes from the agent brand (W04) through preprocessor variables set by Agent.wixproj: nothing visible is
+  written here. The configuration and the identity live in ProgramData, outside any component: an upgrade keeps them,
+  an uninstallation keeps them unless REMOVE_DATA=1 (or the box of the remove dialog).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="$(var.ProductName)"
+           Manufacturer="$(var.Company)"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="$(var.UpgradeCode)"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <!-- One installation per machine and per brand; installing again the same version repairs it. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="!(loc.Downgrade)" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <?ifdef ProductIcon ?>
+    <Icon Id="ProductIcon" SourceFile="$(var.ProductIcon)" />
+    <Property Id="ARPPRODUCTICON" Value="ProductIcon" />
+    <?endif?>
+
+    <!--
+      Public properties of a silent installation. Secure: they reach the execution of the installation (server side
+      of Windows Installer). ENROLL_TOKEN is hidden: Windows Installer never writes its value in a log (/l*v).
+    -->
+    <Property Id="SERVER_URL" Secure="yes" />
+    <Property Id="CA_FINGERPRINT" Secure="yes" />
+    <Property Id="ALLOWED_ROOTS" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" Hidden="yes" />
+    <Property Id="REMOVE_DATA" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.ProductName)" />
+    </StandardDirectory>
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="DATAFOLDER" Name="$(var.Company)" />
+    </StandardDirectory>
+
+    <Feature Id="Agent" Title="$(var.ProductName)" AllowAbsent="no">
+      <ComponentGroupRef Id="AgentComponents" />
+    </Feature>
+
+    <!-- Managed custom actions (CustomActions project), run as SYSTEM after the files and the service. -->
+    <Binary Id="AgentSetupActions" SourceFile="$(var.CustomActionsDll)" />
+
+    <!--
+      CustomActionData of the deferred action, fields separated by '|' (impossible in a Windows path, a URL or a
+      token): ALLOWED_ROOTS is last and may hold several folders separated by '|'. HideTarget keeps the data, token
+      included, out of the log.
+    -->
+    <CustomAction Id="SetConfigureAgentData"
+                  Property="ConfigureAgent"
+                  Value="[INSTALLFOLDER]|[DATAFOLDER]|$(var.BinaryName)|$(var.ServiceName)|[SERVER_URL]|[CA_FINGERPRINT]|[ENROLL_TOKEN]|!(loc.ConfigureFailed)|[ALLOWED_ROOTS]"
+                  HideTarget="yes" />
+    <CustomAction Id="ConfigureAgent"
+                  BinaryRef="AgentSetupActions"
+                  DllEntry="ConfigureAgent"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="check"
+                  HideTarget="yes" />
+
+    <CustomAction Id="SetPurgeAgentData" Property="PurgeAgentData" Value="[DATAFOLDER]" />
+    <CustomAction Id="PurgeAgentData"
+                  BinaryRef="AgentSetupActions"
+                  DllEntry="PurgeAgentData"
+                  Execute="deferred"
+                  Impersonate="no"
+                  Return="ignore" />
+
+    <InstallExecuteSequence>
+      <Custom Action="SetConfigureAgentData" Before="ConfigureAgent" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <Custom Action="ConfigureAgent" After="StartServices" Condition="NOT REMOVE~=&quot;ALL&quot;" />
+      <!-- Never while an upgrade removes the previous version: the new one needs the identity. -->
+      <Custom Action="SetPurgeAgentData" Before="PurgeAgentData"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND REMOVE_DATA=&quot;1&quot;" />
+      <Custom Action="PurgeAgentData" After="RemoveFiles"
+              Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND REMOVE_DATA=&quot;1&quot;" />
+    </InstallExecuteSequence>
+
+    <UIRef Id="AgentUI" />
+  </Package>
+
+  <Fragment>
+    <ComponentGroup Id="AgentComponents">
+      <!--
+        The service: LocalSystem, automatic start. ConfigureAgent makes the start delayed and sets the recovery (restart
+        60 s after a failure, so that an agent whose identity is refused, exit code 4, is not restarted in a tight
+        loop; non-zero exit codes counted as failures) with sc.exe, as install.ps1 does: the ServiceConfig tables of
+        Windows Installer are documented as unreliable and the WiX extension that replaces them is one more package.
+        The service is started by ConfigureAgent once the agent is enrolled, never by the MSI itself (an agent that is
+        not enrolled refuses to start, which would fail the installation).
+      -->
+      <Component Id="AgentService" Directory="INSTALLFOLDER">
+        <File Id="AgentExe" Source="$(var.PayloadDir)\$(var.BinaryName).exe" KeyPath="yes" />
+        <ServiceInstall Id="AgentService"
+                        Name="$(var.ServiceName)"
+                        DisplayName="$(var.DisplayName)"
+                        Description="$(var.DisplayName)"
+                        Type="ownProcess"
+                        Start="auto"
+                        Account="LocalSystem"
+                        ErrorControl="normal"
+                        Vital="yes"
+                        Arguments="run --config &quot;[DATAFOLDER]agent.json&quot;" />
+        <ServiceControl Id="AgentService" Name="$(var.ServiceName)" Stop="both" Remove="uninstall" Wait="yes" />
+      </Component>
+
+      <Component Id="Restic" Directory="INSTALLFOLDER">
+        <File Id="ResticExe" Source="$(var.PayloadDir)\restic.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="Rclone" Directory="INSTALLFOLDER">
+        <File Id="RcloneExe" Source="$(var.PayloadDir)\rclone.exe" KeyPath="yes" />
+      </Component>
+
+      <!-- The tray client starts with every session (machine Run key); it runs without elevation. -->
+      <Component Id="Tray" Directory="INSTALLFOLDER">
+        <File Id="TrayExe" Source="$(var.PayloadDir)\$(var.BinaryName)-tray.exe" KeyPath="yes" />
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                       Name="$(var.TrayName)"
+                       Type="string"
+                       Value="&quot;[INSTALLFOLDER]$(var.BinaryName)-tray.exe&quot;" />
+      </Component>
+
+      <!--
+        The folder of the configuration and the data: SYSTEM and Administrators only, inheritance from ProgramData
+        removed (same ACL as install.ps1). Permanent: the MSI never removes it, PurgeAgentData does on request. The
+        registry value is the key path (a folder alone cannot carry a generated component GUID).
+      -->
+      <Component Id="DataFolder" Directory="DATAFOLDER" Permanent="yes">
+        <RegistryValue Root="HKLM" Key="SOFTWARE\$(var.Company)\$(var.ProductName)" Name="DataFolder" Type="string" Value="[DATAFOLDER]" KeyPath="yes" />
+        <CreateFolder>
+          <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
+        </CreateFolder>
+      </Component>
+    </ComponentGroup>
+  </Fragment>
+</Wix>

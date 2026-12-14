@@ -25,7 +25,7 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
   - fenêtre d'état (jobs de cette machine, dernier résultat, progression en cours) ;
   - « Sauvegarder maintenant » et « Arrêter la sauvegarde en cours » (si autorisés, voir plus bas) ;
   - « Ouvrir la console » (URL de l'UI centrale dans le navigateur) ;
-  - « Ouvrir les journaux » (administrateurs uniquement) ;
+  - « Ouvrir les journaux » (administrateurs uniquement, si `tray.logPath` est déclaré ; l'installeur ne le déclare pas) ;
   - à propos (version, marque).
 - Notifications (toasts) en cas d'échec ou de reprise après échec : fenêtre du client en bas à droite, sans focus, qui disparaît seule (09b-2).
 - Thème clair/sombre suivant Windows, textes FR/EN (langue de Windows par défaut, réglage manuel dans la fenêtre d'état, enregistré par utilisateur), marque issue du fichier de marque de construction (W04).
@@ -56,18 +56,22 @@ Codes d'erreur : `UNSUPPORTED_VERSION`, `UNKNOWN_REQUEST`, `INVALID_REQUEST`, `F
 
 ## Installeur MSI
 
-- Construit avec **WiX Toolset** (licence MS-RL compatible avec la distribution).
-- Installe : binaires agent, `restic`, `rclone`, client tray ; crée le service ; démarrage automatique du client pour tous les utilisateurs (clé `Run` machine).
-- Propriétés pour installation silencieuse :
+- Construit avec **WiX Toolset 5.0.2** (licence MS-RL, compatible avec la distribution). Version 5 retenue en 09c : à partir de la v6, les binaires de WiX relèvent en plus de l'*Open Source Maintenance Fee*, qu'un propriétaire de marque blanche ayant du revenu devrait accepter. Le MSI produit sort normalement du champ de la MS-RL ; l'hôte d'actions personnalisées embarqué (DTF) est sous MS-RL, distribuable.
+- Projet hors de la solution (`installer/windows/`, construit sous Windows seulement) : `Package/` (WiX), `CustomActions/` (action personnalisée C#, .NET Framework 4.7.2), `build-msi.ps1` (construction et signature), `test-msi.ps1` (installation réelle en CI).
+- Installe : agent, client tray (`<binaryName>-tray.exe`), `restic`, `rclone` (versions de `deploy/agent/tools.json`, SHA-256 vérifié à la construction) ; crée le service ; démarrage automatique du client pour tous les utilisateurs (clé `Run` machine, valeur `trayName`). Un MSI par langue d'interface (fr-FR, en-US), même produit.
+- Propriétés pour installation silencieuse (détail : `DEPLOYMENT.md`, « MSI ») :
 
-```powershell
-msiexec /i BackupHub-Agent-x64.msi /qn SERVER_URL="https://<ip-ou-domaine>:9443" ENROLL_TOKEN="<jeton>" CA_FINGERPRINT="<empreinte-CA>"
+```bat
+msiexec /i "<package>.msi" /qn SERVER_URL=https://<ip-ou-domaine>:9443 CA_FINGERPRINT=<empreinte-CA> ALLOWED_ROOTS="D:\Data|E:\Photos" ENROLL_TOKEN=<jeton> /l*v install.log
 ```
 
-- `ENROLL_TOKEN` est déclaré **`Hidden="yes"`** pour ne jamais apparaître dans les journaux MSI. Il est passé une seule fois au service pour l'enrôlement, jamais écrit dans `agent.json`.
-- Mise à niveau : `UpgradeCode` stable par marque, `MajorUpgrade` ; la configuration et l'identité de l'agent (certificat) sont conservées.
-- Désinstallation : arrêt et suppression du service, conservation optionnelle de `C:\ProgramData\<marque>` (case à cocher, défaut : conserver).
-- **Signature Authenticode** des exécutables et du MSI prévue dans le pipeline (certificat fourni par la marque ; sans lui, SmartScreen affichera un avertissement).
+- `ENROLL_TOKEN` est déclaré **caché** (`Hidden`, et `HideTarget` sur les actions qui le portent) pour ne jamais apparaître dans les journaux MSI. L'action personnalisée différée (SYSTEM) le transmet à `agent enroll --token-stdin` sur l'entrée standard, jamais en argument, et masque toute ligne de sortie de l'agent qui le contiendrait. Il n'est jamais écrit dans `agent.json`. Écart assumé : il figure sur la ligne de commande de `msiexec` (lisible par les administrateurs seulement), voir `DEPLOYMENT.md`.
+- Séquence de l'action `ConfigureAgent` (après l'installation des fichiers et du service) : démarrage différé et reprise du service (`sc.exe`, mêmes réglages que `install.ps1` : les tables `ServiceConfig` de Windows Installer sont documentées comme peu fiables) ; `agent init` écrit `agent.json` s'il n'existe pas ; `agent enroll` si l'agent n'a pas d'identité et qu'un jeton est donné ; démarrage du service si l'agent est enrôlé. Un échec annule toute l'installation et supprime le `agent.json` qu'elle venait d'écrire.
+- Mise à niveau : `UpgradeCode` stable par marque (`msiUpgradeCode`, obligatoire pour construire le MSI), `MajorUpgrade` (même version acceptée, pour réparer avec un paquet reconstruit). La configuration et l'identité de l'agent (certificat) sont hors des composants du MSI : conservées, pas de ré-enrôlement.
+- Désinstallation : arrêt et suppression du service, des programmes et de la clé `Run` ; conservation de `C:\ProgramData\<windowsCompany>` par défaut. `REMOVE_DATA=1` (silencieux) ou la case du dialogue de suppression (décochée par défaut) la supprime, jamais pendant une mise à niveau. L'action de suppression refuse tout dossier qui n'est pas directement sous `ProgramData`.
+- Dossier de données : ACL posée par le MSI (`PermissionEx`, SDDL `D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)` : SYSTEM et Administrateurs, héritage coupé), comme `install.ps1`.
+- `tray.logPath` n'est pas renseigné (décision 09c) : l'agent journalise dans le journal des événements Windows, pas dans un fichier ; « Ouvrir les journaux » reste donc masqué. Un fichier de journal de l'agent serait une fonctionnalité à part.
+- **Signature Authenticode** dans le pipeline : agent, client, action personnalisée et MSI, avec le certificat de la marque (secrets `WINDOWS_SIGNING_PFX`, `WINDOWS_SIGNING_PASSWORD`, variable `WINDOWS_SIGNING_TIMESTAMP_URL`) ; sans lui, SmartScreen affichera un avertissement. La CI signe sinon avec un certificat autosigné éphémère pour vérifier l'étape.
 
 ## Critères de qualité
 

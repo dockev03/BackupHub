@@ -237,7 +237,7 @@ function Issued({
         ))}
       </div>
       <ol className="text-muted-foreground list-decimal space-y-1 pl-5 text-sm">
-        <li>{t('agents.wizard.stepArchive')}</li>
+        <li>{t(platform === 'linux' ? 'agents.wizard.stepArchive' : 'agents.wizard.stepArchiveWindows')}</li>
         <li>{t(platform === 'linux' ? 'agents.wizard.stepRunLinux' : 'agents.wizard.stepRunWindows')}</li>
       </ol>
       {command === undefined ? (
@@ -274,9 +274,11 @@ function Issued({
         {copy === 'done' && t('agents.wizard.copied')}
         {copy === 'failed' && <span className="text-danger">{t('agents.wizard.copyFailed')}</span>}
       </p>
-      <p className="text-muted-foreground text-xs">{t('agents.wizard.archiveHint')}</p>
       <p className="text-muted-foreground text-xs">
-        {t(platform === 'linux' ? 'agents.wizard.stdinNote' : 'agents.wizard.envNote')}{' '}
+        {t(platform === 'linux' ? 'agents.wizard.archiveHint' : 'agents.wizard.packageHint')}
+      </p>
+      <p className="text-muted-foreground text-xs">
+        {t(platform === 'linux' ? 'agents.wizard.stdinNote' : 'agents.wizard.msiNote')}{' '}
         {t('agents.wizard.historyNote')}
       </p>
       <Progress agentId={agentId} expired={state?.state === 'Expired'} />

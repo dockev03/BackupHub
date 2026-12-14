@@ -1,0 +1,43 @@
+<Project Sdk="WixToolset.Sdk/5.0.2">
+  <!--
+    MSI of the Windows agent (09c), one per culture (fr-FR, en-US). Built by installer/windows/build-msi.ps1, which
+    publishes the agent and the tray, downloads restic and rclone (pinned, SHA-256 verified) into PayloadDir and signs
+    the executables when a certificate is given:
+      dotnet build installer/windows/Package/Agent.wixproj -c Release -p:Brand=<brand> -p:MsiVersion=x.y.z -p:PayloadDir=<folder>
+    Every name comes from branding/<brand>/agent-brand.json (W04); a brand without msiUpgradeCode cannot produce an MSI.
+  -->
+  <Import Project="..\..\..\build\AgentBrand.props" />
+  <Import Project="..\..\..\build\AgentBrand.targets" />
+
+  <PropertyGroup>
+    <InstallerPlatform>x64</InstallerPlatform>
+    <Cultures>fr-FR;en-US</Cultures>
+    <MsiVersion Condition="'$(MsiVersion)' == ''">0.0.0</MsiVersion>
+    <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\..\artifacts\msi\payload</PayloadDir>
+    <OutputName>$(AgentBinaryName)-$(MsiVersion)-win-x64</OutputName>
+    <_TrayName>$(AgentTrayName)</_TrayName>
+    <_TrayName Condition="'$(_TrayName)' == ''">$(AgentProductName)</_TrayName>
+    <_BrandDirectory>$([System.IO.Path]::GetDirectoryName('$(AgentBrandFile)'))</_BrandDirectory>
+    <_ProductIcon Condition="'$(AgentTrayIcon)' != '' And Exists('$(_BrandDirectory)\$(AgentTrayIcon)')">$(_BrandDirectory)\$(AgentTrayIcon)</_ProductIcon>
+    <_IconDefine Condition="'$(_ProductIcon)' != ''">;ProductIcon=$(_ProductIcon)</_IconDefine>
+    <!-- ICE61: installing the same version again is allowed on purpose (repair with a rebuilt package). -->
+    <SuppressIces>ICE61</SuppressIces>
+    <DefineConstants>ProductName=$(AgentProductName);Company=$(AgentCompany);DisplayName=$(AgentDisplayName);ServiceName=$(AgentServiceName);BinaryName=$(AgentBinaryName);TrayName=$(_TrayName);UpgradeCode=$(AgentMsiUpgradeCode);ProductVersion=$(MsiVersion);PayloadDir=$(PayloadDir);CustomActionsDll=$(MSBuildThisFileDirectory)..\CustomActions\bin\$(Configuration)\net472\BackupHub.Installer.CustomActions.CA.dll$(_IconDefine)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CustomActions\BackupHub.Installer.CustomActions.csproj" />
+  </ItemGroup>
+
+  <!-- The whole brand file first: a bad brand never reaches the MSI. -->
+  <Target Name="ValidateMsiBrand" BeforeTargets="PrepareForBuild">
+    <AgentBrandTask BrandFile="$(AgentBrandFile)" />
+    <Error Condition="'$(AgentMsiUpgradeCode)' == ''" Text="$(AgentBrandFile): msiUpgradeCode is required to build the MSI (a GUID of the brand, never changed afterwards)." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(MsiVersion)', '^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,5}$'))" Text="MsiVersion must be x.y.z (digits only, a Windows Installer version)." />
+    <Error Condition="!Exists('$(PayloadDir)\$(AgentBinaryName).exe') Or !Exists('$(PayloadDir)\$(AgentBinaryName)-tray.exe') Or !Exists('$(PayloadDir)\restic.exe') Or !Exists('$(PayloadDir)\rclone.exe')" Text="$(PayloadDir) must hold $(AgentBinaryName).exe, $(AgentBinaryName)-tray.exe, restic.exe and rclone.exe: run installer/windows/build-msi.ps1." />
+  </Target>
+</Project>

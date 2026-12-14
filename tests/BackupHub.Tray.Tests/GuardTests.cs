@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using BackupHub.Agent.Ipc;
 using BackupHub.Tray.Resources;
+using BackupHub.Tray.State;
 
 namespace BackupHub.Tray.Tests;
 
@@ -67,16 +68,33 @@ public sealed partial class GuardTests
         project.Should().Contain("BackupHub.Agent.Ipc");
     }
 
+    private static readonly string[] ProjectFolders = ["src", "tests", "installer"];
+
     [Fact]
-    public void TheBuildTelemetryOfAvalonia_IsSwitchedOffForTheClientAndItsTests()
+    public void TheBuildTelemetryOfAvalonia_IsSwitchedOffInEveryAvaloniaProject()
     {
         var props = File.ReadAllText(Path.Combine(Root, "build", "AvaloniaNoTelemetry.props"));
-
         props.Should().Contain("<UsedAvaloniaProducts />");
-        foreach (var project in new[] { Path.Combine("src", "BackupHub.Tray", "BackupHub.Tray.csproj"), Path.Combine("tests", "BackupHub.Tray.Tests", "BackupHub.Tray.Tests.csproj") })
-        {
-            File.ReadAllText(Path.Combine(Root, project)).Should().Contain("AvaloniaNoTelemetry.props");
-        }
+
+        var avaloniaProjects = ProjectFolders
+            .Select(folder => Path.Combine(Root, folder))
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*.csproj", SearchOption.AllDirectories))
+            .Where(project => !project.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
+            .Where(project => File.ReadAllText(project).Contains("\"Avalonia", StringComparison.Ordinal))
+            .ToList();
+
+        avaloniaProjects.Should().Contain(project => project.EndsWith("BackupHub.Tray.csproj", StringComparison.Ordinal));
+        avaloniaProjects.Should().AllSatisfy(project => File.ReadAllText(project).Should().Contain("AvaloniaNoTelemetry.props", project));
+    }
+
+    [Fact]
+    public void TheExecutableOfTheClient_IsNamedAfterTheBrand()
+    {
+        // The name shows in the task manager and in the Run key of the installer (09c): never the code name.
+        var binaryName = Json(Path.Combine(Root, "branding", "default", "agent-brand.json"), "binaryName");
+
+        typeof(TrayStateResolver).Assembly.GetName().Name.Should().Be(binaryName + "-tray");
     }
 
     [Fact]

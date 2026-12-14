@@ -1,3 +1,4 @@
+using BackupHub.Agent.Configuration;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,11 @@ internal static class Program
             return UsageError;
         }
 
+        if (commandLine!.Verb == AgentVerb.Init)
+        {
+            return await InitAsync(commandLine).ConfigureAwait(false);
+        }
+
         try
         {
             using var host = AgentHost.Build(commandLine!);
@@ -44,6 +50,36 @@ internal static class Program
             return Failure;
         }
         catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException)
+        {
+            await Console.Error.WriteLineAsync(e.Message).ConfigureAwait(false);
+            return Failure;
+        }
+    }
+
+    /// <summary>Before any host: there is no agent.json to load yet.</summary>
+    private static async Task<int> InitAsync(AgentCommandLine commandLine)
+    {
+        try
+        {
+            switch (AgentConfigInitializer.Initialize(commandLine.ConfigPath, commandLine.Init!, out var failures))
+            {
+                case AgentInitOutcome.Written:
+                    await Console.Out.WriteLineAsync($"Wrote {Path.GetFullPath(commandLine.ConfigPath)}.").ConfigureAwait(false);
+                    return Success;
+                case AgentInitOutcome.Kept:
+                    await Console.Out.WriteLineAsync($"{Path.GetFullPath(commandLine.ConfigPath)} already exists: kept as is.").ConfigureAwait(false);
+                    return Success;
+                default:
+                    await Console.Error.WriteLineAsync("Invalid configuration:").ConfigureAwait(false);
+                    foreach (var failure in failures)
+                    {
+                        await Console.Error.WriteLineAsync("  - " + failure).ConfigureAwait(false);
+                    }
+
+                    return UsageError;
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             await Console.Error.WriteLineAsync(e.Message).ConfigureAwait(false);
             return Failure;

@@ -189,7 +189,7 @@ Les racines ci-dessus sont des exemples ; adapter à chaque machine (64 racines 
 
 L'intégration Docker (`docker`) est **désactivée par défaut** : tant que `enabled` est faux, l'agent refuse toute commande Docker du serveur (`ERROR_DISABLED`) sans rien lancer. Activée, elle passe par la CLI `docker` (pas de bibliothèque cliente) : `path` est optionnel et, par défaut, l'agent essaie `/usr/bin/docker` puis `/usr/local/bin/docker` sous Linux, `/usr/local/bin/docker`, `/opt/homebrew/bin/docker` puis `/Applications/Docker.app/Contents/Resources/bin/docker` sous macOS, `C:\Program Files\Docker\Docker\resources\bin\docker.exe` sous Windows, jamais le `PATH`. La CLI est lancée avec un environnement vide : elle parle au démon local par défaut (socket `/var/run/docker.sock` ou tube nommé sous Windows) ; un démon distant ou rootless (`DOCKER_HOST`) n'est pas pris en charge. L'utilisateur du service doit pouvoir joindre le démon (root, ou membre du groupe `docker`, ce qui équivaut à des droits root sur l'hôte). `allowExec` et `allowStopContainers` servent aux dumps en conteneur (06a-3) et à l'arrêt de projet (06c). Avec `allowStopContainers`, un job peut arrêter les conteneurs d'un projet Compose découvert pendant sa sauvegarde (coupure de service volontaire) ; ils sont redémarrés à la fin du run, et au démarrage suivant de l'agent si celui-ci a été tué entre-temps (`docker-stopped.json`). Une source Compose (dossier du projet) exige seulement `enabled`. Un dump en conteneur exige `enabled` et `allowExec` : sans eux, le run échoue avant toute demande de secrets.
 
-La section `tray` ne concerne que le client de barre des tâches (service Windows ; macOS en phase 11). `allowRunNow` (`none`, `admins` par défaut, `everyone`) décide qui peut lancer ou arrêter une sauvegarde depuis l'icône ; `logPath` (optionnel, chemin absolu) est le dossier de journaux que montre « Ouvrir les journaux » aux administrateurs. Aucun réglage ni aucune requête locale ne permet d'arrêter l'agent depuis le client (`WINDOWS-CLIENT.md`).
+La section `tray` ne concerne que le client de barre des tâches (service Windows ; macOS en phase 11). `allowRunNow` (`none`, `admins` par défaut, `everyone`) décide qui peut lancer ou arrêter une sauvegarde depuis l'icône ; `logPath` (optionnel, chemin absolu) est le dossier de journaux que montre « Ouvrir les journaux » aux administrateurs ; les installeurs ne le renseignent pas (l'agent journalise dans le journal système, voir « Agent Windows 11 »). Aucun réglage ni aucune requête locale ne permet d'arrêter l'agent depuis le client (`WINDOWS-CLIENT.md`).
 
 Les clients des moteurs de bases (`databases.tools`, optionnel) ne servent qu'aux instances locales et distantes : en conteneur, ce sont ceux de l'image. Clés acceptées : `mariadb-dump`, `mariadb`, `mysqldump`, `mysql`, `pg_dump`, `pg_dumpall`, `psql` ; valeur : chemin absolu de l'exécutable. Un client non listé est cherché dans une liste fixe d'emplacements (`DATABASES.md`, « Mise en oeuvre (06a-3) »), jamais dans le `PATH`. Utile quand plusieurs versions coexistent : `pg_dump` doit être au moins de la version du serveur PostgreSQL.
 
@@ -215,11 +215,37 @@ Possible pour les hôtes où l'on ne veut rien installer : montage de `/` en lec
 
 ## Agent Windows 11
 
-- Installation via **MSI** (service agent + client de barre des tâches) à partir de la phase 09, voir `WINDOWS-CLIENT.md`. D'ici là, le paquet `<binaire>-<version>-win-x64.zip` contient l'agent et `install.ps1`.
+- Installation via **MSI** (service agent, client de barre des tâches, `restic` et `rclone`), voir `WINDOWS-CLIENT.md`. Le paquet `<binaire>-<version>-win-x64.zip` (agent + `install.ps1`) reste produit pour les installations scriptées sans MSI.
 - Binaire et outils dans `C:\Program Files\BackupHub Agent\`, configuration (`agent.json`) et données (`data\`) dans `C:\ProgramData\BackupHub\` (ACL : SYSTEM et Administrateurs uniquement). Les noms viennent de `windowsProductName` et `windowsCompany` de la marque.
 - Service Windows exécuté en `LocalSystem`, démarrage automatique différé, redémarrage 60 s après un arrêt en erreur (pas de boucle serrée pour un agent dont l'identité est refusée, code de sortie `4`).
 - Restic est lancé avec `--use-fs-snapshot` (VSS) pour sauvegarder les fichiers ouverts.
 - Racines d'exemple : `C:\Users\<utilisateur>\Documents`, `D:\Data`.
+- Journaux de l'agent : journal des événements Windows (Observateur d'événements, journal Application, source = nom du binaire de l'agent). L'agent n'écrit aucun fichier de journal ; `tray.logPath` n'est donc pas renseigné par l'installeur et « Ouvrir les journaux » n'apparaît pas dans le menu du client (décision 09c).
+
+### MSI (09c)
+
+Un MSI par langue d'interface (`<binaire>-<version>-win-x64-fr-FR.msi` et `-en-US.msi`, même produit : l'un met l'autre à niveau). Installation silencieuse, depuis une **invite de commandes administrateur** (la commande est donnée par l'assistant « Ajouter un agent ») :
+
+```bat
+msiexec /i "<package>.msi" /qn SERVER_URL=https://<ip-ou-domaine>:9443 CA_FINGERPRINT=<empreinte-CA> ALLOWED_ROOTS="D:\Data|C:\Users\<utilisateur>\Documents" ENROLL_TOKEN=<jeton-enrolement> /l*v install.log
+```
+
+| Propriété | Rôle |
+|---|---|
+| `SERVER_URL` | Adresse du canal agents (`https://hôte:port`, sans chemin). Requise à la première installation |
+| `CA_FINGERPRINT` | Empreinte SHA-256 de la CA (64 chiffres hexadécimaux, deux-points acceptés). Requise à la première installation |
+| `ALLOWED_ROOTS` | Racines navigables, séparées par `\|` (caractère interdit dans un chemin Windows). Facultatif : aucune racine = rien de navigable |
+| `ENROLL_TOKEN` | Jeton d'enrôlement. Facultatif : sans lui, l'agent est installé mais ni enrôlé ni démarré |
+| `REMOVE_DATA` | À la désinstallation, `1` supprime aussi configuration, identité et données locales (défaut : conservées) |
+
+- **Jeton** : propriété cachée (`Hidden`, action différée `HideTarget`), jamais écrite dans le journal MSI (`/l*v`) ni dans `agent.json` ; l'action personnalisée le transmet à `enroll` sur l'entrée standard. **Écart assumé** avec la règle de `install.ps1` (jeton hors ligne de commande) : une propriété MSI se passe sur la ligne de commande de `msiexec`. Celle-ci n'est lisible que par une session administrateur (le processus est élevé), le jeton est à usage unique, valable 60 min par défaut et consommé en quelques secondes. Il reste dans l'historique de l'invite de commandes jusqu'à sa fermeture.
+- **Première installation** : `agent init` écrit `agent.json` (valeurs validées comme au démarrage de l'agent), puis `enroll` si un jeton est donné, puis le service démarre. Un enrôlement en échec (jeton expiré, serveur injoignable, empreinte fausse) **annule toute l'installation** (code 1603, raison dans le journal MSI) : rien n'est laissé, la commande peut être relancée avec un nouveau jeton.
+- **Mise à niveau** (MSI d'une version plus récente, même commande ou double clic) : `agent.json` et l'identité ne sont pas des fichiers du MSI, ils sont conservés ; aucun ré-enrôlement (un jeton donné est ignoré si l'agent est déjà enrôlé).
+- **Désinstallation** (Paramètres > Applications, ou `msiexec /x "<package>.msi" /qn`) : service et programmes supprimés, configuration et identité **conservées** ; `REMOVE_DATA=1`, ou la case du dialogue de suppression (relancer le MSI puis « Supprimer »), supprime aussi `C:\ProgramData\<windowsCompany>`. Jamais pendant une mise à niveau.
+- **Installation interactive** (double clic) : un écran « Connexion au serveur » demande les mêmes valeurs (jeton masqué, un dossier par ligne).
+- **Construction** (Windows uniquement, WiX a besoin de `msi.dll`) : `installer\windows\build-msi.ps1 -Version x.y.z -OutputDir <dossier> [-BrandFile <agent-brand.json>] [-CertificateThumbprint <sha1>] [-TimestampUrl <url>]`. Le script publie l'agent et le client à la marque, télécharge `restic` et `rclone` aux versions épinglées (SHA-256 vérifié, `-ToolsDirectory` pour une construction hors ligne), signe puis construit les deux MSI. La marque doit déclarer `msiUpgradeCode`.
+
+### Script PowerShell (sans MSI)
 
 ```powershell
 # PowerShell administrateur, depuis le dossier extrait du zip. Le jeton est lu dans AGENT_ENROLL_TOKEN
@@ -229,13 +255,11 @@ $env:AGENT_ENROLL_TOKEN = '<jeton-enrolement>'
 .\install.ps1 -Server https://<ip-ou-domaine>:9443 -CaFingerprint <empreinte-CA> -AllowedRoot 'D:\Data','C:\Users\<utilisateur>\Documents'
 ```
 
-Le script vérifie les SHA-256 de `restic` et `rclone` (versions épinglées) avant d'installer quoi que ce soit, écrit `agent.json`, lance l'enrôlement, enregistre le service et le démarre. Relancé, il met à jour les binaires sans toucher à la configuration. `.\install.ps1 -Uninstall` retire le service et les binaires (`-Purge` supprime aussi configuration et identité). Options : `-NoEnroll`, `-NoService`, `-ToolsDirectory <dossier>` (hors ligne).
+Le script vérifie les SHA-256 de `restic` et `rclone` (versions épinglées) avant d'installer quoi que ce soit, écrit `agent.json`, lance l'enrôlement, enregistre le service et le démarre. Relancé, il met à jour les binaires sans toucher à la configuration. `.\install.ps1 -Uninstall` retire le service et les binaires (`-Purge` supprime aussi configuration et identité). Options : `-NoEnroll`, `-NoService`, `-ToolsDirectory <dossier>` (hors ligne). Il n'installe pas le client de barre des tâches.
 
-Le MSI de la phase 09 devra appliquer la même règle (jeton hors ligne de commande) : l'exemple `ENROLL_TOKEN=` ci-dessous est provisoire.
+### Signature Authenticode
 
-```powershell
-msiexec /i BackupHub-Agent-x64.msi /qn SERVER_URL="https://<ip-ou-domaine>:9443" ENROLL_TOKEN="<jeton-enrolement>" CA_FINGERPRINT="<empreinte-CA>"
-```
+L'agent, le client, l'action personnalisée et les MSI sont signés quand un certificat de signature de code de la marque est fourni (sinon SmartScreen avertit à l'installation). En CI, deux secrets du dépôt : `WINDOWS_SIGNING_PFX` (PFX en base64) et `WINDOWS_SIGNING_PASSWORD`, plus la variable `WINDOWS_SIGNING_TIMESTAMP_URL` (serveur d'horodatage RFC 3161 de l'autorité, facultatif mais recommandé : sans horodatage, la signature expire avec le certificat). Le PFX est importé dans le magasin de l'utilisateur du runner et `signtool` signe par empreinte : aucun mot de passe sur une ligne de commande. Sans secret, la CI signe avec un certificat autosigné éphémère pour vérifier l'étape à chaque build ; ces MSI ne sont pas distribuables.
 
 ## Vérifications après déploiement
 

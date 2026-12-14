@@ -1,0 +1,13 @@
+{
+  "serviceName": "acme-backup-agent",
+  "displayName": "Acme Backup Agent",
+  "binaryName": "acme-backup",
+  "linuxInstallDir": "/opt/acme-backup",
+  "linuxConfigDir": "/etc/acme-backup",
+  "linuxDataDir": "/var/lib/acme-backup",
+  "windowsCompany": "Acme",
+  "windowsProductName": "Acme Backup Agent",
+  "trayName": "Acme Backup",
+  "trayAccent": "#2E7DF2",
+  "msiUpgradeCode": "6B0C2D4A-91F3-4E5B-8C7A-1D2E3F405162"
+}

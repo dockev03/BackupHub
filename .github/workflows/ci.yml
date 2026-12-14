@@ -283,6 +283,100 @@ jobs:
           if (Get-Service -Name backuphub-agent -ErrorAction SilentlyContinue) { throw 'The service is still registered.' }
           if ((Test-Path $installDir) -or (Test-Path $dataRoot)) { throw 'Files are left behind.' }
 
+  agent-msi:
+    # 09c: the MSI of the Windows agent, built for the default brand and a test brand, signed (certificate of the brand
+    # when the secrets exist, an ephemeral self-signed one otherwise), then installed, upgraded and removed for real.
+    name: Agent MSI (win-x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Signing certificate
+        id: cert
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:SIGNING_PFX) {
+            $path = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+            [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:SIGNING_PFX))
+            try {
+              $password = ConvertTo-SecureString $env:SIGNING_PASSWORD -AsPlainText -Force
+              $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+                Where-Object HasPrivateKey | Select-Object -First 1
+            } finally { Remove-Item $path -Force }
+            "timestamp=$env:TIMESTAMP_URL" >> $env:GITHUB_OUTPUT
+            Write-Host 'Signing with the certificate of the brand.'
+          } else {
+            # No certificate of the brand (fork, or none configured): the signing step is exercised all the same.
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=CI ephemeral code signing' `
+              -CertStoreLocation Cert:\CurrentUser\My -NotAfter (Get-Date).AddDays(1)
+            "timestamp=" >> $env:GITHUB_OUTPUT
+            Write-Host 'No signing secret: ephemeral self-signed certificate.'
+          }
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+      - name: Build (default brand, two versions)
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+          TIMESTAMP_URL: ${{ steps.cert.outputs.timestamp }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          installer/windows/build-msi.ps1 -Version 0.0.1-ci -OutputDir artifacts/msi -CertificateThumbprint $env:THUMBPRINT -TimestampUrl $env:TIMESTAMP_URL
+          installer/windows/build-msi.ps1 -Version 0.0.2-ci -OutputDir artifacts/msi -CertificateThumbprint $env:THUMBPRINT -TimestampUrl $env:TIMESTAMP_URL -SkipPublish
+      - name: Check the signatures
+        shell: pwsh
+        env:
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $files = @(Get-ChildItem artifacts/msi -Filter *.msi) + @(Get-ChildItem artifacts/msi/payload -Filter 'backuphub-agent*.exe') +
+            @(Get-Item installer/windows/CustomActions/bin/Release/net472/BackupHub.Installer.CustomActions.CA.dll)
+          if ($files.Count -ne 7) { throw "Expected 4 MSIs, 2 executables and the custom actions, found $($files.Count)." }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            if ($signature.SignerCertificate.Thumbprint -ne $env:THUMBPRINT) { throw "$($file.Name) is not signed." }
+            Write-Host "$($file.Name): signed ($($signature.Status))"
+          }
+      - name: Install, upgrade and uninstall (default brand)
+        shell: pwsh
+        run: |
+          installer/windows/test-msi.ps1 -BrandFile branding/default/agent-brand.json `
+            -FirstMsi (Resolve-Path artifacts/msi/backuphub-agent-0.0.1-ci-win-x64-en-US.msi) `
+            -SecondMsi (Resolve-Path artifacts/msi/backuphub-agent-0.0.2-ci-win-x64-fr-FR.msi) `
+            -LogDir artifacts/msi-logs/default
+      - name: Build, install and uninstall (test brand)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $brand = 'installer/windows/test-brand/agent-brand.json'
+          installer/windows/build-msi.ps1 -BrandFile $brand -Version 0.0.1-ci -OutputDir artifacts/msi-test-brand
+          installer/windows/build-msi.ps1 -BrandFile $brand -Version 0.0.2-ci -OutputDir artifacts/msi-test-brand -SkipPublish
+          installer/windows/test-msi.ps1 -BrandFile $brand `
+            -FirstMsi (Resolve-Path artifacts/msi-test-brand/acme-backup-0.0.1-ci-win-x64-fr-FR.msi) `
+            -SecondMsi (Resolve-Path artifacts/msi-test-brand/acme-backup-0.0.2-ci-win-x64-en-US.msi) `
+            -LogDir artifacts/msi-logs/test-brand
+          if (Test-Path 'C:/Program Files/BackupHub Agent') { throw 'The test brand installed files under the default brand.' }
+      - name: Logs of the installations
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: msi-logs
+          path: artifacts/msi-logs
+          retention-days: 7
+      - uses: actions/upload-artifact@v5
+        with:
+          name: agent-msi
+          path: artifacts/msi/*.msi
+          retention-days: 7
+          if-no-files-found: error
+
   licenses:
     name: Dependency licenses
     runs-on: ubuntu-latest
@@ -301,6 +395,13 @@ jobs:
           dotnet tool restore
           dotnet restore BackupHub.sln
           dotnet nuget-license --input BackupHub.sln --include-transitive --allowed-license-types build/licenses/allowed-licenses.json
+      - name: NuGet licenses (Windows installer)
+        # WiX Toolset 5 (MS-RL) builds the MSI only; it is allowed there and nowhere else (09c).
+        run: |
+          for project in installer/windows/CustomActions/BackupHub.Installer.CustomActions.csproj installer/windows/Package/Agent.wixproj; do
+            dotnet restore "$project"
+            dotnet nuget-license --input "$project" --include-transitive --allowed-license-types build/licenses/allowed-licenses-installer.json
+          done
       - name: npm licenses
         working-directory: src/web
         run: |
