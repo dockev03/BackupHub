@@ -22,6 +22,7 @@ Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque
 | `docs/DESIGN-SYSTEM.md` | Tokens, composants, animations |
 | `docs/design/dashboard-reference.html` | Maquette de référence du tableau de bord (à ouvrir dans un navigateur) |
 | `docs/DEPLOYMENT.md` | Docker Compose serveur, installation des agents |
+| `docs/INSTALLATION.md` | Guide d'installation rapide (serveur, Linux, hôtes Docker, Windows) |
 | `docs/FEATURES.md` | Catalogue des fonctionnalités retenues et phase cible |
 | `docs/DATABASES.md` | Sauvegarde et restauration des bases de données |
 | `docs/NOTIFICATIONS.md` | Canaux, règles, format du webhook, file d'envoi |
