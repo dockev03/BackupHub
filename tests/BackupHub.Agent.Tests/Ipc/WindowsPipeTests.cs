@@ -15,23 +15,24 @@ public sealed class WindowsPipeTests
 {
     private static SecurityIdentifier Sid(WellKnownSidType type) => new(type, null);
 
-    [Fact]
+    // Windows adds the Synchronize right to a pipe's rules: it is not part of what the rule grants here.
+    [Fact(Timeout = 60_000)]
     public void ThePipe_GivesSystemAndAdministratorsFullControl_AndAuthenticatedUsersReadWrite()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
         var rules = WindowsPipeServerFactory.BuildSecurity().GetAccessRules(true, false, typeof(SecurityIdentifier))
             .Cast<PipeAccessRule>()
-            .Select(r => (Sid: (SecurityIdentifier)r.IdentityReference, r.AccessControlType, r.PipeAccessRights))
+            .Select(r => (Sid: (SecurityIdentifier)r.IdentityReference, r.AccessControlType, PipeAccessRights: r.PipeAccessRights & ~PipeAccessRights.Synchronize))
             .ToList();
 
-        rules.Should().Contain((Sid(WellKnownSidType.LocalSystemSid), AccessControlType.Allow, PipeAccessRights.FullControl));
-        rules.Should().Contain((Sid(WellKnownSidType.BuiltinAdministratorsSid), AccessControlType.Allow, PipeAccessRights.FullControl));
-        rules.Should().Contain((Sid(WellKnownSidType.AuthenticatedUserSid), AccessControlType.Allow, PipeAccessRights.ReadWrite));
+        rules.Should().Contain((Sid(WellKnownSidType.LocalSystemSid), AccessControlType.Allow, PipeAccessRights.FullControl & ~PipeAccessRights.Synchronize));
+        rules.Should().Contain((Sid(WellKnownSidType.BuiltinAdministratorsSid), AccessControlType.Allow, PipeAccessRights.FullControl & ~PipeAccessRights.Synchronize));
+        rules.Should().Contain((Sid(WellKnownSidType.AuthenticatedUserSid), AccessControlType.Allow, PipeAccessRights.ReadWrite & ~PipeAccessRights.Synchronize));
         rules.Where(r => r.AccessControlType == AccessControlType.Allow).Select(r => r.Sid)
             .Should().BeEquivalentTo([Sid(WellKnownSidType.LocalSystemSid), Sid(WellKnownSidType.BuiltinAdministratorsSid), Sid(WellKnownSidType.AuthenticatedUserSid)], "nobody else is allowed");
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public void ThePipe_RefusesEveryNetworkLogon_AndOnlyTheFirstInstanceIsExclusive()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
@@ -49,7 +50,7 @@ public sealed class WindowsPipeTests
         another.Should().Throw<UnauthorizedAccessException>("another process cannot take the name of the pipe");
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task TheCallerOfTheCurrentUser_IsReadFromItsToken()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");

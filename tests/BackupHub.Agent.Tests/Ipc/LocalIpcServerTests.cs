@@ -91,7 +91,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         return await client.ReceiveAsync();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task GetStatus_ShowsTheJobsOfTheMachine_ToAStandardUser()
     {
         await StartAsync(CallerLevel.User);
@@ -108,7 +108,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         response.Status.Running.Should().BeNull();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_IsRefusedToAStandardUser_WhenAllowRunNowIsAdmins()
     {
         await StartAsync(CallerLevel.User, TrayRunPolicy.Admins);
@@ -121,7 +121,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.GetStatus)).Ok.Should().BeTrue("the status stays open to the same user");
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_StartsTheJobWithTheLocalTrayTrigger_ForAnAdministrator()
     {
         await StartAsync(CallerLevel.Administrator, TrayRunPolicy.Admins);
@@ -133,7 +133,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         _runs.Started.Should().ContainSingle().Which.Should().Be((JobId, RunTrigger.LocalTray));
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_IsRefusedToEveryone_WhenAllowRunNowIsNone()
     {
         await StartAsync(CallerLevel.Administrator, TrayRunPolicy.None);
@@ -142,7 +142,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.CancelRun)).Error.Should().Be(IpcErrors.Forbidden);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_AcceptsAStandardUser_WhenAllowRunNowIsEveryone()
     {
         await StartAsync(CallerLevel.User, TrayRunPolicy.Everyone);
@@ -150,7 +150,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.RunJobNow, JobId.ToString("D"))).Ok.Should().BeTrue();
     }
 
-    [Theory]
+    [Theory(Timeout = 60_000)]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("not-a-guid")]
@@ -163,7 +163,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         _runs.Started.Should().BeEmpty();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_ForAnUnknownOrDisabledJob_IsNotFound()
     {
         await StartAsync(CallerLevel.Administrator);
@@ -173,7 +173,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         _runs.Started.Should().BeEmpty();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task RunJobNow_WhileARunIsInProgress_IsBusy()
     {
         await StartAsync(CallerLevel.Administrator);
@@ -182,7 +182,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.RunJobNow, JobId.ToString("D"))).Error.Should().Be(IpcErrors.Busy);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task CancelRun_StopsTheBackupInProgress_OrSaysThereIsNone()
     {
         await StartAsync(CallerLevel.Administrator);
@@ -197,7 +197,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         _runs.CancelCalls.Should().Be(2);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task GetLogPath_IsForAdministrators_AndNeedsAPathInAgentJson()
     {
         await StartAsync(CallerLevel.User, TrayRunPolicy.Everyone);
@@ -215,7 +215,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.GetLogPath)).LogPath.Should().Be(_options.Tray.LogPath);
     }
 
-    [Theory]
+    [Theory(Timeout = 60_000)]
     [InlineData("Stop")]
     [InlineData("Shutdown")]
     [InlineData("Pause")]
@@ -228,7 +228,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.GetStatus)).Ok.Should().BeTrue("the agent carries on");
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task AnotherProtocolVersion_IsRefused()
     {
         await StartAsync();
@@ -239,7 +239,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await client.ReceiveAsync()).Error.Should().Be(IpcErrors.UnsupportedVersion);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task AMalformedRequest_IsRefusedAndTheConnectionClosed()
     {
         await StartAsync();
@@ -251,7 +251,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await client.ReceiveLineAsync()).Should().BeNull("the server closed the connection");
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ARequestThatIsTooLong_IsRefusedWithoutBeingBuffered()
     {
         await StartAsync();
@@ -263,7 +263,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await client.ReceiveLineAsync()).Should().BeNull();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ACallerWhoseIdentityCannotBeRead_IsDisconnectedWithoutAnAnswer()
     {
         await StartAsync();
@@ -282,7 +282,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await client.ReceiveLineAsync()).Should().BeNull();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task SeveralRequests_CanFollowOnOneConnection()
     {
         await StartAsync();
@@ -295,7 +295,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         }
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ASubscriber_ReceivesTheEventsOfARun_AndTheStatusFollows()
     {
         await StartAsync();
@@ -321,7 +321,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         status.Jobs.Single(j => j.JobId == JobId).LastOutcome.Should().Be(IpcRunOutcome.Failed);
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task ARestoreOrMaintenance_IsNotShownByTheTray()
     {
         await StartAsync();
@@ -333,7 +333,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         _status.GetStatus().Running.Should().BeNull();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task OnlyEightClientsListenAtOnce_AndALeavingClientFreesItsPlace()
     {
         await StartAsync();
@@ -363,7 +363,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         }
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task AClientThatLeavesAbruptly_DoesNotDisturbTheOthers()
     {
         await StartAsync();
@@ -374,7 +374,7 @@ public sealed class LocalIpcServerTests : IAsyncDisposable
         (await CallAsync(IpcRequestKinds.GetStatus)).Ok.Should().BeTrue();
     }
 
-    [Fact]
+    [Fact(Timeout = 60_000)]
     public async Task TheStatus_ReportsTheStreamToTheServer()
     {
         await StartAsync();
