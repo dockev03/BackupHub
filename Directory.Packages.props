@@ -42,6 +42,8 @@
     <!-- Tray client (Windows, later macOS): Avalonia, MIT. Desktop brings the Win32, macOS and X11 backends and Skia. -->
     <PackageVersion Include="Avalonia" Version="12.2.1" />
     <PackageVersion Include="Avalonia.Desktop" Version="12.2.1" />
+    <!-- Styles and light/dark variants of the controls of the status window. MIT. -->
+    <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.2.1" />
     <!-- Headless platform for the tray tests and the rendering of the icon states (tests only). MIT. -->
     <PackageVersion Include="Avalonia.Headless" Version="12.2.1" />
   </ItemGroup>

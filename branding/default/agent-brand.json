@@ -6,5 +6,7 @@
   "linuxConfigDir": "/etc/backuphub-agent",
   "linuxDataDir": "/var/lib/backuphub-agent",
   "windowsCompany": "BackupHub",
-  "windowsProductName": "BackupHub Agent"
+  "windowsProductName": "BackupHub Agent",
+  "trayIcon": "tray.ico",
+  "trayAccent": "#F26A2E"
 }
