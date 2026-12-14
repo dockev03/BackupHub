@@ -1,4 +1,4 @@
-import { Pencil, Play, Plus, Trash2, Briefcase } from 'lucide-react'
+import { Pencil, Play, Plus, Trash2, Briefcase, FileStack } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useSearchParams } from 'react-router'
@@ -20,6 +20,7 @@ import { retentionSummary, scheduleSummary } from './scheduleLabel'
 import { JobEditor, type JobPrefill } from './JobEditor'
 import { sourcePaths, useDeleteJob, useJobs, useRunJob, type BackupJob, type NewRepository } from './jobsApi'
 import { RepositoryPasswordDialog } from './RepositoryPasswordDialog'
+import { TemplatePickerDialog } from '@/templates/TemplatePickerDialog'
 
 const iconButtonClass =
   'rounded-pill hover:bg-surface-2 text-foreground inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50'
@@ -63,6 +64,7 @@ export function JobsPage() {
     }
   })
   const [deleting, setDeleting] = useState<BackupJob | null>(null)
+  const [fromTemplate, setFromTemplate] = useState(false)
   const [revealed, setRevealed] = useState<NewRepository | null>(null)
   const run = useRunJob()
   const [runningJob, setRunningJob] = useState<string | null>(null)
@@ -304,19 +306,38 @@ export function JobsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight">{t('jobs.title')}</h1>
         {isAdmin && (
-          <button
-            type="button"
-            className={primaryButtonClass}
-            onClick={() => {
-              setEditing('new')
-            }}
-          >
-            <Plus aria-hidden className="mr-1 inline size-4 align-text-bottom" />
-            {t('jobs.add')}
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={secondaryButtonClass}
+              onClick={() => {
+                setFromTemplate(true)
+              }}
+            >
+              <FileStack aria-hidden className="mr-1 inline size-4 align-text-bottom" />
+              {t('jobs.fromTemplate')}
+            </button>
+            <button
+              type="button"
+              className={primaryButtonClass}
+              onClick={() => {
+                setEditing('new')
+              }}
+            >
+              <Plus aria-hidden className="mr-1 inline size-4 align-text-bottom" />
+              {t('jobs.add')}
+            </button>
+          </div>
         )}
       </div>
       {body}
+      {fromTemplate && (
+        <TemplatePickerDialog
+          onClose={() => {
+            setFromTemplate(false)
+          }}
+        />
+      )}
       {editing !== null && (
         <JobEditor
           {...(editing === 'new' ? { prefill } : { job: editing })}

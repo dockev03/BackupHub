@@ -1796,3 +1796,204 @@ test('templates, weekly report and anomalies: a modified template with its previ
   await expect(table).toContainText('Modèle de notification réinitialisé')
   await expect(table).toContainText('Rapport hebdomadaire demandé')
 })
+
+test('job templates and configuration: a template refused then applied to a real agent, an encrypted export, the template deleted, then restored by the import', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  const exportPassphrase = 'e2e correct horse battery'
+  await signIn(page)
+
+  const tools = createFakeTools()
+  let agent: RunningAgent | undefined
+  try {
+    // A real agent, named, and the destination of the jobs scenario.
+    const root = createFixtures(1)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+    await wizard.getByLabel('Libellé du jeton').fill('Modèles E2E')
+    await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+    await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+    const text = await wizard.getByTestId('install-command').innerText()
+    const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+    const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+    const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+    expect(token && fingerprint && server).toBeTruthy()
+    agent = startAgent({
+      serverUrl: server ?? '',
+      caFingerprint: fingerprint ?? '',
+      token: token ?? '',
+      root,
+      tools,
+    })
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill('poste-modeles')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name: 'poste-modeles' })).toBeVisible()
+
+    // Settings > Administration leads to both screens.
+    await page.getByRole('button', { name: 'Paramètres', exact: true }).click()
+    await page.getByRole('link', { name: 'Modèles de jobs' }).click()
+    await expect(page).toHaveURL(/\/admin\/templates$/)
+    const cards = page.getByTestId('template')
+    // The four built-in templates, translated, read-only: they are duplicated, never edited.
+    await expect(cards.filter({ hasText: 'Volumes Docker' })).toHaveCount(1)
+    await expect(cards.filter({ hasText: 'Bases du conteneur' })).toHaveCount(1)
+    await expect(cards.filter({ hasText: 'Profil utilisateur Windows' })).toHaveCount(1)
+    const etc = cards.filter({ hasText: 'Dossier /etc' })
+    await expect(etc.getByText('Fourni')).toBeVisible()
+    await expect(etc.getByRole('button', { name: 'Modifier' })).toHaveCount(0)
+    await expect(etc.getByRole('button', { name: 'Supprimer' })).toHaveCount(0)
+    await shot('templates-1-liste')
+
+    // A template of our own, with a required parameter: a path not declared is refused before sending.
+    await page.getByRole('button', { name: 'Nouveau modèle' }).click()
+    const editor = page.getByRole('dialog', { name: 'Nouveau modèle' })
+    await editor.getByLabel('Nom', { exact: true }).fill('Dossier E2E')
+    await editor.getByLabel('Description').fill('Un dossier choisi à l’application')
+    await editor.getByLabel(/^Chemins/).fill('{dir}')
+    await editor.getByLabel(/^Exclusions/).fill('*.tmp')
+    await editor.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(editor.getByText(/non déclarés : dir/)).toBeVisible()
+    await editor.getByRole('button', { name: 'Ajouter un paramètre' }).click()
+    await editor.getByTestId('parameter-row').getByLabel('Nom', { exact: true }).fill('dir')
+    await shot('templates-2-editeur')
+    await editor.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(editor).toHaveCount(0)
+    const own = cards.filter({ hasText: 'Dossier E2E' })
+    await expect(own).toHaveCount(1)
+    await expect(own.getByRole('code').filter({ hasText: '{dir}' })).toBeVisible()
+
+    // Applied outside the roots the agent declared: all or nothing, the refusal names the agent.
+    await own.getByRole('button', { name: 'Appliquer' }).click()
+    const apply = page.getByRole('dialog', { name: /Appliquer/ })
+    await apply.getByRole('checkbox', { name: /poste-modeles/ }).check()
+    await apply.getByLabel('Destination').selectOption({ label: 'Drive jobs' })
+    await apply.getByLabel(/\{dir\}/).fill('/etc')
+    await apply.getByRole('button', { name: 'Créer les jobs' }).click()
+    await expect(apply.getByTestId('apply-refused')).toContainText('poste-modeles')
+    await expect(apply.getByTestId('apply-refused')).toContainText('hors des racines autorisées')
+    await shot('templates-3-refus')
+
+    // Then inside them: one job, and the password of the repository created with it, shown once.
+    await apply.getByLabel(/\{dir\}/).fill(`${root}/small`)
+    await apply.getByLabel('Nom du job (facultatif)').fill('Dossier E2E poste')
+    await apply.getByRole('button', { name: 'Créer les jobs' }).click()
+    const result = page.getByRole('dialog', { name: '1 job créé' })
+    await expect(result.getByTestId('created-jobs')).toContainText('Dossier E2E poste')
+    await expect(result.getByTestId('repository-password')).not.toBeEmpty()
+    await shot('templates-4-resultat')
+    await result.getByRole('button', { name: 'J’ai conservé les mots de passe' }).click()
+    await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+    await expect(page.getByText('Dossier E2E poste')).toBeVisible()
+
+    // The jobs page offers the same templates.
+    await page.getByRole('button', { name: 'Créer depuis un modèle' }).click()
+    const picker = page.getByRole('dialog', { name: 'Créer des jobs depuis un modèle' })
+    await expect(picker.getByTestId('template-choice')).toHaveCount(5)
+    await picker.getByRole('button', { name: 'Annuler' }).click()
+
+    // Export: two passphrases that differ, then without secrets, then with secrets (TOTP code).
+    await page.goto('/admin/configuration')
+    await expect(page.getByTestId('excluded-note')).toBeVisible()
+    const exportCard = page.getByRole('heading', { name: 'Exporter' }).locator('xpath=ancestor::article')
+    await exportCard.getByLabel('Phrase de passe', { exact: true }).fill(exportPassphrase)
+    await exportCard.getByLabel('Confirmer la phrase de passe').fill('something else entirely')
+    await exportCard.getByRole('button', { name: 'Exporter la configuration' }).click()
+    await expect(exportCard.getByText('Les deux phrases de passe diffèrent.')).toBeVisible()
+    await exportCard.getByLabel('Confirmer la phrase de passe').fill(exportPassphrase)
+
+    const plainPath = test.info().outputPath('sans-secrets.bhcfg')
+    const [plain] = await Promise.all([
+      page.waitForEvent('download'),
+      exportCard.getByRole('button', { name: 'Exporter la configuration' }).click(),
+    ])
+    expect(plain.suggestedFilename()).toMatch(/^configuration-\d{8}-\d{4}\.bhcfg$/)
+    await plain.saveAs(plainPath)
+    await expect(exportCard.getByText(/téléchargé/)).toBeVisible()
+
+    await exportCard.getByLabel('Phrase de passe', { exact: true }).fill(exportPassphrase)
+    await exportCard.getByLabel('Confirmer la phrase de passe').fill(exportPassphrase)
+    await exportCard.getByRole('checkbox', { name: 'Inclure les secrets' }).check()
+    await expect(exportCard.getByTestId('secrets-warning')).toBeVisible()
+    await shot('configuration-1-export')
+    await exportCard.getByLabel(/Code de l’application/).fill('000000')
+    await exportCard.getByRole('button', { name: 'Exporter la configuration' }).click()
+    await expect(exportCard.getByText('Code d’authentification incorrect.')).toBeVisible()
+    await expect(exportCard.getByLabel(/Code de l’application/)).toHaveValue('')
+    await exportCard.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+    const secretsPath = test.info().outputPath('avec-secrets.bhcfg')
+    const [withSecrets] = await Promise.all([
+      page.waitForEvent('download'),
+      exportCard.getByRole('button', { name: 'Exporter la configuration' }).click(),
+    ])
+    await withSecrets.saveAs(secretsPath)
+    // The file is encrypted: the clear text of a name is nowhere in it.
+    expect(readFileSync(secretsPath).includes(Buffer.from('Dossier E2E'))).toBe(false)
+    expect(readFileSync(secretsPath).subarray(0, 4).toString('latin1')).toBe('BHCF')
+
+    // The template is deleted, then the import brings it back.
+    await page.goto('/admin/templates')
+    await cards.filter({ hasText: 'Dossier E2E' }).getByRole('button', { name: 'Supprimer' }).click()
+    await page
+      .getByRole('dialog', { name: /Supprimer le modèle/ })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await expect(cards.filter({ hasText: 'Dossier E2E' })).toHaveCount(0)
+
+    await page.goto('/admin/configuration')
+    const importCard = page.getByRole('heading', { name: 'Importer' }).locator('xpath=ancestor::article')
+    await importCard.getByLabel(/Fichier de configuration/).setInputFiles(secretsPath)
+    await importCard.getByLabel('Phrase de passe', { exact: true }).fill('not the right passphrase')
+    await importCard.getByRole('button', { name: 'Analyser le fichier' }).click()
+    // A wrong passphrase and an altered file cannot be told apart.
+    await expect(importCard.getByText('Phrase de passe incorrecte, ou fichier altéré.')).toBeVisible()
+
+    await importCard.getByLabel('Phrase de passe', { exact: true }).fill(exportPassphrase)
+    await importCard.getByRole('button', { name: 'Analyser le fichier' }).click()
+    const preview = page.getByTestId('import-preview')
+    await expect(preview).toBeVisible()
+    const added = preview.getByTestId('import-items').getByRole('row').filter({ hasText: 'Dossier E2E' })
+    await expect(added).toContainText('Ajout')
+    await expect(added).toContainText('Modèle de job')
+    await expect(preview.getByTestId('count-conflicts')).toHaveText('0')
+    await expect(preview.getByTestId('agent-resolution').first()).toContainText('Même identifiant')
+    await shot('configuration-2-apercu')
+
+    // The code is asked again for the import itself.
+    await preview.getByRole('button', { name: 'Importer la configuration' }).click()
+    await expect(preview.getByText(/Saisissez le code à 6 chiffres/)).toBeVisible()
+    await preview.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+    await preview.getByRole('button', { name: 'Importer la configuration' }).click()
+    await expect(page.getByTestId('import-done')).toBeVisible()
+    await shot('configuration-3-importe')
+
+    await page.goto('/admin/templates')
+    await expect(cards.filter({ hasText: 'Dossier E2E' })).toHaveCount(1)
+    // The jobs are those of before: the import added nothing else.
+    await page.getByRole('link', { name: 'Jobs', exact: true }).click()
+    await expect(page.getByText('Dossier E2E poste')).toHaveCount(1)
+  } catch (error) {
+    if (agent !== undefined) console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    agent?.cleanup()
+  }
+
+  // Every step was audited, with counts only.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Modèle de job créé')
+  await expect(table).toContainText('Modèle de job appliqué')
+  await expect(table).toContainText('Modèle de job supprimé')
+  await expect(table).toContainText('Configuration exportée')
+  await expect(table).toContainText("Aperçu d'import de configuration")
+  await expect(table).toContainText('Configuration importée')
+  await expect(table).not.toContainText(exportPassphrase)
+})

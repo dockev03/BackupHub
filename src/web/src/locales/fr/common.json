@@ -210,6 +210,8 @@
   "settings": {
     "administration": "Administration",
     "brand": "Marque",
+    "templates": "Modèles de jobs",
+    "configuration": "Configuration (export et import)",
     "alertThresholds": {
       "title": "Seuils d’alerte",
       "quota": "Avertissement de quota (%)",
@@ -860,6 +862,7 @@
   },
   "jobs": {
     "title": "Jobs",
+    "fromTemplate": "Créer depuis un modèle",
     "loading": "Chargement…",
     "failed": "Impossible de charger les jobs.",
     "empty": "Aucun job pour l’instant. Un job décrit quoi sauvegarder, sur quel agent et vers quelle destination.",
@@ -2218,5 +2221,302 @@
     "ratio": "{{ratio}} fois l’habitude",
     "noRatio": "Sans référence",
     "compare": "{{value}} pour {{usual}} d’ordinaire"
+  },
+  "templates": {
+    "title": "Modèles de jobs",
+    "subtitle": "Une définition de job réutilisable : à l’application, un job ordinaire est créé par agent, sans lien gardé avec le modèle.",
+    "loading": "Chargement des modèles…",
+    "loadError": "Impossible de charger les modèles.",
+    "empty": "Aucun modèle.",
+    "add": "Nouveau modèle",
+    "builtInBadge": "Fourni",
+    "builtIn": {
+      "docker-volumes": {
+        "name": "Volumes Docker",
+        "description": "Les volumes d’un hôte Docker, toutes les nuits."
+      },
+      "container-databases": {
+        "name": "Bases du conteneur",
+        "description": "Un projet Docker Compose : son dossier et ses fichiers .env, toutes les nuits."
+      },
+      "windows-user-profile": {
+        "name": "Profil utilisateur Windows",
+        "description": "Le dossier de profil d’un utilisateur Windows, sans fichiers temporaires, toutes les nuits."
+      },
+      "etc-folder": {
+        "name": "Dossier /etc",
+        "description": "La configuration d’un hôte Linux, toutes les nuits."
+      }
+    },
+    "actions": {
+      "apply": "Appliquer",
+      "edit": "Modifier",
+      "duplicate": "Dupliquer",
+      "delete": "Supprimer"
+    },
+    "summary": {
+      "sources": "Sources",
+      "database": "Base de données",
+      "schedule": "Planification",
+      "retention": "Rétention",
+      "parameters": "Paramètres"
+    },
+    "dialog": {
+      "createTitle": "Nouveau modèle",
+      "editTitle": "Modifier le modèle",
+      "duplicateTitle": "Dupliquer le modèle",
+      "copyName": "{{name}} (copie)",
+      "name": "Nom",
+      "description": "Description",
+      "parametersTitle": "Paramètres",
+      "parametersHelp": "Un paramètre se glisse dans un chemin, un projet ou une exclusion sous la forme {nom}. Sans valeur par défaut, il est exigé à l’application.",
+      "paramName": "Nom",
+      "paramDefault": "Valeur par défaut",
+      "paramRequired": "Obligatoire",
+      "addParameter": "Ajouter un paramètre",
+      "removeParameter": "Retirer le paramètre {{name}}",
+      "sourcesTitle": "Sources",
+      "paths": "Chemins (un par ligne)",
+      "pathsHelp": "Les chemins sont vérifiés pour chaque agent à l’application : ils doivent rester dans ses racines autorisées.",
+      "projects": "Projets Compose (un par ligne)",
+      "projectsHelp": "Nom d’un projet Compose découvert sur l’agent, ou un paramètre.",
+      "excludes": "Exclusions (une par ligne)",
+      "kept": {
+        "title": "Conservé tel quel (non modifiable ici) :",
+        "hooks": "Hooks avant et après la sauvegarde",
+        "bandwidth": "Limite d’envoi",
+        "dockerConsistency": "Cohérence Docker (arrêt du projet)",
+        "databases": "Sources de bases de données"
+      },
+      "save": "Enregistrer",
+      "cancel": "Annuler"
+    },
+    "issues": {
+      "name": "Le nom est obligatoire ({{max}} caractères au plus).",
+      "description": "La description fait {{max}} caractères au plus.",
+      "tooManyParameters": "{{max}} paramètres au plus.",
+      "parameterName": "Un nom de paramètre commence par une lettre, puis lettres et chiffres ({{max}} au plus).",
+      "parameterDuplicate": "Deux paramètres portent le même nom.",
+      "parameterValue": "Une valeur par défaut fait {{max}} caractères au plus.",
+      "sources": "Un modèle exige au moins une source.",
+      "tooManySources": "Trop de sources (64 au plus).",
+      "tooManyExcludes": "Trop d’exclusions (128 au plus).",
+      "patternLength": "Une exclusion fait 1024 caractères au plus.",
+      "undeclared": "Paramètres utilisés mais non déclarés : {{names}}."
+    },
+    "errors": {
+      "template_name_taken": "Un autre modèle porte déjà ce nom.",
+      "template_builtin": "Un modèle fourni ne se modifie ni ne se supprime : dupliquez-le.",
+      "template_limit_reached": "Le nombre maximal de modèles est atteint.",
+      "generic": "L’opération a échoué. Réessayez."
+    },
+    "delete": {
+      "title": "Supprimer le modèle « {{name}} » ?",
+      "body": "Les jobs déjà créés depuis ce modèle ne changent pas.",
+      "confirm": "Supprimer",
+      "cancel": "Annuler"
+    },
+    "apply": {
+      "title": "Appliquer « {{name}} »",
+      "targetTitle": "Cible",
+      "target": {
+        "agents": "Des agents",
+        "group": "Un groupe"
+      },
+      "noAgents": "Aucun agent disponible.",
+      "offline": "(hors ligne)",
+      "group": "Groupe",
+      "groupHelp": "Les agents actifs du groupe reçoivent chacun un job.",
+      "choose": "Choisir…",
+      "destination": "Destination",
+      "valuesTitle": "Valeurs des paramètres",
+      "required": "obligatoire",
+      "jobName": "Nom du job (facultatif)",
+      "enabled": "Job activé",
+      "allOrNothing": "Tout ou rien : si un seul agent refuse, aucun job n’est créé.",
+      "submit": "Créer les jobs",
+      "cancel": "Annuler",
+      "refused": "Aucun job n’a été créé : au moins un agent refuse.",
+      "failure": "{{agent}} : {{reason}}",
+      "failures": {
+        "name_taken": "un job porte déjà ce nom sur cet agent",
+        "agent_revoked": "agent révoqué",
+        "agent_not_found": "agent introuvable",
+        "destination_not_connected": "destination non connectée",
+        "source_outside_roots": "chemin hors des racines autorisées de l’agent",
+        "hook_unknown": "hook inconnu de l’agent",
+        "database_instance_unknown": "instance de base inconnue de l’agent",
+        "compose_project_unknown": "projet Compose inconnu de l’agent",
+        "invalid": "champs invalides",
+        "refused": "refusé"
+      },
+      "errors": {
+        "noAgent": "Choisissez au moins un agent.",
+        "noGroup": "Choisissez un groupe.",
+        "noDestination": "Choisissez une destination connectée.",
+        "valueRequired": "Cette valeur est obligatoire.",
+        "generic": "L’application du modèle a échoué. Réessayez."
+      }
+    },
+    "result": {
+      "title_one": "{{count}} job créé",
+      "title_other": "{{count}} jobs créés",
+      "partial": "Certains jobs n’ont pas pu être créés après les vérifications (changement concurrent) :",
+      "passwordsWarning": "Mots de passe des dépôts créés : ils ne seront plus affichés ici. Conservez-les hors de l’application, ils servent à restaurer sans le serveur.",
+      "saved": "J’ai conservé les mots de passe"
+    },
+    "picker": {
+      "title": "Créer des jobs depuis un modèle",
+      "manage": "Gérer les modèles",
+      "cancel": "Annuler"
+    }
+  },
+  "configuration": {
+    "title": "Configuration",
+    "subtitle": "Exportez la configuration de l’instance dans un fichier chiffré, ou importez-la sur cette instance ou sur une instance vierge.",
+    "adminOnly": "Cette page est réservée aux administrateurs.",
+    "excluded": "Ne sont inclus ni l’autorité de certification et les certificats, ni les comptes utilisateurs, ni les agents eux-mêmes, ni l’historique (exécutions, snapshots, audit), ni la protection contre la suppression.",
+    "passphrase": {
+      "label": "Phrase de passe",
+      "confirm": "Confirmer la phrase de passe",
+      "help": "{{min}} caractères au moins. Elle n’est ni stockée ni récupérable : sans elle, le fichier est perdu.",
+      "mismatch": "Les deux phrases de passe diffèrent.",
+      "issues": {
+        "short": "La phrase de passe fait {{min}} caractères au moins.",
+        "long": "La phrase de passe fait {{max}} caractères au plus.",
+        "control": "La phrase de passe ne peut pas contenir de caractère de contrôle."
+      }
+    },
+    "export": {
+      "title": "Exporter",
+      "codeHelp": "Code à 6 chiffres actuel : il est redemandé pour exporter avec les secrets.",
+      "intro": "Marque, destinations, jobs, modèles, notifications, groupes et étiquettes, chiffrés par votre phrase de passe (Argon2id et AES-256-GCM).",
+      "includeSecrets": "Inclure les secrets",
+      "secretsHelp": "Mots de passe des dépôts et des bases, identifiants et jetons des destinations, SMTP et canaux. Sans les secrets, ils sont à ressaisir après l’import.",
+      "secretsWarning": "Un export avec secrets se protège comme une sauvegarde de la base : sa sécurité repose sur la seule phrase de passe. Votre code d’authentification est demandé.",
+      "submit": "Exporter la configuration",
+      "working": "Chiffrement en cours…",
+      "done": "Fichier « {{name}} » téléchargé. Conservez-le hors du serveur."
+    },
+    "import": {
+      "title": "Importer",
+      "codeHelp": "Code à 6 chiffres actuel : il est toujours redemandé pour importer.",
+      "intro": "Le fichier est déchiffré, puis comparé à la configuration actuelle : un aperçu des différences s’affiche avant toute écriture.",
+      "file": "Fichier de configuration (.bhcfg)",
+      "fileRequired": "Choisissez un fichier.",
+      "fileErrors": {
+        "tooLarge": "Le fichier dépasse 16 Mio.",
+        "unreadable": "Le fichier n’a pas pu être lu."
+      },
+      "modeTitle": "Mode",
+      "mode": {
+        "merge": "Fusion",
+        "replace": "Remplacement"
+      },
+      "modeHelp": {
+        "merge": "Ajoute et modifie ce que le fichier contient, ne supprime rien.",
+        "replace": "Supprime aussi ce que le fichier ne contient pas, parmi les types exportés. Jamais un dépôt, un modèle fourni ni le canal e-mail par défaut."
+      },
+      "analyse": "Analyser le fichier",
+      "analysing": "Analyse en cours…",
+      "previewTitle": "Aperçu de l’import",
+      "previewIntro": "Export du {{date}}, {{secrets}}. Mode : {{mode}}.",
+      "withSecrets": "avec secrets",
+      "withoutSecrets": "sans secrets",
+      "counts": {
+        "added": "Ajouts",
+        "updated": "Modifications",
+        "deleted": "Suppressions",
+        "skipped": "Ignorés",
+        "conflicts": "Conflits"
+      },
+      "agentsTitle": "Correspondance des agents",
+      "agentsHelp": "Un agent du fichier se retrouve par son identifiant ; sinon choisissez l’agent de cette instance qui lui correspond. Les éléments d’un agent sans correspondance sont ignorés.",
+      "match": {
+        "SameId": "Même identifiant",
+        "Mapped": "Choisi",
+        "Unresolved": "Sans correspondance"
+      },
+      "mapAgent": "Agent de cette instance pour {{name}}",
+      "automatic": "Automatique",
+      "candidate": "même nom ou hôte",
+      "recompute": "Recalculer l’aperçu",
+      "unresolved_one": "{{count}} agent sans correspondance : ses éléments seront ignorés.",
+      "unresolved_other": "{{count}} agents sans correspondance : leurs éléments seront ignorés.",
+      "itemsTitle": "Éléments",
+      "showUnchanged": "Afficher les éléments inchangés ({{count}})",
+      "noChange": "Rien ne change.",
+      "columns": {
+        "action": "Action",
+        "kind": "Type",
+        "name": "Nom",
+        "detail": "Détail"
+      },
+      "actions": {
+        "Add": "Ajout",
+        "Update": "Modification",
+        "Unchanged": "Inchangé",
+        "Delete": "Suppression",
+        "Skip": "Ignoré",
+        "Conflict": "Conflit"
+      },
+      "secretField": "secret (valeur non affichée)",
+      "blocked": "{{count}} conflit(s) à résoudre : l’import est refusé tant qu’il en reste. Corrigez la correspondance des agents ou le fichier.",
+      "replaceWarning": "Le remplacement supprime {{count}} élément(s) absent(s) du fichier.",
+      "replaceConfirm": "Je comprends que des éléments seront supprimés",
+      "replaceRequired": "Confirmez le remplacement pour continuer.",
+      "apply": "Importer la configuration",
+      "applying": "Import en cours…",
+      "back": "Retour",
+      "done": "Configuration importée.",
+      "again": "Importer un autre fichier"
+    },
+    "kinds": {
+      "agent": "Agent",
+      "label": "Groupe ou étiquette",
+      "destination": "Destination",
+      "repository": "Dépôt",
+      "databaseInstance": "Instance de base",
+      "job": "Job",
+      "jobTemplate": "Modèle de job",
+      "channel": "Canal",
+      "rule": "Règle",
+      "messageTemplate": "Modèle de message",
+      "notificationSettings": "Paramètres de notification",
+      "email": "Serveur SMTP",
+      "alertThresholds": "Seuils d’alerte",
+      "brand": "Marque",
+      "brandAsset": "Image de marque"
+    },
+    "reasons": {
+      "agent_unresolved": "agent sans correspondance",
+      "agent_map_invalid": "correspondance d’agent invalide",
+      "agent_mapped_twice": "deux agents du fichier visent le même agent",
+      "repository_missing": "le dépôt n’existe pas ici et le fichier ne porte pas son mot de passe",
+      "repository_path_differs": "le dépôt existant a un autre chemin",
+      "repository_password_differs": "le dépôt existant a un autre mot de passe",
+      "instance_skipped": "agent sans correspondance",
+      "job_skipped": "dépôt ou agent absent",
+      "job_destination_differs": "le job existant utilise une autre destination",
+      "kind_differs": "un groupe et une étiquette de même nom",
+      "channel_type_differs": "un canal de même nom a un autre type",
+      "channel_skipped": "canal ignoré",
+      "filter_unresolved": "filtre sans correspondance : la règle ne doit pas s’élargir",
+      "secret_missing": "secrets absents du fichier : une destination nouvelle ne peut pas être créée sans eux",
+      "destination_missing": "destination absente"
+    },
+    "errors": {
+      "invalid_file_or_passphrase": "Phrase de passe incorrecte, ou fichier altéré.",
+      "invalid_file": "Ce fichier n’est pas un export de configuration.",
+      "unsupported_version": "Ce fichier vient d’une version que ce serveur ne sait pas lire.",
+      "invalid_code": "Code d’authentification incorrect.",
+      "locked_out": "Compte verrouillé : réessayez plus tard.",
+      "import_conflicts": "L’import contient des conflits : rien n’a été écrit.",
+      "import_preview_stale": "La configuration a changé depuis l’aperçu : rien n’a été écrit. Vérifiez le nouvel aperçu, puis réessayez.",
+      "configuration_busy": "Un autre export ou import est en cours. Réessayez dans un instant.",
+      "keys_unreadable": "Les secrets de ce serveur ne sont pas lisibles : exportez sans les secrets.",
+      "file_too_large": "Le fichier est trop volumineux (16 Mio au plus).",
+      "generic": "L’opération a échoué. Vérifiez la saisie et réessayez."
+    }
   }
 }
