@@ -18,14 +18,14 @@ Offrir sous Windows 11 une installation en un MSI et une icône de barre des tâ
 
 ## Critères d'acceptation
 
-- [ ] Installation silencieuse : agent enrôlé et en ligne, icône visible à l'ouverture de session.
-- [ ] `ENROLL_TOKEN` absent des journaux MSI (`/l*v`).
-- [ ] États de l'icône corrects pour : succès, en cours, échec, serveur injoignable, service arrêté.
+- [ ] Installation silencieuse : agent enrôlé et en ligne, icône visible à l'ouverture de session. Installation silencieuse, service et clé `Run` vérifiés en CI ; enrôlement réel et icône : **vérification manuelle sur Windows 11** (le runner ne peut pas faire tourner le serveur).
+- [x] `ENROLL_TOKEN` absent des journaux MSI (`/l*v`) (`test-msi.ps1`, job CI « Agent MSI », 09c).
+- [ ] États de l'icône corrects pour : succès, en cours, échec, serveur injoignable, service arrêté. Résolution testée (`TrayStateResolverTests`, 09b-1) ; rendu natif : **vérification manuelle sur Windows 11**.
 - [x] Utilisateur standard : `GetStatus` autorisé ; `RunJobNow` refusé si `allowRunNow = admins` (`LocalIpcServerTests`, 09a).
 - [x] Aucune requête locale ne peut arrêter, mettre en pause ou quitter l'agent, ni désactiver un job (`IpcContractTests`, 09a).
-- [ ] Mise à niveau du MSI : identité de l'agent conservée, pas de ré-enrôlement.
-- [ ] Désinstallation : service supprimé, données conservées ou supprimées selon le choix.
-- [ ] Un build avec une marque de test produit un MSI, un service et un tray à cette marque.
+- [x] Mise à niveau du MSI : identité de l'agent conservée, pas de ré-enrôlement (`test-msi.ps1`, 09c).
+- [x] Désinstallation : service supprimé, données conservées ou supprimées selon le choix (`test-msi.ps1`, 09c).
+- [x] Un build avec une marque de test produit un MSI, un service et un tray à cette marque (`installer/windows/test-brand`, CI, 09c).
 
 ## Découpage
 
