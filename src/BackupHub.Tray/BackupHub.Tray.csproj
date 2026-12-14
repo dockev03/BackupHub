@@ -3,6 +3,9 @@
   <Import Project="..\..\build\AgentBrand.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <!-- The executable carries the brand (task manager, Run key of the installer), never the code name (09c). -->
+    <AssemblyName Condition="'$(AgentBinaryName)' != ''">$(AgentBinaryName)-tray</AssemblyName>
+    <RootNamespace>BackupHub.Tray</RootNamespace>
     <!-- LibraryImport: the "reduce motion" setting of Windows (user32). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>

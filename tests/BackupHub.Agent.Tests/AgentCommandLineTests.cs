@@ -46,6 +46,36 @@ public sealed class AgentCommandLineTests
     }
 
     [Fact]
+    public void Init_TakesTheServerTheFingerprintAndTheRoots()
+    {
+        AgentCommandLine.TryParse(
+            ["init", "--config", "agent.json", "--server", "https://srv:9443", "--ca-fingerprint", "ab", "--allowed-root", "D:\\Data", "--allowed-root", "E:\\"],
+            out var commandLine,
+            out _).Should().BeTrue();
+
+        commandLine!.Verb.Should().Be(AgentVerb.Init);
+        commandLine.Init!.Server.Should().Be("https://srv:9443");
+        commandLine.Init.CaFingerprint.Should().Be("ab");
+        commandLine.Init.AllowedRoots.Should().Equal("D:\\Data", "E:\\");
+    }
+
+    [Theory]
+    [InlineData("init", "--config", "agent.json", "--server", "https://srv:9443")]
+    [InlineData("init", "--config", "agent.json", "--ca-fingerprint", "ab")]
+    [InlineData("init", "--config", "agent.json", "--server", "https://a", "--server", "https://b", "--ca-fingerprint", "ab")]
+    [InlineData("init", "--config", "agent.json", "--server", "https://a", "--ca-fingerprint", "ab", "--allowed-root")]
+    [InlineData("init", "--config", "agent.json", "--server", "https://a", "--ca-fingerprint", "ab", "--token-stdin")]
+    [InlineData("run", "--config", "agent.json", "--server", "https://a")]
+    [InlineData("enroll", "--config", "agent.json", "--allowed-root", "/srv")]
+    public void Init_InvalidCommandLines_AreRefused(params string[] args)
+    {
+        AgentCommandLine.TryParse(args, out var commandLine, out var error).Should().BeFalse();
+
+        commandLine.Should().BeNull();
+        error.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
     public void Token_FromStandardInput_IsTrimmed()
     {
         var commandLine = new AgentCommandLine(AgentVerb.Enroll, "agent.json", TokenFromStdin: true);
