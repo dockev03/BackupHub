@@ -87,6 +87,10 @@ export const auditActions = [
   'NotificationTemplateReset',
   'NotificationSettingsUpdated',
   'WeeklyReportRequested',
+  'JobTemplateCreated',
+  'JobTemplateUpdated',
+  'JobTemplateDeleted',
+  'JobTemplateApplied',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

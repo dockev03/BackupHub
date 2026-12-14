@@ -177,6 +177,7 @@ internal static class ServerSetup
         app.MapFileRestoreEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
+        app.MapJobTemplateEndpoints();
         app.MapAlertEndpoints();
         app.MapNotificationEndpoints();
         app.MapDashboardEndpoints();

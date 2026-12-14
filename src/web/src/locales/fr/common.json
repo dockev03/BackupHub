@@ -465,7 +465,11 @@
       "NotificationTemplateUpdated": "Modèle de notification modifié",
       "NotificationTemplateReset": "Modèle de notification réinitialisé",
       "NotificationSettingsUpdated": "Réglages des notifications modifiés",
-      "WeeklyReportRequested": "Rapport hebdomadaire demandé"
+      "WeeklyReportRequested": "Rapport hebdomadaire demandé",
+      "JobTemplateCreated": "Modèle de job créé",
+      "JobTemplateUpdated": "Modèle de job modifié",
+      "JobTemplateDeleted": "Modèle de job supprimé",
+      "JobTemplateApplied": "Modèle de job appliqué"
     },
     "total_one": "{{count}} événement"
   },

@@ -465,7 +465,11 @@
       "NotificationTemplateUpdated": "Notification template changed",
       "NotificationTemplateReset": "Notification template reset",
       "NotificationSettingsUpdated": "Notification settings changed",
-      "WeeklyReportRequested": "Weekly report requested"
+      "WeeklyReportRequested": "Weekly report requested",
+      "JobTemplateCreated": "Job template created",
+      "JobTemplateUpdated": "Job template changed",
+      "JobTemplateDeleted": "Job template deleted",
+      "JobTemplateApplied": "Job template applied"
     },
     "total_one": "{{count}} event"
   },
