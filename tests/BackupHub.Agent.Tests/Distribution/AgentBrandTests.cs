@@ -1,5 +1,7 @@
 using System.Reflection;
 using BackupHub.Agent.Enrollment;
+using BackupHub.Agent.Tests.Updates;
+using BackupHub.Agent.Updates;
 
 namespace BackupHub.Agent.Tests.Distribution;
 
@@ -31,6 +33,49 @@ public sealed class AgentBrandTests : IDisposable
         properties.GetProperty("Company").GetString().Should().Be("Acme");
         properties.GetProperty("Product").GetString().Should().Be("Acme Backup Agent");
         properties.GetProperty("AssemblyTitle").GetString().Should().Be("Acme Backup Agent");
+    }
+
+    [Fact]
+    public void DefaultBrand_HasNoUpdateKey_SoTheAgentRefusesEveryUpdate()
+    {
+        var anchor = UpdateTrustAnchor.FromAssembly(typeof(AgentInfoFactory).Assembly);
+
+        anchor.Keys.Should().BeEmpty("the default brand ships without a signing key until its first signed release (10d-1)");
+    }
+
+    [Fact]
+    public void TestBrand_StampsItsUpdateKeys()
+    {
+        var (current, next) = (new MinisignTestKey().PublicKey, new MinisignTestKey().PublicKey);
+        var brand = DistributionTools.WriteFile(_work, "agent-brand.json",
+            WithValues(new Dictionary<string, string> { ["updatePublicKey"] = current, ["updatePublicKeyNext"] = next }));
+
+        var properties = DistributionTools.EvaluateAgentProject(brand, "AgentUpdatePublicKey", "AgentUpdatePublicKeyNext");
+
+        properties.GetProperty("AgentUpdatePublicKey").GetString().Should().Be(current);
+        properties.GetProperty("AgentUpdatePublicKeyNext").GetString().Should().Be(next);
+        UpdateTrustAnchor.Parse(current, next).Keys.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void NextUpdateKey_WithoutACurrentOne_OrEqualToIt_IsRefused()
+    {
+        var key = new MinisignTestKey().PublicKey;
+        var cases = new Dictionary<string, Dictionary<string, string>>
+        {
+            ["alone"] = new() { ["updatePublicKeyNext"] = key },
+            ["same"] = new() { ["updatePublicKey"] = key, ["updatePublicKeyNext"] = key },
+        };
+
+        foreach (var (name, values) in cases)
+        {
+            var brand = DistributionTools.WriteFile(_work, name + ".json", WithValues(values));
+
+            var result = DistributionTools.Render("linux-x64", brand, Path.Combine(_work, name));
+
+            result.ExitCode.Should().NotBe(0, name);
+            result.All.Should().Contain("updatePublicKeyNext ", name);
+        }
     }
 
     [Theory]
@@ -116,6 +161,8 @@ public sealed class AgentBrandTests : IDisposable
         ["linuxConfigDir", "/etc/acme/"],
         ["linuxDataDir", "/"],
         ["msiUpgradeCode", "not-a-guid"],
+        ["updatePublicKey", "RWQ" + "A;rm -rf /" + new string('A', 43), "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"],
+        ["updatePublicKeyNext", "RWQ"],
     ];
 
     [Fact]

@@ -84,7 +84,8 @@ Fichier `branding/<marque>/agent-brand.json` lu par le build :
   "windowsProductName": "BackupHub Agent",
   "trayName": "BackupHub",
   "trayIcon": "tray.ico",
-  "msiUpgradeCode": "<GUID propre à chaque marque>"
+  "msiUpgradeCode": "<GUID propre à chaque marque>",
+  "updatePublicKey": "<clé publique minisign de la marque, RW...>"
 }
 ```
 
@@ -94,6 +95,7 @@ Mise en œuvre (sous-étape 02c) :
 - Les dossiers Windows sont dérivés : `%ProgramFiles%\<windowsProductName>` pour les binaires, `%ProgramData%\<windowsCompany>` pour la configuration et les données.
 - Ces valeurs finissent dans des scripts exécutés en root ou Administrateur : elles sont validées par motifs fermés (`serviceName` et `binaryName` en `[a-z][a-z0-9-]`, 2 à 41 caractères ; libellés en lettres, chiffres, espace, `.`, `_` et `-` ; dossiers Linux absolus normalisés sans espace ni `..`). Aucun guillemet, antislash, dollar, apostrophe inverse ni point-virgule ne passe. Une clé inconnue, manquante ou une valeur hors motif fait échouer la construction avant tout rendu. Les scripts rendus sont en ASCII pur.
 - `trayName`, `trayIcon`, `trayAccent` et `msiUpgradeCode` sont facultatifs et validés. Depuis 09b-2, `trayIcon` (fichier voisin du fichier de marque, embarqué à la construction) est le logo et l'icône de la fenêtre d'état du client, et `trayAccent` (`#RRGGBB`, défaut `#F26A2E`) sa couleur d'accent, jamais utilisée pour un état. Depuis 09c, `trayName` nomme la valeur `Run` qui lance le client à l'ouverture de session (défaut : `windowsProductName`) et `msiUpgradeCode` est l'`UpgradeCode` du MSI : **obligatoire pour construire le MSI** et à ne jamais changer ensuite (sinon une nouvelle version s'installe à côté de l'ancienne au lieu de la mettre à niveau). Le client est publié sous le nom `<binaryName>-tray.exe` ; le MSI (`<binaryName>-<version>-win-x64-<culture>.msi`), ses dialogues (`[ProductName]`), son icône (`trayIcon`), le service et les dossiers suivent la marque (`installer/windows/build-msi.ps1 -BrandFile`).
+- `updatePublicKey` et `updatePublicKeyNext` (10b-1, facultatifs) : clés publiques minisign qui signent les mises à jour de l'agent (F41, ADR-0011), soit la deuxième ligne du fichier `.pub` de `minisign -G` (`RW` suivi de 54 caractères base64). Elles sont embarquées dans l'agent à la construction (métadonnées de l'assembly). `updatePublicKeyNext` sert à la rotation : il exige `updatePublicKey` et doit en différer. **Un agent construit sans clé refuse toute mise à jour à distance** ; c'est le cas de la marque par défaut jusqu'à sa première release signée (10d-1). La clé secrète reste hors ligne, chez le propriétaire de la marque, jamais dans le dépôt ni sur le serveur.
 
 Le workflow de release accepte un paramètre de marque et produit binaires, scripts d'installation, MSI et image serveur aux couleurs choisies.
 

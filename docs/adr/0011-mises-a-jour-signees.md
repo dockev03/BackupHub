@@ -14,6 +14,13 @@ Mettre à jour les agents depuis l'UI (F41) revient à permettre au serveur de f
 - L'agent vérifie signature, somme et version avant installation ; retour automatique en cas d'échec de reconnexion.
 - Mise à jour à distance désactivable localement (`updates.allowRemoteUpdate`).
 
+### Précisions (10b-1, 2026-12-14)
+
+- **Format minisign**, pour que le propriétaire de la marque signe avec un outil standard (`minisign`, ISC, utilisé hors ligne, jamais distribué) sans outil maison. Seules les signatures pré-hachées (`ED` : Ed25519 de l'empreinte BLAKE2b-512, format par défaut depuis minisign 0.11) sont acceptées ; elles se vérifient en lisant le paquet une seule fois.
+- **Commentaire de confiance** `product=<serviceName> version=X.Y.Z rid=<rid>`, couvert par la signature globale : il lie le paquet à une marque, une plateforme et une version, ce qui empêche le rejeu d'un ancien paquet signé et l'envoi du paquet d'une autre plateforme. `deploy/agent/sign-package.sh` l'écrit.
+- **Clés dans `agent-brand.json`** (`updatePublicKey`, `updatePublicKeyNext` pour la rotation), validées par le build et embarquées en métadonnées de l'assembly. Un agent sans clé refuse toute mise à jour : c'est le cas de la marque par défaut jusqu'à sa première release signée.
+- **Implémentation** : BouncyCastle.Cryptography (MIT) dans l'agent pour Ed25519 et BLAKE2b, absents de .NET 10. Le binaire de l'agent grossit de quelques Mo (il n'est pas élagué).
+
 ## Conséquences
 
 - Compromettre le serveur ne suffit pas à distribuer un binaire.
