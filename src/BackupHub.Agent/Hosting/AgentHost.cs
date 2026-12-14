@@ -158,7 +158,8 @@ public static class AgentHost
             sp.GetRequiredService<JobLocalState>(),
             sp.GetRequiredService<JobScheduler>().NextOccurrence,
             sp.GetRequiredService<JobEventOutbox>(),
-            AgentInfoFactory.AgentVersion()));
+            AgentInfoFactory.AgentVersion(),
+            sp.GetRequiredService<IOptions<AgentOptions>>().Value.ServerUrl?.GetLeftPart(UriPartial.Authority)));
         services.AddSingleton(sp => new IpcRequestHandler(
             sp.GetRequiredService<IOptions<AgentOptions>>(),
             sp.GetRequiredService<ScheduleState>(),
