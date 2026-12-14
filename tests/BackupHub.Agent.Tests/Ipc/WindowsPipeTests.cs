@@ -1,3 +1,5 @@
+// The helpers of these tests carry TestContext.Current.CancellationToken; the Timeout turns a blocked pipe into a failure.
+#pragma warning disable xUnit1069
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Security.AccessControl;
