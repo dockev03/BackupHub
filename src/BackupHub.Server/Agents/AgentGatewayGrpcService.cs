@@ -584,6 +584,23 @@ internal sealed partial class AgentGatewayGrpcService(
         if (recorded == RunEventOutcome.Recorded)
         {
             var status = ToRunEvent(runId, jobId, jobEvent).Status;
+            if (status == RunStatus.Running && jobEvent.Trigger == Contracts.V1.RunTrigger.LocalTray)
+            {
+                // Started from the machine, outside any server action: the log is the only trace of who asked (S7).
+                await audit.WriteAsync(
+                    new AuditEvent(AuditAction.LocalRunStarted, true)
+                    {
+                        AgentId = agentId,
+                        Details = new Dictionary<string, string>
+                        {
+                            ["jobId"] = jobId.ToString(),
+                            ["runId"] = runId.ToString(),
+                            ["trigger"] = "local_tray",
+                        },
+                    },
+                    CancellationToken.None);
+            }
+
             runEvents.Publish(new RunLiveEvent(
                 tenantId, runId, jobId, agentId,
                 status == RunStatus.Running ? RunLiveKind.Started : RunLiveKind.Finished,
@@ -708,7 +725,12 @@ internal sealed partial class AgentGatewayGrpcService(
             JobEventType.Failed => RunStatus.Failed,
             _ => RunStatus.Cancelled,
         };
-        var trigger = jobEvent.Trigger == Contracts.V1.RunTrigger.Scheduled ? Domain.Jobs.RunTrigger.Scheduled : Domain.Jobs.RunTrigger.Manual;
+        var trigger = jobEvent.Trigger switch
+        {
+            Contracts.V1.RunTrigger.Scheduled => Domain.Jobs.RunTrigger.Scheduled,
+            Contracts.V1.RunTrigger.LocalTray => Domain.Jobs.RunTrigger.LocalTray,
+            _ => Domain.Jobs.RunTrigger.Manual,
+        };
         var summary = status == RunStatus.Succeeded && jobEvent.Summary is { } s
             ? Domain.Jobs.RunSummary.TryCreate(s.SnapshotId, s.FilesNew, s.FilesChanged, s.FilesUnmodified, s.DataAddedBytes, s.TotalBytesProcessed, s.DurationMs)
             : null;

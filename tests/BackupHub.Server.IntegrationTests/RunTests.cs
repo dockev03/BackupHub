@@ -298,6 +298,54 @@ public sealed class RunTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task ARunStartedFromTheTray_IsRecordedAsLocalTray_AndAuditedOnce()
+    {
+        // 09a: the tray client of the machine asks the agent, which starts the run itself (like its scheduler) and tells the
+        // server with the LOCAL_TRAY trigger. The audit log is the only trace of who asked: written once, even if replayed.
+        await using var setup = await SetupAsync(postgres);
+        await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        var runId = Guid.CreateVersion7();
+        var started = Event(runId, setup.JobId, JobEventType.Started);
+        started.Trigger = ProtoTrigger.LocalTray;
+        var succeeded = Succeeded(runId, setup.JobId);
+        succeeded.Trigger = ProtoTrigger.LocalTray;
+
+        await agent.SendAsync(new AgentMessage { JobEvent = started });
+        await agent.SendAsync(new AgentMessage { JobEvent = started });
+        await agent.SendAsync(new AgentMessage { JobEvent = succeeded });
+        await FlushAsync(setup.Factory, agent, setup.Agent.AgentId);
+
+        var run = (await RunAsync(setup.Factory, runId))!;
+        run.Trigger.Should().Be(Domain.Jobs.RunTrigger.LocalTray);
+        run.Status.Should().Be(RunStatus.Succeeded);
+        using var response = await setup.Admin.GetAsync($"/api/v1/runs/{runId}");
+        (await JsonOf(response)).GetProperty("trigger").GetString().Should().Be("LocalTray");
+        var audit = (await AuditAsync(setup.Factory, AuditAction.LocalRunStarted)).Single();
+        audit.Success.Should().BeTrue();
+        audit.AgentId.Should().Be(setup.Agent.AgentId);
+        audit.GetDetails()["runId"].Should().Be(runId.ToString());
+        audit.GetDetails()["jobId"].Should().Be(setup.JobId.ToString());
+        audit.GetDetails()["trigger"].Should().Be("local_tray");
+        (await AuditAsync(setup.Factory, AuditAction.RunStarted)).Should().BeEmpty("no user of the console started it");
+    }
+
+    [Fact]
+    public async Task ALocalTrayRun_OfAJobThatIsNotTheAgents_IsIgnoredAndNotAudited()
+    {
+        await using var setup = await SetupAsync(postgres);
+        await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
+        var runId = Guid.CreateVersion7();
+        var started = Event(runId, Guid.NewGuid(), JobEventType.Started);
+        started.Trigger = ProtoTrigger.LocalTray;
+
+        await agent.SendAsync(new AgentMessage { JobEvent = started });
+        await FlushAsync(setup.Factory, agent, setup.Agent.AgentId);
+
+        (await RunAsync(setup.Factory, runId)).Should().BeNull();
+        (await AuditAsync(setup.Factory, AuditAction.LocalRunStarted)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task AScheduledRun_StartedByTheAgentAlone_IsRecordedAsScheduled()
     {
         // 05a-2: no RunJobNow, no RunAccepted: the agent's scheduler starts the run, its events create it.

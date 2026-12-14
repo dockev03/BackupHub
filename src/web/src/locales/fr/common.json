@@ -424,6 +424,7 @@
       "RepositoryPasswordRevealed": "Mot de passe de dépôt affiché",
       "JobSecretsIssued": "Secrets de job transmis à un agent",
       "RunStarted": "Exécution lancée",
+      "LocalRunStarted": "Exécution lancée depuis la machine",
       "RunCancelRequested": "Annulation d'exécution demandée",
       "RepositoryStatsRequested": "Mesure de l'espace d'un dépôt demandée",
       "EmailSettingsUpdated": "Réglages e-mail modifiés",
@@ -1179,6 +1180,7 @@
       "Lost": "Perdue"
     },
     "trigger": {
+      "LocalTray": "Depuis la machine",
       "Manual": "Manuelle",
       "Scheduled": "Planifiée"
     },

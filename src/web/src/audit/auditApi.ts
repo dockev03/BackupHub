@@ -45,6 +45,7 @@ export const auditActions = [
   'RepositoryPasswordRevealed',
   'JobSecretsIssued',
   'RunStarted',
+  'LocalRunStarted',
   'RunCancelRequested',
   'RepositoryStatsRequested',
   'EmailSettingsUpdated',

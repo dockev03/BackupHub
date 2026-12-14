@@ -15,6 +15,9 @@ public enum RunTrigger
 {
     Scheduled,
     Manual,
+
+    /// <summary>Started from the tray client on the machine (09a): audited when the server learns of it.</summary>
+    LocalTray,
 }
 
 /// <summary>What a successful backup reports (restic <c>summary</c>), bounded.</summary>

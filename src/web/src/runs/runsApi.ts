@@ -8,7 +8,7 @@ export interface JobRun {
   id: string
   jobId: string
   agentId: string
-  trigger: 'Scheduled' | 'Manual'
+  trigger: 'Scheduled' | 'Manual' | 'LocalTray'
   status: RunStatus
   startedAt: string
   finishedAt: string | null

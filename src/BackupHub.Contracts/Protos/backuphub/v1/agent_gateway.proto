@@ -280,6 +280,7 @@ enum RunTrigger {
   RUN_TRIGGER_INTEGRITY_CHECK = 5;      // 07b: run_id is the check's id (CheckRepository)
   RUN_TRIGGER_RESTORE_TEST = 6;         // 07b: run_id is the test's id (VerifyRestore)
   RUN_TRIGGER_SNAPSHOT_DELETION = 7;    // 07b: run_id is the deletion request's id (ForgetSnapshots)
+  RUN_TRIGGER_LOCAL_TRAY = 8;           // 09a: a backup started from the tray client of the machine (local IPC), reported like a scheduled run
 }
 
 // Where a backup stands (restic "status" message); never a file name.
