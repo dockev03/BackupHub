@@ -55,6 +55,60 @@ public sealed class AgentOptionsTests
         Validate(options).Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public void TheTrayDefaults_AllowOnlyAdministratorsToStartABackup()
+    {
+        var options = Valid();
+
+        options.Tray.AllowRunNow.Should().Be(TrayRunPolicy.Admins);
+        options.Tray.LogPath.Should().BeNull();
+        Validate(options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("none", TrayRunPolicy.None)]
+    [InlineData("admins", TrayRunPolicy.Admins)]
+    [InlineData("everyone", TrayRunPolicy.Everyone)]
+    [InlineData("Everyone", TrayRunPolicy.Everyone)]
+    public void TrayAllowRunNow_IsReadFromAgentJson(string value, TrayRunPolicy expected)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["serverUrl"] = "https://192.168.1.10:9443",
+            ["caFingerprint"] = Fingerprint,
+            ["dataDirectory"] = Abs("var", "lib", "agent"),
+            ["tray:allowRunNow"] = value,
+        }).Build();
+        var services = new ServiceCollection().AddLogging();
+        AgentHost.AddAgentServices(services, configuration);
+        using var provider = services.BuildServiceProvider();
+
+        var tray = provider.GetRequiredService<IOptionsMonitor<AgentOptions>>().CurrentValue.Tray;
+
+        tray.AllowRunNow.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ATrayPolicyOutsideTheThreeValues_IsRefused()
+    {
+        var options = Valid();
+        options.Tray.AllowRunNow = (TrayRunPolicy)42;
+
+        Validate(options).Failures.Should().ContainSingle().Which.Should().Contain("tray.allowRunNow");
+    }
+
+    [Fact]
+    public void ARelativeTrayLogPath_IsRefused()
+    {
+        var options = Valid();
+        options.Tray.LogPath = "logs";
+
+        Validate(options).Failures.Should().ContainSingle().Which.Should().Contain("tray.logPath");
+
+        options.Tray.LogPath = Abs("var", "log", "agent");
+        Validate(options).Succeeded.Should().BeTrue();
+    }
+
     public static TheoryData<string> InvalidCases => new()
     {
         "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",

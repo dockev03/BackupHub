@@ -81,24 +81,43 @@ public sealed partial class JobEventOutbox : IDisposable
         Save();
     }
 
+    /// <summary>Raised for every event published, progress included, outside the lock (09a: the local tray client).</summary>
+    public event Action<JobEvent>? Published;
+
+    /// <summary>True while the <c>Connect</c> stream is open and the pump is running.</summary>
+    public bool IsConnected
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _connected;
+            }
+        }
+    }
+
     public void Publish(JobEvent jobEvent)
     {
         ArgumentNullException.ThrowIfNull(jobEvent);
+        var queued = true;
         lock (_gate)
         {
             if (jobEvent.Type == JobEventType.Progress)
             {
                 if (!_connected)
                 {
-                    return;
+                    // Not worth sending later, but the local tray client still shows it.
+                    queued = false;
                 }
-
-                if (_pending.Last is { Value.Type: JobEventType.Progress })
+                else
                 {
-                    _pending.RemoveLast();
-                }
+                    if (_pending.Last is { Value.Type: JobEventType.Progress })
+                    {
+                        _pending.RemoveLast();
+                    }
 
-                _pending.AddLast(jobEvent);
+                    _pending.AddLast(jobEvent);
+                }
             }
             else
             {
@@ -123,7 +142,12 @@ public sealed partial class JobEventOutbox : IDisposable
             }
         }
 
-        _signal.Release();
+        if (queued)
+        {
+            _signal.Release();
+        }
+
+        Published?.Invoke(jobEvent);
     }
 
     /// <summary>The events not sent yet, oldest first.</summary>

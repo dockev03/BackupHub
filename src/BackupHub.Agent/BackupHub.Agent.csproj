@@ -17,6 +17,10 @@
     <Product Condition="'$(AgentProductName)' != ''">$(AgentProductName)</Product>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The brand's service name, read at run time for the name of the local IPC pipe (09a). -->
+    <AssemblyMetadata Include="BackupHub.ServiceName" Value="$(AgentServiceName)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\BackupHub.Contracts\BackupHub.Contracts.csproj" />
     <ProjectReference Include="..\BackupHub.Agent.Ipc\BackupHub.Agent.Ipc.csproj" />
   </ItemGroup>

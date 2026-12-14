@@ -35,6 +35,35 @@ public sealed class AgentOptions
 
     /// <summary>Clients of the database engines on the host, for the local and remote instances (06a-3).</summary>
     public AgentDatabaseOptions Databases { get; } = new();
+
+    /// <summary>What the tray client of the machine may ask of the agent (09a). It can never change this file.</summary>
+    public AgentTrayOptions Tray { get; } = new();
+}
+
+/// <summary>Who may start or stop a backup from the tray client (<c>tray.allowRunNow</c>).</summary>
+public enum TrayRunPolicy
+{
+    /// <summary>Members of the local Administrators group only (the default).</summary>
+    Admins,
+
+    /// <summary>Nobody: the tray only shows the status.</summary>
+    None,
+
+    /// <summary>Every local user who may open the pipe.</summary>
+    Everyone,
+}
+
+/// <summary>Local settings of the tray client's channel (docs/WINDOWS-CLIENT.md).</summary>
+public sealed class AgentTrayOptions
+{
+    /// <summary>Governs <c>RunJobNow</c> and <c>CancelRun</c>. The status is open to every local user.</summary>
+    public TrayRunPolicy AllowRunNow { get; set; } = TrayRunPolicy.Admins;
+
+    /// <summary>
+    /// Absolute path of the folder or file the administrators' "open the logs" shows (<c>GetLogPath</c>). Optional: the
+    /// agent writes no log file itself, so without it the request answers <c>NOT_AVAILABLE</c>.
+    /// </summary>
+    public string? LogPath { get; set; }
 }
 
 /// <summary>Local settings of the database dumps.</summary>

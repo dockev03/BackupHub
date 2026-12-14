@@ -1,0 +1,73 @@
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using BackupHub.Agent.Ipc;
+
+namespace BackupHub.Agent.Tests.Ipc;
+
+/// <summary>
+/// Phase 09, sub-step 09a: the access rules of the Windows pipe and the reading of the caller's token. They run on the
+/// Windows job of the CI; elsewhere there is no such pipe to check.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public sealed class WindowsPipeTests
+{
+    private static SecurityIdentifier Sid(WellKnownSidType type) => new(type, null);
+
+    [Fact]
+    public void ThePipe_GivesSystemAndAdministratorsFullControl_AndAuthenticatedUsersReadWrite()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
+        var rules = WindowsPipeServerFactory.BuildSecurity().GetAccessRules(true, false, typeof(SecurityIdentifier))
+            .Cast<PipeAccessRule>()
+            .Select(r => (Sid: (SecurityIdentifier)r.IdentityReference, r.AccessControlType, r.PipeAccessRights))
+            .ToList();
+
+        rules.Should().Contain((Sid(WellKnownSidType.LocalSystemSid), AccessControlType.Allow, PipeAccessRights.FullControl));
+        rules.Should().Contain((Sid(WellKnownSidType.BuiltinAdministratorsSid), AccessControlType.Allow, PipeAccessRights.FullControl));
+        rules.Should().Contain((Sid(WellKnownSidType.AuthenticatedUserSid), AccessControlType.Allow, PipeAccessRights.ReadWrite));
+        rules.Where(r => r.AccessControlType == AccessControlType.Allow).Select(r => r.Sid)
+            .Should().BeEquivalentTo([Sid(WellKnownSidType.LocalSystemSid), Sid(WellKnownSidType.BuiltinAdministratorsSid), Sid(WellKnownSidType.AuthenticatedUserSid)], "nobody else is allowed");
+    }
+
+    [Fact]
+    public void ThePipe_RefusesEveryNetworkLogon_AndOnlyTheFirstInstanceIsExclusive()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
+        var rules = WindowsPipeServerFactory.BuildSecurity().GetAccessRules(true, false, typeof(SecurityIdentifier)).Cast<PipeAccessRule>().ToList();
+
+        rules.Should().ContainSingle(r => r.AccessControlType == AccessControlType.Deny)
+            .Which.IdentityReference.Should().Be(Sid(WellKnownSidType.NetworkSid));
+
+        var name = "bh-acl-" + Guid.NewGuid().ToString("N");
+        var factory = new WindowsPipeServerFactory(name);
+        using var first = factory.Create();
+        using var second = factory.Create();
+        var another = () => new WindowsPipeServerFactory(name).Create();
+
+        another.Should().Throw<UnauthorizedAccessException>("another process cannot take the name of the pipe");
+    }
+
+    [Fact]
+    public async Task TheCallerOfTheCurrentUser_IsReadFromItsToken()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows access control lists.");
+        var name = "bh-id-" + Guid.NewGuid().ToString("N");
+        using var server = new WindowsPipeServerFactory(name).Create();
+        await using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+        await client.ConnectAsync(10_000, TestContext.Current.CancellationToken);
+        await server.WaitForConnectionAsync(TestContext.Current.CancellationToken);
+        // Windows lets a server impersonate its client only after the client has written something.
+        await client.WriteAsync(new byte[] { (byte)'x' }, TestContext.Current.CancellationToken);
+        (await server.ReadAsync(new byte[1], TestContext.Current.CancellationToken)).Should().Be(1);
+
+        var caller = new WindowsCallerIdentityResolver().Resolve(server);
+
+        caller.Should().NotBeNull();
+        caller!.Name.Should().Be(WindowsIdentity.GetCurrent().Name);
+        var current = WindowsIdentity.GetCurrent();
+        var expected = current.IsSystem || (current.Groups?.Contains(Sid(WellKnownSidType.BuiltinAdministratorsSid)) ?? false);
+        caller.Level.Should().Be(expected ? CallerLevel.Administrator : CallerLevel.User);
+    }
+}

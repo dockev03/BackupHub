@@ -119,7 +119,7 @@ message JobEvent {
   string job_id = 2;
   JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
   int64 timestamp_unix_ms = 4;
-  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b) | FILE_RESTORE (07a-2) ; restaurations : run_id = restore_id
+  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b) | FILE_RESTORE (07a-2) | LOCAL_TRAY = 8 (09a) ; restaurations : run_id = restore_id
   ProgressInfo progress = 6;               // si PROGRESS, 1 par seconde au plus
   RunSummary summary = 7;                  // si SUCCEEDED
   string error_message = 8;                // si FAILED, ou avertissement d'un SUCCEEDED ; sans secret
@@ -823,4 +823,4 @@ message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 | `VerifyRestore` | 07 | Test de restauration automatique (F23) |
 | `UpdateAgent` | 10 | URL + signature d'un paquet de mise à jour (F41) |
 
-`JobDefinition` gagne aussi `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows), `RESTORE_TEST` et `INTEGRITY_CHECK`.
+`JobDefinition` gagne aussi `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows, 09a : une sauvegarde lancée depuis le client de la machine, signalée comme un run planifié, sans commande du serveur ; le serveur l'audite à la réception de `STARTED`), `RESTORE_TEST` et `INTEGRITY_CHECK`. Le canal local agent <-> client n'est pas du gRPC : voir `WINDOWS-CLIENT.md`.

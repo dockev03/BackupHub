@@ -46,6 +46,16 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("dataDirectory must be an absolute, normalized path.");
         }
 
+        if (!Enum.IsDefined(options.Tray.AllowRunNow))
+        {
+            failures.Add("tray.allowRunNow must be none, admins or everyone.");
+        }
+
+        if (options.Tray.LogPath is not null && !IsAbsoluteNormalized(options.Tray.LogPath))
+        {
+            failures.Add("tray.logPath must be an absolute, normalized path.");
+        }
+
         if (options.RestoreDirectory is not null && !IsAbsoluteNormalized(options.RestoreDirectory))
         {
             failures.Add("restoreDirectory must be an absolute, normalized path.");

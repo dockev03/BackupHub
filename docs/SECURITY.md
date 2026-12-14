@@ -148,7 +148,9 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 ### S14. Client Windows
 
-- ACL du named pipe restreinte, vérification de l'identité de l'appelant pour les requêtes privilégiées (voir `WINDOWS-CLIENT.md`).
+- ACL du named pipe restreinte (SYSTEM et Administrateurs en contrôle total, utilisateurs authentifiés en lecture/écriture, sessions réseau refusées, première instance exclusive), vérification de l'identité de l'appelant par son jeton pour les requêtes privilégiées (voir `WINDOWS-CLIENT.md`).
+- **Jeu fermé de requêtes locales** (09a) : `GetStatus`, `SubscribeEvents`, `RunJobNow`, `CancelRun`, `GetLogPath`. Aucune ne peut arrêter, mettre en pause ou quitter l'agent, désactiver un job, modifier la configuration, lire un secret ou naviguer dans les fichiers : on ne désactive pas la protection depuis l'icône, par erreur ou par malveillance. Un test de contrat fige la liste.
+- `RunJobNow` et `CancelRun` suivent `tray.allowRunNow` (`admins` par défaut) ; `RunJobNow` ne prend qu'un identifiant de job déjà planifié sur la machine. Une sauvegarde lancée du client est auditée côté serveur (`LocalRunStarted`).
 - Le client n'a accès à aucun secret ni certificat.
 - `ENROLL_TOKEN` déclaré caché dans le MSI (jamais journalisé).
 

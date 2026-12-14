@@ -22,7 +22,7 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
 - Infobulle : état, dernière sauvegarde réussie, prochaine sauvegarde.
 - Menu contextuel :
   - fenêtre d'état (jobs de cette machine, dernier résultat, progression en cours) ;
-  - « Sauvegarder maintenant » (si autorisé, voir plus bas) ;
+  - « Sauvegarder maintenant » et « Arrêter la sauvegarde en cours » (si autorisés, voir plus bas) ;
   - « Ouvrir la console » (URL de l'UI centrale dans le navigateur) ;
   - « Ouvrir les journaux » (administrateurs uniquement) ;
   - à propos (version, marque).
@@ -31,20 +31,27 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
 
 ## Communication locale (named pipe)
 
-- Pipe nommé dont le nom dérive du `serviceName` de la marque.
-- **ACL du pipe** : `SYSTEM` et `Administrateurs` en contrôle total ; `Utilisateurs authentifiés` en lecture/écriture limitée au protocole ci-dessous.
-- Protocole JSON simple, versionné, défini dans `BackupHub.Agent.Ipc` :
+- Pipe nommé dont le nom dérive du `serviceName` de la marque (`<serviceName>.ipc`, lu dans les métadonnées de l'assembly de l'agent).
+- Seul le **service Windows** ouvre le pipe. Un agent lancé en console, ou sous Linux, n'en ouvre pas (macOS : socket Unix, phase 11).
+- **ACL du pipe** : `SYSTEM` et `Administrateurs` en contrôle total ; `Utilisateurs authentifiés` en lecture/écriture ; toute ouverture de session réseau (SMB) est **refusée**. La première instance est créée en exclusivité : un autre processus ne peut pas prendre le nom.
+- Protocole JSON versionné (`v` = 1), **une ligne par message**, défini dans `BackupHub.Agent.Ipc`. Une requête : `{"v":1,"type":"RunJobNow","jobId":"<guid>"}` ; une réponse : `{"v":1,"ok":true,...}` ou `{"v":1,"ok":false,"error":"<code>"}`. Taille d'une requête bornée à 16 Kio, d'une réponse à 1 Mio, 16 connexions au plus, 60 s d'inactivité, 8 abonnés au plus.
 
-| Requête | Qui peut l'appeler |
-|---|---|
-| `GetStatus` | Tout utilisateur local |
-| `SubscribeEvents` | Tout utilisateur local |
-| `RunJobNow(jobId)` | Selon `tray.allowRunNow` dans `agent.json` : `none`, `admins` (défaut), `everyone` |
-| `GetLogPath` | Administrateurs |
+**Jeu fermé de cinq requêtes.** Aucune requête ne permet d'arrêter, de mettre en pause ou de quitter l'agent, de désactiver un job, de modifier la configuration, de lire un secret ou de naviguer dans les fichiers. Une requête hors de cette liste reçoit `UNKNOWN_REQUEST`, quel que soit l'appelant, administrateur compris. Un test de contrat fige la liste : en ajouter une est une décision explicite.
 
-- Le service vérifie l'identité de l'appelant (`GetNamedPipeClientProcessId` + jeton d'impersonation) pour les requêtes restreintes.
-- Aucune requête ne permet de modifier la configuration, de lire des secrets ou de naviguer dans les fichiers.
-- `RunJobNow` déclenché localement est remonté au serveur avec le déclencheur `LocalTray` et audité.
+| Requête | Effet | Qui peut l'appeler |
+|---|---|---|
+| `GetStatus` | État de la connexion au serveur, jobs de cette machine (dernier succès, dernier résultat, prochaine échéance), sauvegarde en cours et sa progression | Tout utilisateur local |
+| `SubscribeEvents` | Après un acquittement, flux d'événements `Started`, `Progress`, `Succeeded`, `Failed`, `Cancelled` des sauvegardes (jamais de nom de fichier ni de message d'erreur) | Tout utilisateur local |
+| `RunJobNow(jobId)` | Lance une sauvegarde d'un job planifié ici et actif | Selon `tray.allowRunNow` dans `agent.json` : `none`, `admins` (défaut), `everyone` |
+| `CancelRun` | Arrête la **sauvegarde en cours** (restic reçoit `SIGINT`, comme une annulation du serveur). Une restauration ou une opération de maintenance n'est pas touchée | Comme `RunJobNow` |
+| `GetLogPath` | Chemin du dossier de journaux, `tray.logPath` dans `agent.json` ; `NOT_AVAILABLE` s'il n'est pas déclaré | Administrateurs |
+
+Codes d'erreur : `UNSUPPORTED_VERSION`, `UNKNOWN_REQUEST`, `INVALID_REQUEST`, `FORBIDDEN`, `NOT_FOUND` (job inconnu ou désactivé), `BUSY` (une opération est déjà en cours), `NOT_RUNNING`, `NOT_AVAILABLE`, `TOO_MANY_SUBSCRIBERS`.
+
+- Le service lit l'identité de l'appelant **dans son jeton** (impersonation du client après sa première lecture, exigée par Windows). « Administrateur » veut dire membre du groupe local Administrateurs, y compris avec un jeton filtré par l'UAC (le client de barre des tâches ne tourne jamais élevé), ou `SYSTEM`. Un appelant dont le jeton ne peut pas être lu est déconnecté sans réponse. Le PID du client n'est pas utilisé : il peut être réattribué entre la connexion et la lecture, seul le jeton fait foi.
+- `RunJobNow` ne reçoit qu'un identifiant : la définition du job est celle que le serveur a synchronisée ; le client ne décrit jamais un job. Le run part avec le déclencheur `LOCAL_TRAY`, comme un run planifié, sans commande du serveur. Le serveur le crée à la réception de `STARTED` et écrit **une** entrée d'audit `LocalRunStarted` (job, run, déclencheur `local_tray`). Agent hors ligne : la sauvegarde part avec les secrets du cache local (05a-3) et l'audit suit à la reconnexion.
+- `CancelRun` est journalisé par l'agent (compte local de l'appelant) ; l'événement `CANCELLED` remonte au serveur comme pour toute annulation. L'audit serveur d'une annulation locale n'est pas prévu en 09a.
+- Le menu du client ne propose ni « Quitter » ni « Arrêter » qui touche au service : fermer l'icône ne change rien aux sauvegardes, et rien depuis le client ne peut désactiver l'agent.
 
 ## Installeur MSI
 
@@ -66,4 +73,4 @@ msiexec /i BackupHub-Agent-x64.msi /qn SERVER_URL="https://<ip-ou-domaine>:9443"
 - Le client fonctionne avec un compte utilisateur standard, sans élévation.
 - Tuer le client n'affecte pas les sauvegardes.
 - Service arrêté : le client l'indique et retente la connexion au pipe toutes les 10 s.
-- Test : un utilisateur standard ne peut pas appeler `RunJobNow` quand `tray.allowRunNow = admins`.
+- Test : un utilisateur standard ne peut pas appeler `RunJobNow` ni `CancelRun` quand `tray.allowRunNow = admins`.

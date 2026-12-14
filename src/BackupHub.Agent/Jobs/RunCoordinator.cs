@@ -24,7 +24,7 @@ public sealed partial class RunCoordinator(
     JobLocalState history,
     TimeProvider timeProvider,
     ILogger<RunCoordinator> logger)
-    : IHostedService, IRunStarter, IDisposable
+    : IHostedService, IRunStarter, IBackupCanceller, IDisposable
 {
     /// <summary>At most one prune a week per job in <see cref="PruneMode.Weekly"/> (the default).</summary>
     public static readonly TimeSpan WeeklyPruneInterval = TimeSpan.FromDays(7);
@@ -67,7 +67,7 @@ public sealed partial class RunCoordinator(
                 return null;
             }
 
-            var run = new ActiveRun(Guid.CreateVersion7(timeProvider.GetUtcNow()), new CancellationTokenSource());
+            var run = new ActiveRun(Guid.CreateVersion7(timeProvider.GetUtcNow()), new CancellationTokenSource(), IsBackup: true);
             _current = run;
             var now = timeProvider.GetUtcNow();
             var uploadLimit = BandwidthPlan.Resolve(job.Bandwidth, now, out var timeZoneUnknown);
@@ -154,7 +154,7 @@ public sealed partial class RunCoordinator(
                 return false;
             }
 
-            var run = new ActiveRun(restoreId, new CancellationTokenSource());
+            var run = new ActiveRun(restoreId, new CancellationTokenSource(), IsBackup: false);
             _current = run;
             run.Completion = Task.Run(() => RestoreAsync(run, jobId, trigger, directory, restore), CancellationToken.None);
             LogRestoreStarted(logger, restoreId, jobId, trigger);
@@ -229,6 +229,26 @@ public sealed partial class RunCoordinator(
             LogCancelling(logger, runId);
             run.Cancellation.Cancel();
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Stops the backup in progress, whoever started it (the tray client, 09a). A restore or a maintenance operation holds
+    /// the same slot but is not a backup: it is left alone.
+    /// </summary>
+    /// <returns>The id of the run asked to stop, or null when no backup is in progress.</returns>
+    public Guid? TryCancelBackup()
+    {
+        lock (_gate)
+        {
+            if (_current is not { IsBackup: true } run)
+            {
+                return null;
+            }
+
+            LogCancelling(logger, run.RunId);
+            run.Cancellation.Cancel();
+            return run.RunId;
         }
     }
 
@@ -405,7 +425,7 @@ public sealed partial class RunCoordinator(
         return joined.Length <= HookRunner.MaxMessageLength ? joined : joined[..(HookRunner.MaxMessageLength - 1)] + "…";
     }
 
-    private sealed record ActiveRun(Guid RunId, CancellationTokenSource Cancellation)
+    private sealed record ActiveRun(Guid RunId, CancellationTokenSource Cancellation, bool IsBackup)
     {
         public Task Completion { get; set; } = Task.CompletedTask;
     }

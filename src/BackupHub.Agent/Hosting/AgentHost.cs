@@ -5,6 +5,7 @@ using BackupHub.Agent.Destinations;
 using BackupHub.Agent.Docker;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Identity;
+using BackupHub.Agent.Ipc;
 using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Snapshots;
 using BackupHub.Agent.Tools;
@@ -112,12 +113,14 @@ public static class AgentHost
             sp.GetRequiredService<ILogger<JobEventOutbox>>()));
         services.AddSingleton<RunCoordinator>();
         services.AddSingleton<IRunStarter>(sp => sp.GetRequiredService<RunCoordinator>());
+        services.AddSingleton<IBackupCanceller>(sp => sp.GetRequiredService<RunCoordinator>());
+        services.AddSingleton(sp => new CachingJobSecretsClient(
+            sp.GetRequiredService<CurrentJobSecretsClient>(), sp.GetRequiredService<JobSecretCache>(), sp.GetRequiredService<ILogger<CachingJobSecretsClient>>()));
         services.AddSingleton(sp => new JobScheduler(
             sp.GetRequiredService<ScheduleState>(),
             sp.GetRequiredService<IRunStarter>(),
             sp.GetRequiredService<JobLocalState>(),
-            new CachingJobSecretsClient(
-                sp.GetRequiredService<CurrentJobSecretsClient>(), sp.GetRequiredService<JobSecretCache>(), sp.GetRequiredService<ILogger<CachingJobSecretsClient>>()),
+            sp.GetRequiredService<CachingJobSecretsClient>(),
             sp.GetRequiredService<TimeProvider>(),
             sp.GetRequiredService<ILogger<JobScheduler>>()));
         services.AddSingleton<DockerCli>();
@@ -139,9 +142,42 @@ public static class AgentHost
         services.AddHostedService<BackupHub.Agent.Maintenance.RestoreTestCleanup>();
         services.AddHostedService<AgentConnectionService>();
         services.AddHostedService(sp => sp.GetRequiredService<JobScheduler>());
+        AddLocalIpc(services);
         // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.
         services.AddHostedService(sp => sp.GetRequiredService<RunCoordinator>());
     }
+
+    /// <summary>
+    /// The local channel of the tray client (09a). Only the Windows service listens: the pipe, its access rules and the
+    /// caller's identity are Windows ones. The macOS agent will bring its own socket and identity check (phase 11).
+    /// </summary>
+    private static void AddLocalIpc(IServiceCollection services)
+    {
+        services.AddSingleton(sp => new IpcStatusProvider(
+            sp.GetRequiredService<ScheduleState>(),
+            sp.GetRequiredService<JobLocalState>(),
+            sp.GetRequiredService<JobScheduler>().NextOccurrence,
+            sp.GetRequiredService<JobEventOutbox>(),
+            AgentInfoFactory.AgentVersion()));
+        services.AddSingleton(sp => new IpcRequestHandler(
+            sp.GetRequiredService<IOptions<AgentOptions>>(),
+            sp.GetRequiredService<ScheduleState>(),
+            sp.GetRequiredService<IRunStarter>(),
+            sp.GetRequiredService<IBackupCanceller>(),
+            sp.GetRequiredService<CachingJobSecretsClient>(),
+            sp.GetRequiredService<IpcStatusProvider>(),
+            sp.GetRequiredService<ILogger<IpcRequestHandler>>()));
+        if (OperatingSystem.IsWindows())
+        {
+            AddWindowsPipe(services);
+            services.AddSingleton<ICallerIdentityResolver, WindowsCallerIdentityResolver>();
+            services.AddHostedService<LocalIpcServer>();
+        }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void AddWindowsPipe(IServiceCollection services) =>
+        services.AddSingleton<IPipeServerFactory>(_ => new WindowsPipeServerFactory(IpcProtocol.PipeName(ServiceName.Current())));
 }
 
 /// <summary>The service refuses to start until the agent is enrolled.</summary>
