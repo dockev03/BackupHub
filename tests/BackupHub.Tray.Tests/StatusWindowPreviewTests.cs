@@ -11,10 +11,15 @@ using BackupHub.Tray.State;
 
 namespace BackupHub.Tray.Tests;
 
+/// <summary>These tests switch the process-wide UI language: nothing else may run while they do.</summary>
+[CollectionDefinition(nameof(UiCultureGroup), DisableParallelization = true)]
+public sealed class UiCultureGroup;
+
 /// <summary>
 /// Draws the real status window and the toasts in the headless platform, in light and dark, in French and English.
 /// PNG files are written only when TRAY_SHOTS names a folder; the test always checks that each frame renders.
 /// </summary>
+[Collection(nameof(UiCultureGroup))]
 public sealed class StatusWindowPreviewTests
 {
     private static readonly CultureInfo French = CultureInfo.GetCultureInfo("fr");
