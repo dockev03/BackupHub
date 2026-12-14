@@ -82,7 +82,7 @@ public sealed partial class TrayMenuModelTests
     {
         var about = Build(TestData.Status()).Single(e => e.Id == TrayMenuIds.About);
 
-        about.Children!.Select(c => c.Text).Should().Equal("Product", "Agent version 1.4.2");
+        about.Children!.Select(c => c.Text).Should().Equal("Product", "Version de l'agent 1.4.2");
         about.Children!.Should().OnlyContain(c => !c.Enabled);
     }
 
@@ -100,7 +100,7 @@ public sealed partial class TrayMenuModelTests
         // Only these ids may exist (the per-job entries share a prefix).
         var allowed = new[]
         {
-            TrayMenuIds.Status, TrayMenuIds.Notice, TrayMenuIds.Separator, TrayMenuIds.RunNow, TrayMenuIds.CancelRun,
+            TrayMenuIds.Status, TrayMenuIds.Notice, TrayMenuIds.Separator, TrayMenuIds.ShowStatus, TrayMenuIds.RunNow, TrayMenuIds.CancelRun,
             TrayMenuIds.OpenConsole, TrayMenuIds.OpenLogs, TrayMenuIds.About, TrayMenuIds.AboutProduct, TrayMenuIds.AboutVersion,
         };
         everything.Select(e => e.Id).Where(id => !id.StartsWith(TrayMenuIds.RunJobPrefix, StringComparison.Ordinal)).Should().OnlyContain(id => allowed.Contains(id));
@@ -108,7 +108,7 @@ public sealed partial class TrayMenuModelTests
         // The only way to "stop" anything is cancelling the backup in progress; never the service, never the tray.
         everything.Where(e => ForbiddenWords().IsMatch(e.Text)).Should().BeEmpty();
         everything.Where(e => StopWords().IsMatch(e.Text)).Should().OnlyContain(e => e.Action == MenuAction.CancelRun);
-        everything.Select(e => e.Action).Distinct().Should().BeSubsetOf([MenuAction.None, MenuAction.RunJob, MenuAction.CancelRun, MenuAction.OpenConsole, MenuAction.OpenLogs]);
+        everything.Select(e => e.Action).Distinct().Should().BeSubsetOf([MenuAction.None, MenuAction.ShowStatus, MenuAction.RunJob, MenuAction.CancelRun, MenuAction.OpenConsole, MenuAction.OpenLogs]);
     }
 
     [Fact]

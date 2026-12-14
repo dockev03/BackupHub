@@ -1,8 +1,10 @@
 using System.ComponentModel;
+using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using BackupHub.Agent.Ipc;
 using BackupHub.Tray.Ipc;
+using BackupHub.Tray.Localization;
 using BackupHub.Tray.Resources;
 using BackupHub.Tray.State;
 
@@ -24,6 +26,11 @@ internal sealed class TrayController : IDisposable
     private readonly TimeProvider _time;
     private readonly string _productName;
     private readonly bool _reducedMotion;
+    private readonly TraySettingsStore _settings;
+    private readonly CultureInfo _systemCulture;
+    private readonly TrayWindows _windows;
+    private readonly ToastPolicy _toasts = new();
+    private LanguageChoice _language;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly Dictionary<(TrayState, int), WindowIcon> _icons = [];
     private readonly DispatcherTimer _animation = new() { Interval = FrameInterval };
@@ -33,7 +40,7 @@ internal sealed class TrayController : IDisposable
     private string? _notice;
     private DateTimeOffset _noticeAt;
 
-    public TrayController(AgentLink link, IpcClient client, IShellLauncher shell, TimeProvider time, string productName, bool reducedMotion)
+    public TrayController(AgentLink link, IpcClient client, IShellLauncher shell, TimeProvider time, string productName, bool reducedMotion, TraySettingsStore settings)
     {
         _link = link;
         _client = client;
@@ -41,13 +48,31 @@ internal sealed class TrayController : IDisposable
         _time = time;
         _productName = productName;
         _reducedMotion = reducedMotion;
+        _settings = settings;
+        _systemCulture = Strings.UiCulture;
+        _language = settings.LoadLanguage();
+        Strings.UiCulture = Localization.Localization.Resolve(_language, _systemCulture);
+        _windows = new TrayWindows(
+            productName,
+            reducedMotion,
+            () => _ = ExecuteAsync(new MenuEntry(TrayMenuIds.CancelRun, string.Empty, true, MenuAction.CancelRun)),
+            () => _ = ExecuteAsync(new MenuEntry(TrayMenuIds.OpenConsole, string.Empty, true, MenuAction.OpenConsole)),
+            ChangeLanguage);
         Icon = new TrayIcon { IsVisible = true };
         _animation.Tick += (_, _) =>
         {
             _frame = (_frame + 1) % TrayIconRenderer.RunningFrames;
             ShowIcon();
         };
-        _link.Changed += snapshot => Dispatcher.UIThread.Post(() => Apply(snapshot));
+        Icon.Clicked += (_, _) => _windows.ShowStatus();
+        _link.Changed += snapshot => Dispatcher.UIThread.Post(() =>
+        {
+            Apply(snapshot);
+            foreach (var toast in _toasts.Evaluate(snapshot.Status))
+            {
+                _windows.Toast(toast);
+            }
+        });
         Apply(_snapshot);
     }
 
@@ -59,6 +84,7 @@ internal sealed class TrayController : IDisposable
     {
         _lifetime.Cancel();
         _animation.Stop();
+        _windows.Dispose();
         Icon.IsVisible = false;
         Icon.Dispose();
         _lifetime.Dispose();
@@ -89,6 +115,7 @@ internal sealed class TrayController : IDisposable
             _animation.Stop();
         }
 
+        _windows.Update(StatusWindowModel.Build(assessment, snapshot.Status, _notice), _language);
         Icon.ToolTipText = TooltipFormatter.Format(_productName, assessment, snapshot.Status);
         Icon.Menu = ToNative(TrayMenuModel.Build(new TrayMenuContext(assessment, snapshot.Status, snapshot.LogPath, _notice, _productName)));
     }
@@ -143,6 +170,9 @@ internal sealed class TrayController : IDisposable
                 case MenuAction.RunJob when entry.JobId is { } jobId:
                     await _client.RunJobNowAsync(jobId, _lifetime.Token).ConfigureAwait(true);
                     break;
+                case MenuAction.ShowStatus:
+                    _windows.ShowStatus();
+                    break;
                 case MenuAction.CancelRun:
                     await _client.CancelRunAsync(_lifetime.Token).ConfigureAwait(true);
                     break;
@@ -176,6 +206,15 @@ internal sealed class TrayController : IDisposable
         }
 
         _link.RequestRefresh();
+        Apply(_snapshot);
+    }
+
+    /// <summary>The user picked a language in the status window: kept for the session and saved for the next ones.</summary>
+    private void ChangeLanguage(LanguageChoice choice)
+    {
+        _language = choice;
+        Strings.UiCulture = Localization.Localization.Resolve(choice, _systemCulture);
+        _settings.SaveLanguage(choice);
         Apply(_snapshot);
     }
 
