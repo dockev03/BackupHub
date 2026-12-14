@@ -7,6 +7,8 @@
   "linuxDataDir": "/var/lib/backuphub-agent",
   "windowsCompany": "BackupHub",
   "windowsProductName": "BackupHub Agent",
+  "trayName": "BackupHub",
   "trayIcon": "tray.ico",
-  "trayAccent": "#F26A2E"
+  "trayAccent": "#F26A2E",
+  "msiUpgradeCode": "E3F571B7-5FB6-4C98-AA14-B33F6489F9AE"
 }

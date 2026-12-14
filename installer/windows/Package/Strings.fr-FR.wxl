@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer, French. The product is always named through [ProductName] (white label, W04). -->
+<WixLocalization Culture="fr-FR" Codepage="1252" Language="1036" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Downgrade" Value="Une version plus récente de [ProductName] est déjà installée." />
+  <String Id="ConfigureFailed" Value="La configuration ou l'enrôlement de l'agent a échoué. Rien n'a été installé. Détails :" />
+
+  <String Id="ServerDlg_Title" Value="Installation de [ProductName]" />
+  <String Id="ServerDlg_Heading" Value="Connexion au serveur" />
+  <String Id="ServerDlg_Description" Value="Valeurs données par la console, assistant « Ajouter un agent »." />
+  <String Id="ServerDlg_Server" Value="Adresse du canal agents (exemple : https://192.168.1.10:9443)" />
+  <String Id="ServerDlg_Fingerprint" Value="Empreinte de la CA (SHA-256)" />
+  <String Id="ServerDlg_Token" Value="Jeton d'enrôlement (usage unique)" />
+  <String Id="ServerDlg_Roots" Value="Dossiers que le serveur peut parcourir et sauvegarder (un par ligne)" />
+  <String Id="ServerDlg_Hint" Value="Pour une mise à jour, laissez les champs vides : la configuration et l'identité de l'agent sont conservées." />
+
+  <String Id="RemoveDataDlg_Title" Value="Désinstallation de [ProductName]" />
+  <String Id="RemoveDataDlg_Heading" Value="Configuration et identité de l'agent" />
+  <String Id="RemoveDataDlg_Description" Value="Le service et les programmes sont supprimés." />
+  <String Id="RemoveDataDlg_Checkbox" Value="Supprimer aussi la configuration, l'identité et les données locales de l'agent" />
+  <String Id="RemoveDataDlg_Explanation" Value="Case décochée : une réinstallation retrouve la même configuration sans nouvel enrôlement. Case cochée : il faudra un nouveau jeton d'enrôlement. Les sauvegardes déjà faites ne sont jamais touchées." />
+</WixLocalization>

@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    The Windows installer (09c) is built on Windows only (WiX needs msi.dll): it stays out of BackupHub.sln and does
+    not inherit the settings of the solution (net10.0, invariant globalization). Same strictness for the C# code.
+  -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <!-- Reproducible restores; lock files are also read by the Trivy dependency scan. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+  </PropertyGroup>
+</Project>

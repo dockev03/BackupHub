@@ -1,0 +1,16 @@
+<Project>
+  <!--
+    WiX Toolset 5.0.2: MS-RL only. From v6 the binaries of WiX come with the Open Source Maintenance Fee EULA, which a
+    white-label owner with revenue would have to accept: v5 keeps the build free of it (09c). The MSI produced
+    normally falls outside the scope of the MS-RL; the custom action runtime (DTF) it embeds is MS-RL, distributable.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Standard dialogs of the interactive installation and the maintenance (remove) dialog. MS-RL. -->
+    <PackageVersion Include="WixToolset.UI.wixext" Version="5.0.2" />
+    <!-- Managed custom action: the enrollment token reaches the agent on its standard input only. MS-RL. -->
+    <PackageVersion Include="WixToolset.Dtf.CustomAction" Version="5.0.2" />
+  </ItemGroup>
+</Project>

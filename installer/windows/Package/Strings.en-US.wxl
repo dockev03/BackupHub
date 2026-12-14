@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the installer, English. The product is always named through [ProductName] (white label, W04). -->
+<WixLocalization Culture="en-US" Codepage="1252" Language="1033" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Downgrade" Value="A newer version of [ProductName] is already installed." />
+  <String Id="ConfigureFailed" Value="The configuration or the enrollment of the agent failed. Nothing was installed. Details:" />
+
+  <String Id="ServerDlg_Title" Value="[ProductName] Setup" />
+  <String Id="ServerDlg_Heading" Value="Server connection" />
+  <String Id="ServerDlg_Description" Value="Values given by the console, wizard &quot;Add an agent&quot;." />
+  <String Id="ServerDlg_Server" Value="Address of the agents channel (for example https://192.168.1.10:9443)" />
+  <String Id="ServerDlg_Fingerprint" Value="CA fingerprint (SHA-256)" />
+  <String Id="ServerDlg_Token" Value="Enrollment token (single use)" />
+  <String Id="ServerDlg_Roots" Value="Folders the server may browse and back up (one per line)" />
+  <String Id="ServerDlg_Hint" Value="For an update, leave the fields empty: the configuration and the identity of the agent are kept." />
+
+  <String Id="RemoveDataDlg_Title" Value="[ProductName] Setup" />
+  <String Id="RemoveDataDlg_Heading" Value="Configuration and identity of the agent" />
+  <String Id="RemoveDataDlg_Description" Value="The service and the programs are removed." />
+  <String Id="RemoveDataDlg_Checkbox" Value="Also delete the configuration, the identity and the local data of the agent" />
+  <String Id="RemoveDataDlg_Explanation" Value="Unchecked: a reinstallation finds the same configuration, without a new enrollment. Checked: a new enrollment token will be needed. The backups already made are never touched." />
+</WixLocalization>
