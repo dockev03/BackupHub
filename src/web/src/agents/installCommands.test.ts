@@ -46,28 +46,37 @@ describe('buildInstallCommand', () => {
     expect(hostile).toContain("--allowed-root '/with space'")
   })
 
-  it('builds the Windows commands with the token in the environment of the session', () => {
+  it('builds the silent msiexec command of the Windows MSI', () => {
     const command = buildInstallCommand({
       ...linux,
       platform: 'windows',
       host: 'backup.example.org',
-      allowedRoots: ['D:\\Data', "C:\\Users\\O'Neil\\Documents"],
+      allowedRoots: ['D:\\Data', "C:\\Users\\O'Neil\\My Documents"],
     })
-    expect(command?.split('\n')).toEqual([
-      'Expand-Archive .\\<archive>.zip -DestinationPath .',
-      'cd .\\<archive>',
-      'Unblock-File .\\install.ps1',
-      `$env:AGENT_ENROLL_TOKEN = '${token}'`,
-      `.\\install.ps1 -Server https://backup.example.org:9443 -CaFingerprint ${fingerprint} -AllowedRoot 'D:\\Data','C:\\Users\\O''Neil\\Documents'`,
-    ])
-    expect(command).not.toContain('-Token')
+    expect(command).toBe(
+      `msiexec /i "<package>.msi" /qn SERVER_URL=https://backup.example.org:9443 CA_FINGERPRINT=${fingerprint} ` +
+        `ALLOWED_ROOTS="D:\\Data|C:\\Users\\O'Neil\\My Documents" ENROLL_TOKEN=${token} /l*v install.log`,
+    )
+    // The token is the hidden ENROLL_TOKEN property, once, and never an environment variable of a script.
+    expect(command?.split(token)).toHaveLength(2)
+    expect(command).not.toContain('AGENT_ENROLL_TOKEN')
+    expect(command).not.toContain('install.ps1')
   })
 
   it('leaves out the roots when there are none', () => {
     expect(buildInstallCommand({ ...linux, allowedRoots: [] })).not.toContain('--allowed-root')
     expect(buildInstallCommand({ ...linux, platform: 'windows', allowedRoots: [] })).not.toContain(
-      '-AllowedRoot',
+      'ALLOWED_ROOTS',
     )
+  })
+
+  it.each([
+    ['a quote', 'D:\\Data" ENROLL_TOKEN=x'],
+    ['the separator of the roots', 'D:\\a|b'],
+    ['a variable of the command prompt', 'D:\\%PATH%'],
+  ])('refuses a Windows root with %s', (_name, root) => {
+    expect(buildInstallCommand({ ...linux, platform: 'windows', allowedRoots: [root] })).toBeUndefined()
+    expect(buildInstallCommand({ ...linux, allowedRoots: [root.replaceAll('\\', '/')] })).toBeDefined()
   })
 
   it.each([

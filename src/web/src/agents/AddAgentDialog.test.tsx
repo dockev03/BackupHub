@@ -52,7 +52,7 @@ describe('Add an agent wizard', () => {
     expect(dialog.getByText("En attente de l'agent…")).toBeInTheDocument()
   })
 
-  it('switches to the Windows command', async () => {
+  it('switches to the msiexec command of the Windows MSI', async () => {
     const user = userEvent.setup()
     renderApp('/agents')
     const dialog = within(await openWizard(user))
@@ -63,9 +63,12 @@ describe('Add an agent wizard', () => {
     await user.click(dialog.getByRole('tab', { name: 'Windows' }))
 
     const command = dialog.getByTestId('install-command').textContent
-    expect(command).toContain(`$env:AGENT_ENROLL_TOKEN = '${token}'`)
-    expect(command).toContain("-AllowedRoot 'D:\\Data'")
+    expect(command).toMatch(/^msiexec \/i "<package>\.msi" \/qn /)
+    expect(command).toContain(`ENROLL_TOKEN=${token}`)
+    expect(command).toContain('ALLOWED_ROOTS="D:\\Data"')
     expect(command).not.toContain('printf')
+    expect(dialog.getByText(/invite de commandes administrateur/)).toBeInTheDocument()
+    expect(dialog.getByText(/jamais écrit dans le journal d'installation/)).toBeInTheDocument()
   })
 
   it('refuses a host that is not a name or an address, and creates nothing', async () => {
