@@ -11,6 +11,7 @@ using BackupHub.Domain.Maintenance;
 using BackupHub.Domain.Notifications;
 using BackupHub.Domain.Restores;
 using BackupHub.Domain.Tenants;
+using BackupHub.Domain.Updates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Identity;
 using BackupHub.Infrastructure.Jobs;
@@ -77,6 +78,10 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<DatabaseRestore> DatabaseRestores => Set<DatabaseRestore>();
 
     public DbSet<FileRestore> FileRestores => Set<FileRestore>();
+
+    public DbSet<AgentUpdatePackage> AgentUpdatePackages => Set<AgentUpdatePackage>();
+
+    public DbSet<AgentUpdate> AgentUpdates => Set<AgentUpdate>();
 
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
@@ -422,6 +427,43 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // The sweep of lost restores reads the pending and running ones only.
             restore.HasIndex(r => new { r.Status, r.LastSeenAt });
             restore.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentUpdatePackage>(package =>
+        {
+            package.ToTable("AgentUpdatePackages");
+            package.HasKey(p => p.Id);
+            package.Property(p => p.Id).ValueGeneratedNever();
+            package.Property(p => p.Product).HasMaxLength(AgentUpdatePackage.ProductMaxLength);
+            package.Property(p => p.Version).HasMaxLength(AgentUpdate.VersionMaxLength);
+            package.Property(p => p.Rid).HasMaxLength(16);
+            package.Property(p => p.Sha256).HasMaxLength(64);
+            package.Property(p => p.Signature).HasMaxLength(AgentUpdatePackage.SignatureMaxLength);
+            package.HasOne<Tenant>().WithMany().HasForeignKey(p => p.TenantId).OnDelete(DeleteBehavior.Restrict);
+            package.HasIndex(p => new { p.TenantId, p.Product, p.Version, p.Rid }).IsUnique();
+            package.HasQueryFilter(p => p.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentUpdate>(update =>
+        {
+            update.ToTable("AgentUpdates");
+            update.HasKey(u => u.Id);
+            // Chosen by the server and echoed by the agent.
+            update.Property(u => u.Id).ValueGeneratedNever();
+            update.Property(u => u.FromVersion).HasMaxLength(AgentUpdate.VersionMaxLength);
+            update.Property(u => u.ToVersion).HasMaxLength(AgentUpdate.VersionMaxLength);
+            update.Property(u => u.Status).HasConversion<string>().HasMaxLength(16);
+            update.Property(u => u.Reason).HasMaxLength(AgentUpdate.ReasonMaxLength);
+            update.Ignore(u => u.IsFinished);
+            // No key to the package: the history stays when it is deleted. Agents are never deleted.
+            update.HasOne<Agent>().WithMany().HasForeignKey(u => u.AgentId).OnDelete(DeleteBehavior.Restrict);
+            update.HasOne<Tenant>().WithMany().HasForeignKey(u => u.TenantId).OnDelete(DeleteBehavior.Restrict);
+            update.HasIndex(u => new { u.TenantId, u.RequestedAt });
+            update.HasIndex(u => new { u.AgentId, u.RequestedAt });
+            update.HasIndex(u => u.PackageId);
+            // The sweep reads the updates in progress only.
+            update.HasIndex(u => new { u.Status, u.LastSeenAt });
+            update.HasQueryFilter(u => u.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EmailSettings>(email =>

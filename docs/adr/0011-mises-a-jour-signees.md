@@ -21,6 +21,14 @@ Mettre à jour les agents depuis l'UI (F41) revient à permettre au serveur de f
 - **Clés dans `agent-brand.json`** (`updatePublicKey`, `updatePublicKeyNext` pour la rotation), validées par le build et embarquées en métadonnées de l'assembly. Un agent sans clé refuse toute mise à jour : c'est le cas de la marque par défaut jusqu'à sa première release signée.
 - **Implémentation** : BouncyCastle.Cryptography (MIT) dans l'agent pour Ed25519 et BLAKE2b, absents de .NET 10. Le binaire de l'agent grossit de quelques Mo (il n'est pas élagué).
 
+### Précisions (10b-2, 2026-12-14)
+
+- **Pas d'URL** : le paquet est stocké par le serveur et téléchargé par l'agent sur son canal mTLS (`DownloadUpdate`), seulement pour sa propre mise à jour en attente. L'agent n'a besoin d'aucun accès réseau supplémentaire et le serveur ne peut pas lui faire télécharger autre chose.
+- **Paquet Linux = l'exécutable single-file lui-même**, remplacé par renommage atomique ; paquet Windows = le MSI de l'agent, installé par `msiexec` en silence.
+- **La garde** : une copie de l'exécutable en cours, lancée hors du service (`systemd-run` sous Linux, processus détaché sous Windows), installe, attend la validation et remet cette même copie en cas d'échec. La validation est écrite par la nouvelle version dans `update-state.json` à son premier `Welcome` ; le serveur la déduit aussi de la version annoncée dans `Hello`. Délai de retour arrière : `updates.rollbackAfterMinutes` (10 min, de 2 à 60).
+- **Écart Windows assumé** : le retour arrière remet l'exécutable de l'agent sans désinstaller le MSI ; la base MSI affiche la nouvelle version jusqu'à la prochaine mise à jour ou réparation.
+- **Mise à jour activée par défaut** (`allowRemoteUpdate` vrai) : seul un paquet signé par la clé hors ligne de la marque peut s'installer, et un agent sans clé refuse tout.
+
 ## Conséquences
 
 - Compromettre le serveur ne suffit pas à distribuer un binaire.

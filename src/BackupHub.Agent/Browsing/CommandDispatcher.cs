@@ -14,7 +14,7 @@ namespace BackupHub.Agent.Browsing;
 /// but <c>ListDirectory</c>, <c>TestDestination</c>, <c>GetRepositoryStats</c>, <c>DiscoverDocker</c>, <c>RunJobNow</c>, <c>RestoreDatabase</c>,
 /// <c>RestoreFiles</c> (07a-2), <c>CancelRun</c>, <c>SyncSchedule</c> and the snapshot readings (<c>ListSnapshots</c>, <c>ListSnapshotDirectory</c>,
 /// <c>DiffSnapshots</c>, 07a-1) and the maintenance operations (<c>CheckRepository</c>, <c>VerifyRestore</c>,
-/// <c>ForgetSnapshots</c>, 07b) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
+/// <c>ForgetSnapshots</c>, 07b) and <c>UpdateAgent</c> (10b-2) gets <c>ERROR_UNSUPPORTED</c>. <c>DiscoverDocker</c> is refused with
 /// <c>ERROR_DISABLED</c> before anything runs unless the Docker integration is enabled locally (S10).
 /// A few requests run at once; beyond, <c>ERROR_BUSY</c>. Runs are handed to <see cref="RunCoordinator"/> and answered
 /// at once: they take none of these slots.
@@ -30,7 +30,8 @@ public sealed partial class CommandDispatcher(
     DatabaseRestorer? restorer = null,
     SnapshotReader? snapshots = null,
     FileRestorer? fileRestorer = null,
-    Maintenance.MaintenanceRunner? maintenance = null) : IDisposable
+    Maintenance.MaintenanceRunner? maintenance = null,
+    Updates.UpdateManager? updates = null) : IDisposable
 {
     public const int MaxConcurrentCommands = 4;
 
@@ -45,11 +46,21 @@ public sealed partial class CommandDispatcher(
         HandleAsync(message, secrets, jobSecrets, restoreSecrets: null, cancellationToken);
 
     /// <param name="restoreSecrets">Fetches a restore's secrets on that same channel (06b); null: restores are refused.</param>
+    public Task<CommandResponse?> HandleAsync(
+        ServerMessage message,
+        IDestinationSecretsClient secrets,
+        IJobSecretsClient jobSecrets,
+        IRestoreSecretsClient? restoreSecrets,
+        CancellationToken cancellationToken) =>
+        HandleAsync(message, secrets, jobSecrets, restoreSecrets, packages: null, cancellationToken);
+
+    /// <param name="packages">Downloads an update's package on that same channel (10b-2); null: updates are refused.</param>
     public async Task<CommandResponse?> HandleAsync(
         ServerMessage message,
         IDestinationSecretsClient secrets,
         IJobSecretsClient jobSecrets,
         IRestoreSecretsClient? restoreSecrets,
+        Updates.IUpdatePackageSource? packages,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
@@ -81,6 +92,8 @@ public sealed partial class CommandDispatcher(
             case ServerMessage.PayloadOneofCase.VerifyRestore:
             case ServerMessage.PayloadOneofCase.ForgetSnapshots:
                 return StartMaintenance(response, message, jobSecrets);
+            case ServerMessage.PayloadOneofCase.UpdateAgent:
+                return StartUpdate(response, message.UpdateAgent, packages);
             case ServerMessage.PayloadOneofCase.DiscoverDocker when !docker.Enabled:
                 LogDockerDisabled(logger);
                 return Fail(response, ResponseStatus.ErrorDisabled, "The Docker integration is disabled in the agent's configuration.");
@@ -334,6 +347,39 @@ public sealed partial class CommandDispatcher(
 
         response.Status = ResponseStatus.Ok;
         response.RunAccepted = new RunAccepted { RunId = operationId.ToString("D") };
+        return response;
+    }
+
+    /// <summary>
+    /// An update (10b-2) holds the run slot: answered with <c>Ack</c> once started, then by <c>UpdateEvent</c> messages.
+    /// Refused at once when the local configuration does not allow it (<c>ERROR_DISABLED</c>), when the platform has no
+    /// remote update (<c>ERROR_UNSUPPORTED</c>) or while anything else is in progress (<c>ERROR_BUSY</c>).
+    /// </summary>
+    private CommandResponse StartUpdate(CommandResponse response, UpdateAgent message, Updates.IUpdatePackageSource? packages)
+    {
+        if (updates is null || packages is null)
+        {
+            return Fail(response, ResponseStatus.ErrorUnsupported, "Updates are not available on this agent.");
+        }
+
+        if (Updates.UpdateRequest.TryCreate(message, out var error) is not { } request)
+        {
+            LogRestoreInvalid(logger, error);
+            return Fail(response, ResponseStatus.ErrorInvalid, error);
+        }
+
+        switch (updates.TryStart(request, packages))
+        {
+            case Updates.UpdateStart.Disabled:
+                return Fail(response, ResponseStatus.ErrorDisabled, "Remote updates are disabled on this agent: set updates.allowRemoteUpdate in agent.json.");
+            case Updates.UpdateStart.Unsupported:
+                return Fail(response, ResponseStatus.ErrorUnsupported, "Remote updates are not supported on this machine.");
+            case Updates.UpdateStart.Busy:
+                return Fail(response, ResponseStatus.ErrorBusy, "A run, an operation or an update is in progress on this agent.");
+        }
+
+        response.Status = ResponseStatus.Ok;
+        response.Ack = new Ack();
         return response;
     }
 

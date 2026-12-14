@@ -8,12 +8,14 @@ using BackupHub.Application.Jobs;
 using BackupHub.Application.Maintenance;
 using BackupHub.Application.Restores;
 using BackupHub.Application.Tenants;
+using BackupHub.Application.Updates;
 using BackupHub.Contracts;
 using BackupHub.Contracts.V1;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Jobs;
 using BackupHub.Domain.Restores;
+using BackupHub.Domain.Updates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Destinations;
 using Google.Protobuf;
@@ -32,6 +34,7 @@ namespace BackupHub.Server.Agents;
 /// <c>AgentGateway.RenewCertificate</c>: a new certificate for a new key, within the renewal window.
 /// <c>AgentGateway.GetDestinationSecrets</c>: a destination's rclone configuration, once, for the test waiting for it (S5).
 /// <c>AgentGateway.GetJobSecrets</c>: what restic needs to run a job of this agent (S5).
+/// <c>AgentGateway.DownloadUpdate</c>: the package of an update of this agent in progress (10b-2, S11).
 /// </summary>
 internal sealed partial class AgentGatewayGrpcService(
     IAgentPresence presence,
@@ -49,6 +52,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IDatabaseRestores restores,
     IFileRestores fileRestores,
     IMaintenance maintenance,
+    IAgentUpdates updates,
     IOptions<AgentsOptions> options,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
@@ -58,6 +62,9 @@ internal sealed partial class AgentGatewayGrpcService(
     internal const string SilentMessage = "No message within the offline delay.";
     private const int RunIdMaxLength = AgentCommandMapping.RunIdMaxLength;
     private const int ScheduleRevisionMaxLength = 64;
+
+    /// <summary>Size of the chunks of <c>DownloadUpdate</c> (PROTOCOL.md: 1 MiB at most).</summary>
+    internal const int UpdateChunkBytes = 1024 * 1024;
 
     /// <summary>When the agent ends the stream, how long a request being written has to finish (05a-2).</summary>
     private static readonly TimeSpan PumpDrainTimeout = TimeSpan.FromSeconds(5);
@@ -86,6 +93,8 @@ internal sealed partial class AgentGatewayGrpcService(
         await HandleHelloAsync(agentId, hello, cancellationToken);
         // The agent uses this certificate: its predecessor (renewal) or an unused successor is revoked.
         await renewal.RetireOthersAsync(agentId, Thumbprint(certificate), cancellationToken);
+        // An agent back with the version of its update in progress: the update worked (10b-2).
+        await updates.ObserveVersionAsync(agentId, hello.Info.AgentVersion, cancellationToken);
 
         using var connection = connectedAgents.Register(agentId, owner.TenantId);
         // A revocation writes the database before closing the stream: if it ran between Hello and Register, the
@@ -161,6 +170,9 @@ internal sealed partial class AgentGatewayGrpcService(
                             break;
                         case AgentMessage.PayloadOneofCase.JobEvent:
                             await HandleJobEventAsync(owner.TenantId, agentId, message.JobEvent, stream.Token);
+                            break;
+                        case AgentMessage.PayloadOneofCase.UpdateEvent:
+                            await HandleUpdateEventAsync(agentId, message.UpdateEvent, stream.Token);
                             break;
                         default:
                             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected message."));
@@ -403,6 +415,53 @@ internal sealed partial class AgentGatewayGrpcService(
     }
 
     /// <summary>
+    /// The package of an update (10b-2, S11): served only to the agent named by the certificate, while its update is
+    /// pending or downloading, in chunks of 1 MiB. The agent checks it itself (signature, size, SHA-256).
+    /// </summary>
+    public override async Task DownloadUpdate(DownloadUpdateRequest request, IServerStreamWriter<UpdateChunk> responseStream, ServerCallContext context)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(responseStream);
+        ArgumentNullException.ThrowIfNull(context);
+        var (owner, _) = Authenticated(context);
+        tenantScope.Enter(owner.TenantId);
+
+        if (request.UpdateId.Length > RunIdMaxLength || !Guid.TryParse(request.UpdateId, out var updateId))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid update id."));
+        }
+
+        var package = await updates.OpenPackageAsync(owner.AgentId, updateId, context.CancellationToken);
+        if (package is null)
+        {
+            LogUpdateDownloadRefused(logger, owner.AgentId, updateId);
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "No such update waits for this agent."));
+        }
+
+        LogUpdateDownload(logger, owner.AgentId, updateId);
+        await using (package)
+        {
+            var buffer = new byte[UpdateChunkBytes];
+            while (true)
+            {
+                var filled = 0;
+                int read;
+                while (filled < buffer.Length && (read = await package.ReadAsync(buffer.AsMemory(filled), context.CancellationToken)) > 0)
+                {
+                    filled += read;
+                }
+
+                if (filled == 0)
+                {
+                    break;
+                }
+
+                await responseStream.WriteAsync(new UpdateChunk { Data = ByteString.CopyFrom(buffer, 0, filled) }, context.CancellationToken);
+            }
+        }
+    }
+
+    /// <summary>
     /// Writes the queued requests on the stream until it ends. A failed write ends the pump only: the transport is
     /// gone, the read loop ends with it, and the waiting requests fail when the connection is disposed.
     /// </summary>
@@ -523,6 +582,54 @@ internal sealed partial class AgentGatewayGrpcService(
             throw new RpcException(new Status(StatusCode.Unauthenticated, "Agent not active."));
         }
     }
+
+    /// <summary>
+    /// Moves an update of this agent on (10b-2). The update must be one of the agent named by the certificate, in its
+    /// tenant (S3, S19); a late or repeated event changes nothing. An unreadable or refused event is ignored: the stream
+    /// stays open.
+    /// </summary>
+    private async Task HandleUpdateEventAsync(Guid agentId, UpdateEvent updateEvent, CancellationToken cancellationToken)
+    {
+        if (ReadUpdateEvent(updateEvent) is not { } read)
+        {
+            LogInvalidUpdateEvent(logger, agentId);
+            return;
+        }
+
+        var outcome = await updates.RecordEventAsync(agentId, read, cancellationToken);
+        if (outcome == AgentUpdateEventOutcome.Refused)
+        {
+            LogRefusedUpdateEvent(logger, agentId, read.UpdateId);
+            return;
+        }
+
+        LogUpdateEvent(logger, agentId, read.UpdateId, read.Status, read.Reason);
+    }
+
+    internal static AgentUpdateEvent? ReadUpdateEvent(UpdateEvent updateEvent)
+    {
+        if (updateEvent.UpdateId.Length > RunIdMaxLength || !Guid.TryParse(updateEvent.UpdateId, out var updateId)
+            || updateEvent.Version.Length > AgentUpdate.VersionMaxLength || !IsReasonCode(updateEvent.Reason))
+        {
+            return null;
+        }
+
+        AgentUpdateStatus? status = updateEvent.State switch
+        {
+            UpdateState.Downloading => AgentUpdateStatus.Downloading,
+            UpdateState.Rejected => AgentUpdateStatus.Rejected,
+            UpdateState.Installing => AgentUpdateStatus.Installing,
+            UpdateState.Committed => AgentUpdateStatus.Succeeded,
+            UpdateState.RolledBack => AgentUpdateStatus.RolledBack,
+            UpdateState.Failed => AgentUpdateStatus.Failed,
+            _ => null,
+        };
+        return status is { } known ? new AgentUpdateEvent(updateId, known, updateEvent.Version, updateEvent.Reason) : null;
+    }
+
+    /// <summary>A stable code (<c>invalid_signature</c>...): lowercase letters, digits and underscores, or empty.</summary>
+    private static bool IsReasonCode(string reason) =>
+        reason.Length <= AgentUpdate.ReasonMaxLength && reason.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_');
 
     /// <summary>
     /// Records the run from the event, idempotently (PROTOCOL.md: key <c>run_id</c> + type). The job must be one of the
@@ -805,6 +912,21 @@ internal sealed partial class AgentGatewayGrpcService(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an unreadable job event: ignored, the stream stays open")]
     private static partial void LogInvalidJobEvent(ILogger logger, Guid agentId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} downloads the package of update {UpdateId}")]
+    private static partial void LogUpdateDownload(ILogger logger, Guid agentId, Guid updateId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} asked for the package of update {UpdateId}, which does not wait for it: refused")]
+    private static partial void LogUpdateDownloadRefused(ILogger logger, Guid agentId, Guid updateId);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId}, update {UpdateId}: {Status} {Reason}")]
+    private static partial void LogUpdateEvent(ILogger logger, Guid agentId, Guid updateId, AgentUpdateStatus status, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an event for update {UpdateId}, which is not its own: ignored")]
+    private static partial void LogRefusedUpdateEvent(ILogger logger, Guid agentId, Guid updateId);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Agent {AgentId} sent an unreadable update event: ignored, the stream stays open")]
+    private static partial void LogInvalidUpdateEvent(ILogger logger, Guid agentId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent {AgentId} disconnected")]
     private static partial void LogDisconnected(ILogger logger, Guid agentId);

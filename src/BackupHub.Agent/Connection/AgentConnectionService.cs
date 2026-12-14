@@ -33,6 +33,8 @@ public sealed partial class AgentConnectionService(
     CurrentJobSecretsClient currentJobSecrets,
     JobSecretCache jobSecretCache,
     ILogger<CachingJobSecretsClient> cachingLogger,
+    Updates.UpdateManager updates,
+    Updates.UpdateEventOutbox updateEvents,
     AgentExitStatus exitStatus,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
@@ -130,6 +132,8 @@ public sealed partial class AgentConnectionService(
         var terms = WelcomeValidator.Validate(await ReadWelcomeAsync(call.ResponseStream, stoppingToken), identity.AgentId);
         _backoff.Reset();
         LogConnected(logger, identity.AgentId, terms.HeartbeatInterval.TotalSeconds);
+        // The server accepted this version: an update that brought it is kept (10b-2).
+        updates.OnConnected();
 
         using var streamEnded = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
         using var writer = new SerializedStreamWriter(call.RequestStream);
@@ -137,15 +141,17 @@ public sealed partial class AgentConnectionService(
         var channelClients = new ChannelClients(
             new GrpcDestinationSecretsClient(channel),
             new CachingJobSecretsClient(streamJobSecrets, jobSecretCache, cachingLogger),
-            new GrpcRestoreSecretsClient(channel));
+            new GrpcRestoreSecretsClient(channel),
+            new Updates.GrpcUpdatePackageSource(channel));
         // The scheduler wraps it in the cache itself.
         using var scheduledSecrets = currentJobSecrets.Attach(streamJobSecrets);
         var reading = ReadAsync(call.ResponseStream, writer, channelClients, streamEnded.Token);
         var heartbeating = HeartbeatAsync(writer, terms.HeartbeatInterval, streamEnded.Token);
         var publishing = jobEvents.PumpAsync(writer.WriteAsync, streamEnded.Token);
+        var reportingUpdates = updateEvents.PumpAsync(writer.WriteAsync, streamEnded.Token);
         var renewing = RenewWhenDueAsync(channel, store, identity, terms.RenewalWindow, streamEnded.Token);
-        var first = await Task.WhenAny(reading, heartbeating, publishing, renewing);
-        if ((first == heartbeating || first == publishing) && first.IsFaulted)
+        var first = await Task.WhenAny(reading, heartbeating, publishing, reportingUpdates, renewing);
+        if ((first == heartbeating || first == publishing || first == reportingUpdates) && first.IsFaulted)
         {
             // A failed write says little: the status of the call (ABORTED, UNAUTHENTICATED...) is in the response stream.
             await Task.WhenAny(reading, Task.Delay(StatusGracePeriod, timeProvider, stoppingToken));
@@ -160,6 +166,7 @@ public sealed partial class AgentConnectionService(
 
         await heartbeating;
         await publishing;
+        await reportingUpdates;
         return await renewing;
     }
 
@@ -251,7 +258,7 @@ public sealed partial class AgentConnectionService(
     {
         try
         {
-            var response = await commands.HandleAsync(message, secrets.Destinations, secrets.Jobs, secrets.Restores, cancellationToken);
+            var response = await commands.HandleAsync(message, secrets.Destinations, secrets.Jobs, secrets.Restores, secrets.Packages, cancellationToken);
             if (response is null)
             {
                 LogIgnored(logger, message.PayloadCase);
@@ -291,7 +298,7 @@ public sealed partial class AgentConnectionService(
     }
 
     /// <summary>The secrets services on the channel of the current stream: a run keeps the one it started with.</summary>
-    private sealed record ChannelClients(IDestinationSecretsClient Destinations, IJobSecretsClient Jobs, IRestoreSecretsClient Restores);
+    private sealed record ChannelClients(IDestinationSecretsClient Destinations, IJobSecretsClient Jobs, IRestoreSecretsClient Restores, Updates.IUpdatePackageSource Packages);
 
     /// <summary>The status and its detail, never a message content (no key or certificate is ever logged).</summary>
     private static string Describe(Exception e) => e switch

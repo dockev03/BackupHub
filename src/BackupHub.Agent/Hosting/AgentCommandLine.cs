@@ -10,6 +10,12 @@ public enum AgentVerb
 
     /// <summary>Writes a first <c>agent.json</c> when there is none (the Windows installer, 09c). Takes no secret.</summary>
     Init,
+
+    /// <summary>
+    /// Started by the agent itself from the copy of its previous executable (10b-2): installs the checked update and
+    /// rolls it back if the new version does not connect in time. Does nothing without an update in progress.
+    /// </summary>
+    UpdateGuard,
 }
 
 /// <summary>What <c>init</c> writes in a new <c>agent.json</c>; the folders derive from the path of the file.</summary>
@@ -32,6 +38,7 @@ public sealed record AgentCommandLine(AgentVerb Verb, string ConfigPath, bool To
           agent [run] --config <agent.json>
           agent enroll --config <agent.json> [--token-stdin]
           agent init --config <agent.json> --server <https://host:port> --ca-fingerprint <sha256> [--allowed-root <dir>]...
+          agent update-guard --config <agent.json>   (started by the agent during an update)
 
         The enrollment token is read from the AGENT_ENROLL_TOKEN environment variable,
         or from the standard input with --token-stdin. It is never passed as an argument.
@@ -61,6 +68,9 @@ public sealed record AgentCommandLine(AgentVerb Verb, string ConfigPath, bool To
                     break;
                 case "init":
                     verb = AgentVerb.Init;
+                    break;
+                case "update-guard":
+                    verb = AgentVerb.UpdateGuard;
                     break;
                 default:
                     error = $"Unknown command '{args[0]}'.";

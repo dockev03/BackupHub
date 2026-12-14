@@ -319,4 +319,25 @@ public enum AuditAction
     /// <c>includesSecrets</c>, the counts of the differences, or <c>reason</c>.
     /// </summary>
     ConfigurationImported,
+
+    /// <summary>
+    /// An administrator uploaded a signed agent package (10b-2, F41), or was refused. <c>Target</c>: the version.
+    /// <c>Details.packageId</c>, <c>product</c>, <c>rid</c>, <c>sha256</c>, <c>sizeBytes</c>, or <c>reason</c>.
+    /// </summary>
+    AgentUpdatePackageUploaded,
+
+    /// <summary>An administrator deleted an agent package. <c>Target</c>: the version. <c>Details.packageId</c>, <c>rid</c>.</summary>
+    AgentUpdatePackageDeleted,
+
+    /// <summary>
+    /// An administrator asked an agent to update (re-authenticated by TOTP), or was refused. <c>Target</c>: the target
+    /// version. <c>Details.updateId</c>, <c>packageId</c>, <c>fromVersion</c>, or <c>reason</c>.
+    /// </summary>
+    AgentUpdateRequested,
+
+    /// <summary>
+    /// An agent update ended (succeeded, rolled back, rejected, failed). <c>Target</c>: the target version.
+    /// <c>Details.updateId</c>, <c>fromVersion</c>, <c>toVersion</c>, <c>status</c>, <c>reason</c>.
+    /// </summary>
+    AgentUpdateFinished,
 }

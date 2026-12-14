@@ -56,6 +56,11 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             failures.Add("tray.logPath must be an absolute, normalized path.");
         }
 
+        if (options.Updates.RollbackAfterMinutes is < AgentUpdateOptions.MinRollbackAfterMinutes or > AgentUpdateOptions.MaxRollbackAfterMinutes)
+        {
+            failures.Add($"updates.rollbackAfterMinutes must be between {AgentUpdateOptions.MinRollbackAfterMinutes} and {AgentUpdateOptions.MaxRollbackAfterMinutes}.");
+        }
+
         if (options.RestoreDirectory is not null && !IsAbsoluteNormalized(options.RestoreDirectory))
         {
             failures.Add("restoreDirectory must be an absolute, normalized path.");

@@ -37,6 +37,9 @@ service AgentGateway {
 
   // Configuration rclone d'une destination, pour le TestDestination en attente (phase 04).
   rpc GetDestinationSecrets (GetDestinationSecretsRequest) returns (GetDestinationSecretsResponse);
+
+  // Paquet d'une mise à jour en attente de cet agent, par morceaux de 1 Mio (10b-2).
+  rpc DownloadUpdate (DownloadUpdateRequest) returns (stream UpdateChunk);
 }
 ```
 
@@ -91,6 +94,7 @@ message AgentMessage {
     Heartbeat        heartbeat = 2;        // toutes les 30 s par défaut
     CommandResponse  response = 3;         // réponse à une requête serveur
     JobEvent         job_event = 4;        // progression / fin d'un run
+    UpdateEvent      update_event = 5;     // progression / fin d'une mise à jour (10b-2)
   }
 }
 
@@ -564,6 +568,46 @@ message ForgetSnapshots {
   - Codes : `repository_not_initialized`, `repository_without_job`, `operation_in_progress`, `agent_offline`, `run_in_progress`, `snapshot_too_recent`, `snapshot_unknown`, `not_cancellable` (409), `invalid_code` (400), `locked_out` (403), `agent_error` (502). Ressource d'un autre tenant : 404.
 - **Audit** : `IntegrityCheckRequested`, `IntegrityCheckFinished` (échec si endommagé), `IntegritySettingsChanged`, `RestoreTestRequested`, `RestoreTestFinished` (échec si le test ne passe pas), `RestoreTestSettingsChanged`, `MaintenanceCancelRequested`, `SnapshotDeletionRequested` (acceptée ou refusée, motif, nombre de snapshots), `SnapshotDeletionCancelled`, `SnapshotDeletionSent`, `SnapshotDeletionFinished`, `ProtectionSettingsChanged` (`unlock=true` sous les défauts). Jamais un code, un chemin restauré ni un secret.
 
+### Mise à jour de l'agent (`UpdateAgent`, `DownloadUpdate`, `UpdateEvent`, 10b-2, F41, S11)
+
+```proto
+// ServerMessage.update_agent = 19
+message UpdateAgent {
+  string update_id = 1;                 // UUID choisi par le serveur, repris par chaque UpdateEvent
+  string version = 2;                   // X.Y.Z annoncée ; le commentaire signé fait foi
+  uint64 size_bytes = 3;                // taille exacte du paquet, 512 Mio au plus
+  string sha256 = 4;                    // 64 chiffres hexadécimaux
+  string signature = 5;                 // fichier .minisig, 2 048 caractères au plus
+}
+
+// AgentMessage.update_event = 5, sans identifiant de corrélation
+message UpdateEvent {
+  string update_id = 1;
+  UpdateState state = 2;                // DOWNLOADING, REJECTED, INSTALLING, COMMITTED, ROLLED_BACK, FAILED
+  string version = 3;                   // version de l'agent qui envoie l'événement
+  string reason = 4;                    // code stable (minuscules, chiffres, _), vide sinon
+  int64 timestamp_unix_ms = 5;
+}
+
+message DownloadUpdateRequest { string update_id = 1; }
+message UpdateChunk { bytes data = 1; } // 1 Mio au plus ; le flux se termine après le dernier octet
+```
+
+- **Aucune URL, aucune commande** : le serveur désigne une mise à jour, l'agent télécharge le paquet par `DownloadUpdate` sur son propre canal mTLS. Le serveur ne sert le paquet qu'à l'agent nommé par le certificat, tant que sa mise à jour est `pending` ou `downloading` (sinon `PERMISSION_DENIED`, identifiant malformé : `INVALID_ARGUMENT`).
+- **Réponse immédiate** : `Ack`, ou `ERROR_INVALID` (champs malformés), `ERROR_DISABLED` (`updates.allowRemoteUpdate` à `false` dans `agent.json`), `ERROR_BUSY` (un run, une restauration ou une autre mise à jour occupe le créneau unique, réservé ensuite jusqu'à la fin), `ERROR_UNSUPPORTED` (plateforme non prise en charge, agent Linux hors systemd, agent trop ancien).
+- **Contrôles de l'agent** avant toute installation : taille reçue égale à `size_bytes` (et 512 Mio au plus), puis `UpdatePackageVerifier` (10b-1 : clé embarquée, signature, produit, plateforme, version plus récente sauf `allowDowngrade`, SHA-256), puis version signée égale à `version`, puis en-tête du fichier (ELF sous Linux, MSI sous Windows). Le paquet est écrit dans `<dataDirectory>/updates/package` (`0600`).
+- **Installation par la garde** : l'agent copie son propre exécutable dans `<dataDirectory>/updates/guard/`, écrit `update-state.json` (phase `Installing`), envoie `INSTALLING` et lance cette copie (`update-guard --config <agent.json>`) hors de son service : `systemd-run --collect` (unité transitoire) sous Linux, processus détaché sous Windows. La garde remplace l'exécutable (Linux : copie `0755` puis renommage atomique, `systemctl restart --no-block`) ou lance `msiexec /i <paquet> /qn /norestart` (Windows, codes 0 et 3010) puis redémarre le service.
+- **Validation** : le nouvel agent, à son premier `Welcome`, lit le journal et, s'il porte sa version, passe en `Committed` et envoie `COMMITTED`. Le serveur déduit aussi la réussite d'un `Hello` portant la version cible.
+- **Retour arrière** : sans validation sous `updates.rollbackAfterMinutes` (10 min par défaut, de 2 à 60), ou si l'installation échoue, la garde écrit `RolledBack` dans le journal, remet l'exécutable précédent (sa propre copie) et redémarre le service ; l'ancienne version envoie alors `ROLLED_BACK` (raison `no_reconnection` ou `install_failed`). Sous Windows, seul l'exécutable de l'agent est remis : la base MSI garde la nouvelle version (une réparation ou une nouvelle mise à jour la corrige).
+- **Codes de raison** : `download_failed` (`FAILED`), `size_mismatch`, `unexpected_format`, `version_mismatch` et les codes du vérificateur (`unknown_key`, `invalid_signature`, `wrong_product`, `wrong_platform`, `not_newer`, `checksum_mismatch`...) (`REJECTED`), `guard_failed`, `agent_error` (`FAILED`), `install_failed`, `no_reconnection`, `rollback_failed` (`ROLLED_BACK`) ; côté serveur `timed_out` (aucune nouvelle pendant `BackupHub:Updates:StaleAfter`, 2 h par défaut) et les refus de l'agent (`agent_offline`, `run_in_progress`, `update_disabled`, `agent_cannot_update`...).
+- **Serveur** : un événement d'un autre agent ou d'une mise à jour inconnue est ignoré, le flux reste ouvert ; un état final ne change plus et un état ne recule jamais. Les paquets sont rangés dans `<DataDirectory>/updates/<tenant>/<id>` (`BackupHub:Updates:PackageDirectory`), propriétaire seul.
+- **API** :
+  - `POST /api/v1/agent-updates/packages` (administrateur) : corps `application/octet-stream` (le paquet), en-tête `X-Package-Signature` = fichier `.minisig` en base64. Le serveur lit seulement la forme du commentaire signé (`product`, `version`, `rid` connu) et calcule la SHA-256 ; il ne vérifie pas la signature (l'agent seul le fait). `201` avec `{ id, product, version, rid, sizeBytes, sha256, uploadedBy, uploadedAt }` ; `400 invalid_signature`, `400 invalid_size`, `409 package_exists`, `413 package_too_large`.
+  - `GET /api/v1/agent-updates/packages` (lecteurs) ; `DELETE /api/v1/agent-updates/packages/{id}` (administrateur) : `204`, ou `409 package_in_use` pendant une mise à jour vers ce paquet.
+  - `POST /api/v1/agents/{id}/update` (administrateur) `{ packageId, code }` : code TOTP obligatoire (absent : 400 ; faux : `400 invalid_code`, compté pour le verrouillage, `403 locked_out` sinon). `202` avec la mise à jour et `Location`. Refus : `404` (agent), `404 package_not_found`, `409 agent_revoked`, `409 package_wrong_platform`, `409 update_in_progress`, `409 agent_offline`, `409 run_in_progress`, `409 update_disabled`, `409 agent_cannot_update`, `504 agent_timeout`, `502 agent_error`. Une mise à jour refusée par l'agent ou hors ligne est gardée `failed` avec sa raison.
+  - `GET /api/v1/agent-updates?agentId=&limit=` (1 à 200, 50 par défaut) et `GET /api/v1/agent-updates/{id}` (lecteurs) : `{ id, agentId, packageId, fromVersion, toVersion, status, reason, requestedBy, requestedAt, lastSeenAt, finishedAt }`, `status` = `pending`, `downloading`, `installing`, `succeeded`, `rolledBack`, `rejected` ou `failed`.
+- **Audit** : `AgentUpdatePackageUploaded` (acceptée ou refusée, produit, plateforme, SHA-256, taille), `AgentUpdatePackageDeleted`, `AgentUpdateRequested` (acceptée ou refusée, motif ; jamais le code), `AgentUpdateFinished` (statut, raison, versions).
+
 ### Envoi et corrélation côté serveur
 
 Implémentation de référence : `ConnectedAgents` (Infrastructure) et `AgentGatewayGrpcService` (Server), depuis la sous-étape 03b.
@@ -760,6 +804,9 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Message d'erreur d'un run (`error_message`) | 1 024 caractères, sortie de hook comprise |
 | Restauration de fichiers (`RestoreFiles`) | 100 chemins au plus ; vérification du snapshot comme une lecture (4 min 30 s) ; `restic restore` sans délai maximal, arrêtable par `CancelRun` |
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
+| Paquet de mise à jour (`UpdateAgent`) | 512 Mio au plus ; `DownloadUpdate` par morceaux de 1 Mio, 30 min au plus côté agent |
+| Retour arrière d'une mise à jour | sans validation sous `updates.rollbackAfterMinutes` (10 min, de 2 à 60) ; journal relu toutes les 5 s par la garde |
+| Mise à jour sans nouvelles (`timed_out`) | 2 h (`BackupHub:Updates:StaleAfter`, de 1 h 10 à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
 
@@ -821,6 +868,6 @@ message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 | `RestoreFiles` | 07 | Fait en 07a-2 : restauration vers un sous-dossier neuf de `restoreDirectory`, même agent ou autre agent (F21, F25) |
 | `CheckRepository` | 07 | `restic check --read-data-subset` (F20) |
 | `VerifyRestore` | 07 | Test de restauration automatique (F23) |
-| `UpdateAgent` | 10 | URL + signature d'un paquet de mise à jour (F41) |
+| `UpdateAgent` | 10 | Fait en 10b-2 : voir « Mise à jour de l'agent » (aucune URL, aucune commande) |
 
 `JobDefinition` gagne aussi `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows, 09a : une sauvegarde lancée depuis le client de la machine, signalée comme un run planifié, sans commande du serveur ; le serveur l'audite à la réception de `STARTED`), `RESTORE_TEST` et `INTEGRITY_CHECK`. Le canal local agent <-> client n'est pas du gRPC : voir `WINDOWS-CLIENT.md`.

@@ -38,6 +38,25 @@ public sealed class AgentOptions
 
     /// <summary>What the tray client of the machine may ask of the agent (09a). It can never change this file.</summary>
     public AgentTrayOptions Tray { get; } = new();
+
+    /// <summary>Remote updates of the agent (F41, SECURITY.md S11): the server can neither enable nor widen them.</summary>
+    public AgentUpdateOptions Updates { get; } = new();
+}
+
+/// <summary>Local switches of the remote updates (<c>updates</c> in agent.json, 10b-2).</summary>
+public sealed class AgentUpdateOptions
+{
+    public const int MinRollbackAfterMinutes = 2;
+    public const int MaxRollbackAfterMinutes = 60;
+
+    /// <summary>Accepts <c>UpdateAgent</c>; false: refused with <c>ERROR_DISABLED</c> before anything is downloaded.</summary>
+    public bool AllowRemoteUpdate { get; set; } = true;
+
+    /// <summary>Accepts a signed package whose version is not newer than the running one.</summary>
+    public bool AllowDowngrade { get; set; }
+
+    /// <summary>The new version must connect to the server within this delay, or the previous one is put back.</summary>
+    public int RollbackAfterMinutes { get; set; } = 10;
 }
 
 /// <summary>Who may start or stop a backup from the tray client (<c>tray.allowRunNow</c>).</summary>

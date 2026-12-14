@@ -474,7 +474,11 @@
       "JobTemplateApplied": "Modèle de job appliqué",
       "ConfigurationExported": "Configuration exportée",
       "ConfigurationImportPreviewed": "Aperçu d'import de configuration",
-      "ConfigurationImported": "Configuration importée"
+      "ConfigurationImported": "Configuration importée",
+      "AgentUpdatePackageUploaded": "Paquet d'agent envoyé",
+      "AgentUpdatePackageDeleted": "Paquet d'agent supprimé",
+      "AgentUpdateRequested": "Mise à jour d'agent demandée",
+      "AgentUpdateFinished": "Mise à jour d'agent terminée"
     },
     "total_one": "{{count}} événement"
   },

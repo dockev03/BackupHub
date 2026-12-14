@@ -65,6 +65,29 @@ public sealed class AgentOptionsTests
         Validate(options).Succeeded.Should().BeTrue();
     }
 
+    [Fact]
+    public void TheUpdateDefaults_AllowSignedUpdates_WithARollbackAfterTenMinutes()
+    {
+        var options = Valid();
+
+        options.Updates.AllowRemoteUpdate.Should().BeTrue();
+        options.Updates.AllowDowngrade.Should().BeFalse();
+        options.Updates.RollbackAfterMinutes.Should().Be(10);
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(60, true)]
+    [InlineData(61, false)]
+    public void RollbackAfterMinutes_IsBounded(int minutes, bool valid)
+    {
+        var options = Valid();
+        options.Updates.RollbackAfterMinutes = minutes;
+
+        Validate(options).Succeeded.Should().Be(valid);
+    }
+
     [Theory]
     [InlineData("none", TrayRunPolicy.None)]
     [InlineData("admins", TrayRunPolicy.Admins)]

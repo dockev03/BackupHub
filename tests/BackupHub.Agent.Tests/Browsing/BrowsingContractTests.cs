@@ -14,7 +14,7 @@ public sealed class BrowsingContractTests
     {
         var commands = ServerMessage.Descriptor.Oneofs.Single(o => o.Name == "payload").Fields.Select(f => f.Name);
 
-        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "restore_files", "list_snapshots", "list_snapshot_directory", "diff_snapshots", "check_repository", "verify_restore", "forget_snapshots"]);
+        commands.Should().BeEquivalentTo(["welcome", "list_directory", "sync_schedule", "test_destination", "run_job_now", "cancel_run", "get_repository_stats", "discover_docker", "restore_database", "restore_files", "list_snapshots", "list_snapshot_directory", "diff_snapshots", "check_repository", "verify_restore", "forget_snapshots", "update_agent"]);
     }
 
     /// <summary>
@@ -135,6 +135,20 @@ public sealed class BrowsingContractTests
     {
         BandwidthLimit.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("default_kib_per_second", "time_zone", "windows");
         BandwidthWindow.Descriptor.Fields.InDeclarationOrder().Should().OnlyContain(f => f.FieldType == FieldType.Int32);
+    }
+
+    /// <summary>
+    /// 10b-2 (F41, S11): an update names a package by its id, size, checksum and signature; never a URL, a path or a
+    /// command. The package comes on the agent's own channel (DownloadUpdate) and the signature decides.
+    /// </summary>
+    [Fact]
+    public void UpdateAgent_CarriesNoUrlNorCommand()
+    {
+        UpdateAgent.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("update_id", "version", "size_bytes", "sha256", "signature");
+        ServerMessage.Descriptor.FindFieldByName("update_agent").FieldNumber.Should().Be(19);
+        AgentMessage.Descriptor.FindFieldByName("update_event").FieldNumber.Should().Be(5);
+        UpdateEvent.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("update_id", "state", "version", "reason", "timestamp_unix_ms");
+        DownloadUpdateRequest.Descriptor.Fields.InDeclarationOrder().Select(f => f.Name).Should().Equal("update_id");
     }
 
     /// <summary>04c-2: progress carries counters, never a file name.</summary>

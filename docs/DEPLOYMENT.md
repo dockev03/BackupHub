@@ -184,7 +184,8 @@ Prérequis sur la machine : root, `sha256sum`, `bunzip2`, `unzip`, `curl` ou `wg
   },
   "updates": {
     "allowRemoteUpdate": true,
-    "allowDowngrade": false
+    "allowDowngrade": false,
+    "rollbackAfterMinutes": 10
   }
 }
 ```
@@ -272,6 +273,14 @@ Les mises à jour à distance (F41) n'installent qu'un paquet signé par la clé
 1. `minisign -G -p <marque>.pub -s <marque>.key` : la clé secrète, protégée par mot de passe, ne quitte jamais cette machine (en garder une copie hors ligne : sa perte impose de redistribuer les agents à la main).
 2. Recopier la deuxième ligne de `<marque>.pub` (`RW...`) dans `updatePublicKey` de `branding/<marque>/agent-brand.json`, puis construire les agents. Un agent construit sans clé refuse toute mise à jour à distance (cas de la marque par défaut jusqu'à sa première release signée).
 3. Pour chaque paquet : `deploy/agent/sign-package.sh <paquet> <rid> <X.Y.Z> --brand <marque> --key <marque>.key` écrit `<paquet>.minisig` avec le commentaire de confiance `product=<serviceName> version=X.Y.Z rid=<rid>` et affiche la SHA-256 du paquet. La version est une version de release (`X.Y.Z`, sans suffixe) : l'agent refuse un paquet qui n'est pas strictement plus récent que lui, sauf `updates.allowDowngrade`.
+
+### Mise à jour à distance d'un agent
+
+1. Par l'API (`POST /api/v1/agent-updates/packages`, voir `PROTOCOL.md` ; l'écran arrive en 10b-3), envoyer le paquet et son `.minisig` : le binaire `backuphub-agent` single-file pour Linux, le MSI de l'agent pour Windows. Le serveur les garde dans `<DataDirectory>/updates` (option `BackupHub:Updates:PackageDirectory`) ; 512 Mio au plus.
+2. Demander la mise à jour d'un agent en ligne, avec un code TOTP. L'agent télécharge le paquet sur son canal mTLS, le vérifie, puis une copie de son exécutable (la garde) installe la nouvelle version et redémarre le service.
+3. Si la nouvelle version ne se reconnecte pas dans `updates.rollbackAfterMinutes` (10 min par défaut, de 2 à 60), la garde remet l'exécutable précédent et redémarre le service ; la mise à jour passe `rolledBack` avec la raison. Une mise à jour sans aucune nouvelle pendant 2 h (`BackupHub:Updates:StaleAfter`) passe `failed` (`timed_out`).
+
+Section `updates` de `agent.json` : `allowRemoteUpdate` (vrai par défaut ; faux : l'agent refuse toute mise à jour à distance), `allowDowngrade` (faux par défaut), `rollbackAfterMinutes`. Conditions : sous Linux, l'agent doit tourner sous systemd (`systemd-run` et `systemctl` présents) ; sous Windows, en service installé par le MSI. Le travail se fait dans `<dataDirectory>/updates` (supprimé après validation) et l'état dans `<dataDirectory>/update-state.json`. **Écart Windows** : le retour arrière remet seulement l'exécutable de l'agent, la base MSI affiche alors la nouvelle version ; relancer une mise à jour ou réparer avec le MSI d'origine la remet en cohérence.
 
 Rotation : générer une nouvelle paire, la déclarer dans `updatePublicKeyNext`, distribuer une version signée par l'ancienne clé, puis signer avec la nouvelle et la passer dans `updatePublicKey` (procédure complète dans `OPERATIONS.md`, 10d-2).
 

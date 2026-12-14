@@ -50,6 +50,19 @@ public sealed class CommandDispatcherTests : IDisposable
         ListDirectory = new ListDirectory { Path = path },
     };
 
+    /// <summary>10b-2: without an update manager (or a channel to download on), an update is refused before anything runs.</summary>
+    [Fact]
+    public async Task UpdateAgent_WithoutUpdates_IsUnsupported()
+    {
+        var response = await Handle(new ServerMessage
+        {
+            CorrelationId = "req-u",
+            UpdateAgent = new UpdateAgent { UpdateId = Guid.NewGuid().ToString("D"), Version = "1.0.0", SizeBytes = 1, Sha256 = new string('a', 64), Signature = "x" },
+        });
+
+        response!.Status.Should().Be(ResponseStatus.ErrorUnsupported);
+    }
+
     [Fact]
     public async Task ListDirectory_IsAnsweredWithTheSameCorrelationId()
     {

@@ -84,7 +84,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 10a-2 | Export/import chiffré de la configuration (F45) : Argon2id + AES-GCM, aperçu des différences, fusion ou remplacement | M | Fait |
 | 10a-3 | Front : modèles, page Administration > Configuration ; E2E | M | Fait (E2E écrit, à exécuter en CI) |
 | 10b-1 | Signature des paquets d'agent (Ed25519), clé publique à la construction, vérificateur dans l'agent | M | Fait |
-| 10b-2 | Commande `UpdateAgent` : téléchargement, vérification, remplacement, redémarrage, retour arrière | L | À faire |
+| 10b-2 | Commande `UpdateAgent` : téléchargement, vérification, remplacement, redémarrage, retour arrière | L | Fait |
 | 10b-3 | Déploiement par agent ou par groupe, progressif, avec état ; front ; E2E | M | À faire |
 | 10c-1 | Passkeys (WebAuthn) comme second facteur | M | À faire |
 | 10c-2 | Gestion des utilisateurs (rôles, désactivation, réinitialisation 2FA) et ré-authentification 2FA regroupée | M | À faire |

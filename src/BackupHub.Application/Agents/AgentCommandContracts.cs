@@ -106,6 +106,12 @@ public sealed record VerifyRestoreRequest(Guid TestId, Guid JobId, int SampleSiz
 /// <summary>The deletion of snapshots of a job (<c>ForgetSnapshots</c>, 07b, F26); answered by <c>RunAccepted</c> with this id.</summary>
 public sealed record ForgetSnapshotsRequest(Guid DeletionId, Guid JobId, IReadOnlyList<string> SnapshotIds, int MinimumAgeDays) : AgentRequest;
 
+/// <summary>
+/// Install a signed package on the agent (<c>UpdateAgent</c>, 10b-2, F41): no URL and no command, only what the agent
+/// needs to download the package on its own channel and check it (S11). Answered by <c>Ack</c>, then by update events.
+/// </summary>
+public sealed record UpdateAgentRequest(Guid UpdateId, string Version, long SizeBytes, string Sha256, string Signature) : AgentRequest;
+
 /// <summary>Which snapshots of a job <see cref="ListSnapshotsRequest"/> asks for (PROTOCOL.md, "Snapshots").</summary>
 public enum SnapshotKindFilter
 {
@@ -342,7 +348,7 @@ public sealed record AgentReply(
 
         return request switch
         {
-            TestDestinationRequest or CancelRunRequest or SyncScheduleRequest => Acknowledged && Directory is null,
+            TestDestinationRequest or CancelRunRequest or SyncScheduleRequest or UpdateAgentRequest => Acknowledged && Directory is null,
             ListDirectoryRequest list => !Acknowledged && Directory is { } listing
                 && string.Equals(listing.Path, list.Path, StringComparison.Ordinal)
                 && listing.Entries.Count <= MaxEntries
@@ -463,6 +469,9 @@ public interface IAgentCommands
     /// operation goes on and reports by events.
     /// </summary>
     Task<AgentCommandResult> StartMaintenanceAsync(Guid tenantId, Guid agentId, AgentRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Answered at once by the agent (<c>Ack</c> or a refusal): the update goes on and reports by events (10b-2).</summary>
+    Task<AgentCommandResult> UpdateAgentAsync(Guid tenantId, Guid agentId, UpdateAgentRequest request, CancellationToken cancellationToken);
 }
 
 /// <summary>

@@ -43,8 +43,8 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 
 ## Critères d'acceptation
 
-- [x] Un paquet de mise à jour à signature invalide est refusé par l'agent (test) (10b-1, `UpdatePackageVerifierTests` ; branché sur `UpdateAgent` en 10b-2).
-- [ ] Mise à jour d'un groupe d'agents réussie ; échec simulé avec retour automatique à la version précédente.
+- [x] Un paquet de mise à jour à signature invalide est refusé par l'agent (test) (10b-1, `UpdatePackageVerifierTests` ; branché sur `UpdateAgent` en 10b-2, `UpdateManagerTests`).
+- [ ] Mise à jour d'un groupe d'agents réussie ; échec simulé avec retour automatique à la version précédente. (10b-2 : mise à jour d'un agent et retour arrière simulé couverts par `UpdateManagerTests`, `UpdateGuardTests` et `AgentUpdateTests` ; le groupe et le déploiement progressif arrivent en 10b-3.)
 - [x] Export puis import sur une instance vierge : configuration identique (10a-2, `ConfigurationTransferTests`, tenant vierge ; écran et E2E en 10a-3).
 - [ ] Connexion par passkey fonctionnelle.
 - [ ] Un `Viewer` ne peut rien modifier (tests sur tous les endpoints mutants).
@@ -96,3 +96,12 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 - Code : `src/BackupHub.Agent/Updates` (`UpdatePublicKey`, `MinisignSignature`, `UpdateManifest`, `UpdateVersion`, `UpdateTrustAnchor`, `UpdatePackageVerifier`, `UpdateVerification`). Le vérificateur n'est encore appelé par rien : `UpdateAgent` (10b-2) le branchera avec la section `updates` de `agent.json`.
 - Tests : `UpdatePackageVerifierTests` (paquet valide, clé de rotation, vecteur de référence produit hors BouncyCastle par l'Ed25519 de référence de la RFC 8032 et le BLAKE2b de Python, paquet altéré, somme fausse ou malformée, commentaire altéré, autre clé, autre clé qui usurpe l'identifiant, ancien format, agent sans clé, produit, plateforme, versions, commentaires malformés, fichiers `.minisig` malformés, fins de ligne Windows, paquet non lu sur refus précoce, annulation, codes de raison) ; `AgentBrandTests` (marque par défaut sans clé, clés d'une marque de test embarquées, clés hostiles ou incohérentes refusées).
 - Non vérifié ici (`minisign` absent de la machine de développement) : signature d'un paquet par le vrai `minisign` via `sign-package.sh` puis vérification par l'agent. Le vecteur de référence indépendant couvre le format ; la vérification de bout en bout avec l'outil se fera en 10b-2 ou à la première release.
+
+## Notes 10b-2
+
+- Décisions validées : une seule PR pour l'agent Linux, l'agent Windows et le serveur ; pas d'URL dans `UpdateAgent` mais un RPC `DownloadUpdate` (mTLS, morceaux de 1 Mio, 512 Mio au plus) ; paquet Linux = binaire single-file, paquet Windows = MSI ; retour arrière par l'ancien binaire (la garde) après `updates.rollbackAfterMinutes` (10 min, de 2 à 60) ; validation au premier `Welcome` ; réponses `ERROR_DISABLED`, `ERROR_BUSY`, `ERROR_INVALID`, `ERROR_UNSUPPORTED` ; `AgentMessage.update_event` avec `DOWNLOADING`, `REJECTED`, `INSTALLING`, `COMMITTED`, `ROLLED_BACK`, `FAILED`. Aucun paquet ajouté.
+- Précision de mise en oeuvre : c'est la garde qui installe (et non l'agent avant de sortir) ; l'agent réserve le créneau unique des runs du téléchargement jusqu'à la fin du délai de retour arrière. Détail dans `PROTOCOL.md` (« Mise à jour de l'agent ») et ADR-0011.
+- Agent : `src/BackupHub.Agent/Updates` (`UpdateRequest`, `UpdateJournal`, `UpdatePlatform` Linux et Windows, `UpdatePackageSource`, `UpdateEventOutbox`, `UpdateManager`, `UpdateGuard`), verbe `update-guard`, section `updates.rollbackAfterMinutes`.
+- Serveur : entités `AgentUpdatePackage` et `AgentUpdate` (migration `AddAgentUpdates`, filtre de tenant), `EfAgentUpdates` (fichiers dans `<DataDirectory>/updates/<tenant>`), `DownloadUpdate` et `UpdateEvent` dans la passerelle, réussite déduite du `Hello`, expiration `timed_out` par le balayage des runs perdus, endpoints `/api/v1/agent-updates` et `POST /api/v1/agents/{id}/update` (TOTP), quatre actions d'audit (libellés FR/EN dans le front).
+- Tests : agent `UpdateRequestTests`, `UpdateManagerTests`, `UpdateGuardTests`, contrats et ligne de commande ; domaine `AgentUpdateTests` ; intégration `AgentUpdateTests` (envoi, doublon, TOTP, téléchargement réservé à l'agent concerné et par morceaux, événements, `Hello`, refus, expiration, isolation des tenants).
+- Non vérifié ici : cycle réel sous systemd et sous Windows (MSI) sur une machine ; la plateforme est simulée dans les tests (`FakeSystemCommands`). À faire à la première release signée (10d-1).
