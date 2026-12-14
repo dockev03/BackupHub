@@ -54,7 +54,7 @@ $code = Invoke-Msi @('/i', "`"$FirstMsi`"", 'SERVER_URL=https://127.0.0.1:9', "C
 Assert ($code -eq 1603) "A failed enrollment must fail the installation (1603), got $code."
 Assert (-not (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) 'The service is left after a rollback.'
 Assert (-not (Test-Path (Join-Path $dataRoot 'agent.json'))) 'agent.json is left after a failed enrollment.'
-Assert ((Get-Products).Count -eq 0) 'The product is registered after a rollback.'
+Assert (@(Get-Products).Count -eq 0) 'The product is registered after a rollback.'
 function Assert-NoTokenInLogs {
     foreach ($log in Get-ChildItem $LogDir -Filter *.log) {
         # Verbose MSI logs are UTF-16 or ANSI depending on the options: both readings are searched.
@@ -103,7 +103,7 @@ $code = Invoke-Msi @('/i', "`"$SecondMsi`"", "ENROLL_TOKEN=$token", 'SERVER_URL=
 Assert ($code -eq 0) "Upgrade failed with exit code $code."
 Assert ((Get-FileHash (Join-Path $dataRoot 'agent.json')).Hash -eq $before) 'agent.json was rewritten by the upgrade.'
 Assert (Test-Path (Join-Path $identity 'agent.crt')) 'The identity was lost by the upgrade.'
-$products = Get-Products
+$products = @(Get-Products)
 Assert ($products.Count -eq 1) "$($products.Count) products installed after the upgrade."
 Assert-NoTokenInLogs
 Write-Host "OK: upgrade to $($products[0].DisplayVersion), configuration and identity kept."
@@ -122,5 +122,5 @@ Assert ($code -eq 0) "Reinstallation on the kept configuration failed with exit 
 $code = Invoke-Msi @('/x', "`"$SecondMsi`"", 'REMOVE_DATA=1') 'purge.log'
 Assert ($code -eq 0) "Uninstallation with REMOVE_DATA=1 failed with exit code $code."
 Assert (-not (Test-Path $dataRoot)) 'REMOVE_DATA=1 must delete the configuration and the data.'
-Assert ((Get-Products).Count -eq 0) 'The product is still registered.'
+Assert (@(Get-Products).Count -eq 0) 'The product is still registered.'
 Write-Host 'OK: uninstallation (kept, then purged).'
