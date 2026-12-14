@@ -37,6 +37,11 @@ internal static class Program
                 return host.Services.GetRequiredService<AgentExitStatus>().ExitCode;
             }
 
+            if (commandLine.Verb == AgentVerb.UpdateGuard)
+            {
+                return await host.Services.GetRequiredService<Updates.UpdateGuard>().RunAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+
             return await EnrollAsync(host, commandLine).ConfigureAwait(false);
         }
         catch (OptionsValidationException e)

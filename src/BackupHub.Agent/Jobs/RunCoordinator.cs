@@ -35,6 +35,7 @@ public sealed partial class RunCoordinator(
     private readonly CancellationTokenSource _shutdown = new();
     private ActiveRun? _current;
     private bool _stopping;
+    private bool _held;
 
     /// <summary>The run in progress, for the heartbeat; null when none.</summary>
     public Guid? RunningRunId
@@ -62,7 +63,7 @@ public sealed partial class RunCoordinator(
         ArgumentNullException.ThrowIfNull(secrets);
         lock (_gate)
         {
-            if (_current is not null || _stopping)
+            if (_current is not null || _stopping || _held)
             {
                 return null;
             }
@@ -149,7 +150,7 @@ public sealed partial class RunCoordinator(
     {
         lock (_gate)
         {
-            if (_current is not null || _stopping)
+            if (_current is not null || _stopping || _held)
             {
                 return false;
             }
@@ -249,6 +250,45 @@ public sealed partial class RunCoordinator(
             LogCancelling(logger, run.RunId);
             run.Cancellation.Cancel();
             return run.RunId;
+        }
+    }
+
+    /// <summary>
+    /// Reserves the run slot for an agent update (10b-2): no run, restore nor maintenance operation starts until the
+    /// returned handle is disposed. Null when something is in progress, another update holds the slot, or the agent stops.
+    /// </summary>
+    public IDisposable? TryHold()
+    {
+        lock (_gate)
+        {
+            if (_current is not null || _stopping || _held)
+            {
+                return null;
+            }
+
+            _held = true;
+            return new Hold(this);
+        }
+    }
+
+    private void Release()
+    {
+        lock (_gate)
+        {
+            _held = false;
+        }
+    }
+
+    private sealed class Hold(RunCoordinator owner) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0)
+            {
+                owner.Release();
+            }
         }
     }
 

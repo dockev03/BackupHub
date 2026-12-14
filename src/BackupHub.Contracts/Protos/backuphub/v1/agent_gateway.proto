@@ -29,6 +29,18 @@ service AgentGateway {
   // agent is pending or running. The repository is the one of the restore's job; database_passwords holds the stored
   // password of the target instance only. Audited; never cached by the agent.
   rpc GetRestoreSecrets (GetRestoreSecretsRequest) returns (GetJobSecretsResponse);
+
+  // 10b-2 (F41): the package of an update sent to this agent (UpdateAgent), in chunks. Granted only while that update
+  // of the agent named by the certificate is in progress; the agent checks the whole package (S11) before using it.
+  rpc DownloadUpdate (DownloadUpdateRequest) returns (stream UpdateChunk);
+}
+
+message DownloadUpdateRequest {
+  string update_id = 1;                 // as received in UpdateAgent
+}
+
+message UpdateChunk {
+  bytes data = 1;                       // 1 MiB at most; the stream ends after the last byte
 }
 
 message GetRestoreSecretsRequest {
@@ -72,6 +84,7 @@ message AgentMessage {
     Heartbeat heartbeat = 2;    // every heartbeat_interval_seconds (Welcome)
     CommandResponse response = 3; // answer to a server request, same correlation_id
     JobEvent  job_event = 4;    // progress and end of a run, sent without correlation id
+    UpdateEvent update_event = 5; // 10b-2: progress and end of an update (UpdateAgent), sent without correlation id
   }
 }
 
@@ -120,7 +133,38 @@ message ServerMessage {
                                         // JobEvent messages (trigger RESTORE_TEST)
     ForgetSnapshots forget_snapshots = 18; // 07b (F26): deletion of chosen snapshots of a job, then prune; RunAccepted
                                            // (run_id = deletion_id), then JobEvent messages (trigger SNAPSHOT_DELETION)
+    UpdateAgent update_agent = 19;      // 10b-2 (F41): install a signed package; answered with Ack, then UpdateEvent messages
   }
+}
+
+// 10b-2 (F41, S11, ADR-0011): no URL and no command. The agent downloads the package with DownloadUpdate on its own
+// mTLS channel, then checks the minisign signature against the keys built into it, the signed comment (product,
+// platform, newer version) and the announced size and SHA-256. Refused with ERROR_DISABLED unless
+// updates.allowRemoteUpdate is set locally, with ERROR_BUSY while a run or another update is in progress.
+message UpdateAgent {
+  string update_id = 1;                 // GUID chosen by the server, echoed by every UpdateEvent
+  string version = 2;                   // X.Y.Z announced by the server; the signed comment decides
+  uint64 size_bytes = 3;                // exact size of the package, at most 512 MiB
+  string sha256 = 4;                    // 64 hexadecimal characters
+  string signature = 5;                 // content of the .minisig file, 2 KiB at most
+}
+
+message UpdateEvent {
+  string update_id = 1;
+  UpdateState state = 2;
+  string version = 3;                   // version of the agent sending the event
+  string reason = 4;                    // stable code on REJECTED, FAILED and ROLLED_BACK (SECURITY.md S11); never a secret
+  int64 timestamp_unix_ms = 5;
+}
+
+enum UpdateState {
+  UPDATE_STATE_UNSPECIFIED = 0;
+  UPDATE_STATE_DOWNLOADING = 1;         // the package is being downloaded
+  UPDATE_STATE_REJECTED = 2;            // the package was refused (signature, platform, version, size...): nothing installed
+  UPDATE_STATE_INSTALLING = 3;          // checked: the guard installs it and restarts the service
+  UPDATE_STATE_COMMITTED = 4;           // the new version connected to the server: the update is kept
+  UPDATE_STATE_ROLLED_BACK = 5;         // the new version did not connect in time, or the installation failed: previous version restored
+  UPDATE_STATE_FAILED = 6;              // download or preparation failed: nothing installed
 }
 
 // What a job backs up, when and what it keeps. The paths and patterns are checked again by the agent (SECURITY.md S4).

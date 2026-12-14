@@ -14,6 +14,15 @@ public sealed class AgentCommandLineTests
     }
 
     [Fact]
+    public void UpdateGuard_TakesTheConfigurationOnly()
+    {
+        AgentCommandLine.TryParse(["update-guard", "--config", "/etc/agent.json"], out var commandLine, out _).Should().BeTrue();
+
+        commandLine.Should().Be(new AgentCommandLine(AgentVerb.UpdateGuard, "/etc/agent.json", false));
+        AgentCommandLine.TryParse(["update-guard", "--config", "agent.json", "--token-stdin"], out _, out _).Should().BeFalse();
+    }
+
+    [Fact]
     public void Enroll_AcceptsTheTokenOnStandardInput()
     {
         AgentCommandLine.TryParse(["enroll", "--config", "agent.json", "--token-stdin"], out var commandLine, out _).Should().BeTrue();

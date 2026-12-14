@@ -9,6 +9,7 @@ using BackupHub.Agent.Ipc;
 using BackupHub.Agent.Jobs;
 using BackupHub.Agent.Snapshots;
 using BackupHub.Agent.Tools;
+using BackupHub.Agent.Updates;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -51,9 +52,14 @@ public static class AgentHost
         }
 
         AddAgentServices(builder.Services, builder.Configuration);
+        builder.Services.AddSingleton(new AgentConfigPath(Path.GetFullPath(commandLine.ConfigPath)));
         if (commandLine.Verb == AgentVerb.Run)
         {
             AddRunServices(builder.Services);
+        }
+        else if (commandLine.Verb == AgentVerb.UpdateGuard)
+        {
+            AddUpdateGuardServices(builder.Services);
         }
 
         return builder.Build();
@@ -133,6 +139,18 @@ public static class AgentHost
         services.AddSingleton<BackupHub.Agent.Databases.DatabaseRestorer>();
         services.AddSingleton<BackupHub.Agent.Restores.FileRestorer>();
         services.AddSingleton<BackupHub.Agent.Maintenance.MaintenanceRunner>();
+        services.TryAddSingleton<ISystemCommands, SystemCommands>();
+        services.AddSingleton(_ => new UpdatePackageVerifier(UpdateTrustAnchor.FromAssembly(typeof(AgentHost).Assembly)));
+        services.AddSingleton<UpdateEventOutbox>();
+        services.AddSingleton(sp => new UpdateManager(
+            sp.GetRequiredService<IOptions<AgentOptions>>(),
+            sp.GetService<AgentConfigPath>() ?? new AgentConfigPath(Path.Combine(AppContext.BaseDirectory, "agent.json")),
+            sp.GetRequiredService<RunCoordinator>(),
+            sp.GetRequiredService<UpdateEventOutbox>(),
+            UpdatePlatforms.Current(sp.GetRequiredService<ISystemCommands>()),
+            sp.GetRequiredService<UpdatePackageVerifier>(),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<UpdateManager>>()));
         services.AddSingleton<CommandDispatcher>();
         services.AddHostedService<AgentIdentityGate>();
         services.AddHostedService<ResticVersionCheck>();
@@ -140,11 +158,25 @@ public static class AgentHost
         services.AddHostedService<ComposeRecovery>();
         services.AddHostedService<BackupHub.Agent.Databases.DumpCopyCleanup>();
         services.AddHostedService<BackupHub.Agent.Maintenance.RestoreTestCleanup>();
+        services.AddHostedService(sp => sp.GetRequiredService<UpdateManager>());
         services.AddHostedService<AgentConnectionService>();
         services.AddHostedService(sp => sp.GetRequiredService<JobScheduler>());
         AddLocalIpc(services);
         // Registered last, stopped first: the run in progress is cancelled while the stream can still carry CANCELLED.
         services.AddHostedService(sp => sp.GetRequiredService<RunCoordinator>());
+    }
+
+    /// <summary>The <c>update-guard</c> command (10b-2): the journal and the platform, nothing of the service.</summary>
+    public static void AddUpdateGuardServices(IServiceCollection services)
+    {
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<ISystemCommands, SystemCommands>();
+        services.AddSingleton(sp => new UpdateGuard(
+            new UpdateJournal(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory),
+            UpdatePlatforms.Current(sp.GetRequiredService<ISystemCommands>())
+                ?? throw new InvalidOperationException("Remote updates are not supported on this operating system."),
+            sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<UpdateGuard>>()));
     }
 
     /// <summary>
