@@ -424,6 +424,7 @@
       "RepositoryPasswordRevealed": "Repository password revealed",
       "JobSecretsIssued": "Job secrets sent to an agent",
       "RunStarted": "Run started",
+      "LocalRunStarted": "Run started from the machine",
       "RunCancelRequested": "Run cancellation requested",
       "RepositoryStatsRequested": "Repository space measure requested",
       "EmailSettingsUpdated": "E-mail settings changed",
@@ -1179,6 +1180,7 @@
       "Lost": "Lost"
     },
     "trigger": {
+      "LocalTray": "From the machine",
       "Manual": "Manual",
       "Scheduled": "Scheduled"
     },

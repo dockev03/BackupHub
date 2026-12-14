@@ -5,6 +5,13 @@ using Microsoft.Extensions.Logging;
 
 namespace BackupHub.Agent.Jobs;
 
+/// <summary>Stops the backup in progress (the local tray client may ask for it, never for more).</summary>
+public interface IBackupCanceller
+{
+    /// <returns>The id of the run asked to stop, or null when no backup is in progress.</returns>
+    Guid? TryCancelBackup();
+}
+
 /// <summary>What the scheduler needs from <see cref="RunCoordinator"/>: start a run, and know when the agent is free again.</summary>
 public interface IRunStarter
 {

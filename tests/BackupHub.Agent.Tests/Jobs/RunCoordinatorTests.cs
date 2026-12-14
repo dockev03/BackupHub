@@ -654,6 +654,38 @@ public sealed class RunCoordinatorTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TryCancelBackup_StopsTheBackupInProgress_AndLeavesARestoreAlone()
+    {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Shell scripts stand for the binaries.");
+        _runs.TryCancelBackup().Should().BeNull("nothing runs");
+
+        var restoreId = Guid.CreateVersion7();
+        var restoring = new TaskCompletionSource();
+        _runs.TryStartRestore(restoreId, JobId, async ct =>
+        {
+            restoring.SetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+            return new DatabaseRestoreOutcome(true, null, 0, TimeSpan.Zero);
+        }).Should().BeTrue();
+        await restoring.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        _runs.TryCancelBackup().Should().BeNull("a restore holds the slot but is not a backup");
+        _runs.RunningRunId.Should().Be(restoreId);
+        _runs.TryCancel(restoreId).Should().BeTrue();
+        await _runs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        FakeRestic(LongBackup);
+        var runId = await StartAsync();
+        await EventuallyAsync(() => File.Exists(Started));
+
+        _runs.TryCancelBackup().Should().Be(runId);
+        await _runs.WhenIdleAsync().WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        await EventuallyAsync(() => _sent.Count(e => e.Type == JobEventType.Cancelled) == 2);
+
+        _sent.Where(e => e.RunId == runId.ToString("D")).Select(e => e.Type).Should().Equal(JobEventType.Started, JobEventType.Cancelled);
+        File.Exists(Interrupted).Should().BeTrue("restic was interrupted like any cancelled run");
+    }
+
+    [Fact]
     public async Task ACrashingRestore_EndsFailed_WithoutDetails()
     {
         _runs.TryStartRestore(Guid.CreateVersion7(), JobId, _ => throw new InvalidOperationException("secret detail")).Should().BeTrue();

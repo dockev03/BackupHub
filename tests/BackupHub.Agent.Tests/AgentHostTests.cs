@@ -29,6 +29,15 @@ public sealed class AgentHostTests
     }
 
     [Fact]
+    public void RunVerb_OpensTheLocalPipeOnTheWindowsServiceOnly()
+    {
+        using var host = AgentHost.Build(new AgentCommandLine(AgentVerb.Run, AgentJson(), TokenFromStdin: false));
+
+        host.Services.GetRequiredService<BackupHub.Agent.Ipc.IpcRequestHandler>().Should().NotBeNull();
+        host.Services.GetServices<IHostedService>().OfType<BackupHub.Agent.Ipc.LocalIpcServer>().Any().Should().Be(OperatingSystem.IsWindows());
+    }
+
+    [Fact]
     public void RunVerb_OutsideAServiceManager_KeepsTheConsoleLifetimeAndJsonLogs()
     {
         using var host = AgentHost.Build(new AgentCommandLine(AgentVerb.Run, AgentJson(), TokenFromStdin: false));

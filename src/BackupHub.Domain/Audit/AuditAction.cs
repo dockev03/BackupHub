@@ -123,6 +123,9 @@ public enum AuditAction
     /// <summary>A user started a job now; <c>Success</c> is the agent's acceptance. <c>Details.jobId</c>, <c>Details.runId</c> when accepted, <c>Details.result</c>.</summary>
     RunStarted,
 
+    /// <summary>A backup was started from the tray client on the machine (09a), reported by the agent. <c>Details.jobId</c>, <c>Details.runId</c>, <c>Details.trigger</c> = <c>local_tray</c>.</summary>
+    LocalRunStarted,
+
     /// <summary>A user asked to cancel a run; <c>Success</c> is the agent's acknowledgement. <c>Details.runId</c>, <c>Details.jobId</c>, <c>Details.result</c>.</summary>
     RunCancelRequested,
 
