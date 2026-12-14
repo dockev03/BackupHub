@@ -78,7 +78,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 08b-3 | Front des modèles, du rapport et des anomalies ; E2E, `v0.8.0` | M | Fait |
 | 09a | Contrat IPC, serveur de pipe dans l'agent, déclencheur `LocalTray` | M | Fait |
 | 09b-1 | Client de barre des tâches Avalonia : projet `BackupHub.Tray`, transport IPC abstrait, icône et états, infobulle, menu | M | Fait |
-| 09b-2 | Client de barre des tâches : fenêtre d'état, toasts, thème, FR/EN, marque de construction | M | À faire |
+| 09b-2 | Client de barre des tâches : fenêtre d'état, toasts, thème, FR/EN, marque de construction | M | Fait |
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | À faire |
 | 10a | Modèles de jobs (F40), export/import de configuration (F45) | M | À faire |
 | 10b | Mises à jour signées des agents (F41) | L | À faire |

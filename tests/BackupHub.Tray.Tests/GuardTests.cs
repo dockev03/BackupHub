@@ -48,6 +48,17 @@ public sealed partial class GuardTests
     }
 
     [Fact]
+    public void TheClient_HasNoWayToQuitItselfOrToTouchTheService()
+    {
+        // The window, the toasts and the controller carry the same promise as the menu: no Quit, nothing on the service.
+        var offenders = TraySources()
+            .Where(f => Regex.IsMatch(File.ReadAllText(f), @"\.Shutdown\(|TryShutdown|Environment\.Exit|Process\.GetCurrentProcess\(\)\.Kill|ServiceController|sc\.exe|net stop|Stop-Service"))
+            .ToList();
+
+        offenders.Should().BeEmpty();
+    }
+
+    [Fact]
     public void TheClientNeverReferencesTheServer()
     {
         var project = File.ReadAllText(Path.Combine(Root, "src", "BackupHub.Tray", "BackupHub.Tray.csproj"));

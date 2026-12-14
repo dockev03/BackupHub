@@ -9,6 +9,7 @@ namespace BackupHub.Tray.Presentation;
 internal enum MenuAction
 {
     None,
+    ShowStatus,
     RunJob,
     CancelRun,
     OpenConsole,
@@ -24,6 +25,7 @@ internal static class TrayMenuIds
     public const string Status = "status";
     public const string Notice = "notice";
     public const string Separator = "separator";
+    public const string ShowStatus = "show-status";
     public const string RunNow = "run-now";
     public const string RunJobPrefix = "run-job:";
     public const string CancelRun = "cancel-run";
@@ -55,6 +57,7 @@ internal static class TrayMenuModel
         }
 
         entries.Add(Separator);
+        entries.Add(new MenuEntry(TrayMenuIds.ShowStatus, Strings.Get("Menu_ShowStatus", culture), true, MenuAction.ShowStatus));
 
         var running = status?.Running is not null;
         var jobs = (status?.Jobs ?? []).Where(j => j.Enabled).OrderBy(j => j.Name, StringComparer.CurrentCultureIgnoreCase).ToList();

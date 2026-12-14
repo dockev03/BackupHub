@@ -49,5 +49,5 @@ internal static class TooltipFormatter
     }
 
     internal static string Date(DateTimeOffset value, CultureInfo? culture) =>
-        value.ToLocalTime().ToString(Strings.Get("Format_DateTime", culture), culture ?? CultureInfo.CurrentCulture);
+        value.ToLocalTime().ToString(Strings.Get("Format_DateTime", culture), culture ?? Strings.UiCulture);
 }

@@ -13,6 +13,8 @@
     <AgentServiceName>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"serviceName"\s*:\s*"([a-z][a-z0-9-]{1,40})"').Groups[1].Value)</AgentServiceName>
     <AgentDisplayName>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"displayName"\s*:\s*"([A-Za-z0-9][A-Za-z0-9 ._-]{0,60})"').Groups[1].Value)</AgentDisplayName>
     <AgentCompany>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"windowsCompany"\s*:\s*"([A-Za-z0-9][A-Za-z0-9 ._-]{0,60})"').Groups[1].Value)</AgentCompany>
+    <AgentTrayIcon>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"trayIcon"\s*:\s*"([A-Za-z0-9._-]{1,64})"').Groups[1].Value)</AgentTrayIcon>
+    <AgentTrayAccent>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"trayAccent"\s*:\s*"(#[0-9A-Fa-f]{6})"').Groups[1].Value)</AgentTrayAccent>
     <AgentProductName>$([System.Text.RegularExpressions.Regex]::Match('$(_AgentBrandJson)', '"windowsProductName"\s*:\s*"([A-Za-z0-9][A-Za-z0-9 ._-]{0,60})"').Groups[1].Value)</AgentProductName>
   </PropertyGroup>
 </Project>

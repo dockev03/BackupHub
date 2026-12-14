@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <!-- English satellite of Strings.resx: same keys, same placeholders (checked by a test). -->
+  <data name="State_Ok" xml:space="preserve"><value>Everything is up to date</value></data>
+  <data name="State_Running" xml:space="preserve"><value>Backup in progress</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>Last backup failed</value></data>
+  <data name="State_WarningServer" xml:space="preserve"><value>Server unreachable</value></data>
+  <data name="State_WarningLate" xml:space="preserve"><value>Backup overdue</value></data>
+  <data name="State_Stopped" xml:space="preserve"><value>Service not running</value></data>
+  <data name="Tooltip_Title" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="Tooltip_Progress" xml:space="preserve"><value>{0} ({1}%)</value></data>
+  <data name="Tooltip_LastSuccess" xml:space="preserve"><value>Last successful: {0}</value></data>
+  <data name="Tooltip_NoSuccess" xml:space="preserve"><value>No successful backup</value></data>
+  <data name="Tooltip_Next" xml:space="preserve"><value>Next: {0}</value></data>
+  <data name="Format_DateTime" xml:space="preserve"><value>MMM d, HH:mm</value></data>
+  <data name="Menu_RunNow" xml:space="preserve"><value>Back up now</value></data>
+  <data name="Menu_CancelRun" xml:space="preserve"><value>Cancel the running backup</value></data>
+  <data name="Menu_OpenConsole" xml:space="preserve"><value>Open the console</value></data>
+  <data name="Menu_OpenLogs" xml:space="preserve"><value>Open the logs</value></data>
+  <data name="Menu_About" xml:space="preserve"><value>About</value></data>
+  <data name="About_Product" xml:space="preserve"><value>{0}</value></data>
+  <data name="About_Version" xml:space="preserve"><value>Agent version {0}</value></data>
+  <data name="Notice_Forbidden" xml:space="preserve"><value>Action reserved for administrators</value></data>
+  <data name="Notice_Busy" xml:space="preserve"><value>An operation is already running</value></data>
+  <data name="Notice_NotFound" xml:space="preserve"><value>Job not found or inactive</value></data>
+  <data name="Notice_NotRunning" xml:space="preserve"><value>No backup in progress</value></data>
+  <data name="Notice_Failed" xml:space="preserve"><value>Action not possible</value></data>
+  <data name="Menu_ShowStatus" xml:space="preserve"><value>Show status</value></data>
+  <data name="Window_Jobs" xml:space="preserve"><value>Backups of this machine</value></data>
+  <data name="Window_NoJobs" xml:space="preserve"><value>No backup scheduled on this machine</value></data>
+  <data name="Window_Language" xml:space="preserve"><value>Language</value></data>
+  <data name="Language_System" xml:space="preserve"><value>System language</value></data>
+  <data name="Language_French" xml:space="preserve"><value>Français</value></data>
+  <data name="Language_English" xml:space="preserve"><value>English</value></data>
+  <data name="Job_Succeeded" xml:space="preserve"><value>Succeeded: {0}</value></data>
+  <data name="Job_Failed" xml:space="preserve"><value>Failed: {0}</value></data>
+  <data name="Job_Cancelled" xml:space="preserve"><value>Cancelled: {0}</value></data>
+  <data name="Job_Never" xml:space="preserve"><value>Not run yet</value></data>
+  <data name="Job_Running" xml:space="preserve"><value>In progress ({0}%)</value></data>
+  <data name="Job_RunningNoPercent" xml:space="preserve"><value>In progress</value></data>
+  <data name="Job_Next" xml:space="preserve"><value>Next: {0}</value></data>
+  <data name="Toast_FailedTitle" xml:space="preserve"><value>Backup failed</value></data>
+  <data name="Toast_FailedOne" xml:space="preserve"><value>“{0}” failed.</value></data>
+  <data name="Toast_FailedMany" xml:space="preserve"><value>{0} backups failed.</value></data>
+  <data name="Toast_RecoveredTitle" xml:space="preserve"><value>Backup recovered</value></data>
+  <data name="Toast_RecoveredOne" xml:space="preserve"><value>“{0}” succeeded after a failure.</value></data>
+  <data name="Toast_RecoveredMany" xml:space="preserve"><value>{0} backups succeeded after a failure.</value></data>
+</root>

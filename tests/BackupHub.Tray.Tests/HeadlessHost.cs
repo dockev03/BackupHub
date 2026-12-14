@@ -1,12 +1,15 @@
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Skia;
+using Avalonia.Themes.Fluent;
 
 namespace BackupHub.Tray.Tests;
 
 /// <summary>A tiny application for the rendering tests: Skia in memory, no window, no display.</summary>
 public sealed class HeadlessApp : Application
 {
+    public override void Initialize() => Styles.Add(new FluentTheme());
+
     public static AppBuilder BuildAvaloniaApp() =>
         AppBuilder.Configure<HeadlessApp>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 }

@@ -7,6 +7,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
+    <!-- The language of Windows and the date formats need real cultures: the solution-wide invariant mode would hide English (09b-2). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <Company Condition="'$(AgentCompany)' != ''">$(AgentCompany)</Company>
     <Product Condition="'$(AgentProductName)' != ''">$(AgentProductName)</Product>
@@ -14,6 +16,15 @@
   <ItemGroup>
     <AssemblyMetadata Include="BackupHub.ServiceName" Value="$(AgentServiceName)" />
     <AssemblyMetadata Include="BackupHub.ProductName" Value="$(AgentProductName)" />
+    <!-- Accent of the brand (never used for a state, docs/DESIGN-SYSTEM.md); empty means the default of TrayTokens. -->
+    <AssemblyMetadata Include="BackupHub.TrayAccent" Value="$(AgentTrayAccent)" />
+  </ItemGroup>
+  <PropertyGroup>
+    <_BrandDirectory>$([System.IO.Path]::GetDirectoryName('$(AgentBrandFile)'))</_BrandDirectory>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(AgentTrayIcon)' != '' And Exists('$(_BrandDirectory)\$(AgentTrayIcon)')">
+    <!-- Logo of the window (W04): the trayIcon file next to the brand file, embedded at build time. Absent: no logo. -->
+    <EmbeddedResource Include="$(_BrandDirectory)\$(AgentTrayIcon)" LogicalName="BackupHub.Tray.BrandIcon" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BackupHub.Agent.Ipc\BackupHub.Agent.Ipc.csproj" />
@@ -21,6 +32,7 @@
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="BackupHub.Tray.Tests" />

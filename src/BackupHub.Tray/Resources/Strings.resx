@@ -25,7 +25,7 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
-  <!-- French is the neutral language; English and the language choice come with 09b-2. {0}... are placeholders. -->
+  <!-- French is the neutral language (Strings.en.resx holds English). {0}... are placeholders. -->
   <data name="State_Ok" xml:space="preserve"><value>Tout est à jour</value></data>
   <data name="State_Running" xml:space="preserve"><value>Sauvegarde en cours</value></data>
   <data name="State_Failed" xml:space="preserve"><value>Dernière sauvegarde en échec</value></data>
@@ -44,10 +44,30 @@
   <data name="Menu_OpenLogs" xml:space="preserve"><value>Ouvrir les journaux</value></data>
   <data name="Menu_About" xml:space="preserve"><value>À propos</value></data>
   <data name="About_Product" xml:space="preserve"><value>{0}</value></data>
-  <data name="About_Version" xml:space="preserve"><value>Agent version {0}</value></data>
+  <data name="About_Version" xml:space="preserve"><value>Version de l'agent {0}</value></data>
   <data name="Notice_Forbidden" xml:space="preserve"><value>Action réservée aux administrateurs</value></data>
   <data name="Notice_Busy" xml:space="preserve"><value>Une opération est déjà en cours</value></data>
   <data name="Notice_NotFound" xml:space="preserve"><value>Job introuvable ou inactif</value></data>
   <data name="Notice_NotRunning" xml:space="preserve"><value>Aucune sauvegarde en cours</value></data>
   <data name="Notice_Failed" xml:space="preserve"><value>Action impossible</value></data>
+  <data name="Menu_ShowStatus" xml:space="preserve"><value>Afficher l'état</value></data>
+  <data name="Window_Jobs" xml:space="preserve"><value>Sauvegardes de cette machine</value></data>
+  <data name="Window_NoJobs" xml:space="preserve"><value>Aucune sauvegarde planifiée sur cette machine</value></data>
+  <data name="Window_Language" xml:space="preserve"><value>Langue</value></data>
+  <data name="Language_System" xml:space="preserve"><value>Langue du système</value></data>
+  <data name="Language_French" xml:space="preserve"><value>Français</value></data>
+  <data name="Language_English" xml:space="preserve"><value>English</value></data>
+  <data name="Job_Succeeded" xml:space="preserve"><value>Réussie : {0}</value></data>
+  <data name="Job_Failed" xml:space="preserve"><value>Échec : {0}</value></data>
+  <data name="Job_Cancelled" xml:space="preserve"><value>Annulée : {0}</value></data>
+  <data name="Job_Never" xml:space="preserve"><value>Pas encore exécutée</value></data>
+  <data name="Job_Running" xml:space="preserve"><value>En cours ({0} %)</value></data>
+  <data name="Job_RunningNoPercent" xml:space="preserve"><value>En cours</value></data>
+  <data name="Job_Next" xml:space="preserve"><value>Prochaine : {0}</value></data>
+  <data name="Toast_FailedTitle" xml:space="preserve"><value>Sauvegarde en échec</value></data>
+  <data name="Toast_FailedOne" xml:space="preserve"><value>« {0} » a échoué.</value></data>
+  <data name="Toast_FailedMany" xml:space="preserve"><value>{0} sauvegardes ont échoué.</value></data>
+  <data name="Toast_RecoveredTitle" xml:space="preserve"><value>Sauvegarde rétablie</value></data>
+  <data name="Toast_RecoveredOne" xml:space="preserve"><value>« {0} » a réussi après un échec.</value></data>
+  <data name="Toast_RecoveredMany" xml:space="preserve"><value>{0} sauvegardes ont réussi après un échec.</value></data>
 </root>

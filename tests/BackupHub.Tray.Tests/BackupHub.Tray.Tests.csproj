@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The tray resolves French and English cultures (same setting as the client). -->
+    <InvariantGlobalization>false</InvariantGlobalization>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\BackupHub.Tray\BackupHub.Tray.csproj" />
   </ItemGroup>
