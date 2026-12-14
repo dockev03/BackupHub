@@ -80,10 +80,17 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 09b-1 | Client de barre des tâches Avalonia : projet `BackupHub.Tray`, transport IPC abstrait, icône et états, infobulle, menu | M | Fait |
 | 09b-2 | Client de barre des tâches : fenêtre d'état, toasts, thème, FR/EN, marque de construction | M | Fait |
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | Fait |
-| 10a | Modèles de jobs (F40), export/import de configuration (F45) | M | À faire |
-| 10b | Mises à jour signées des agents (F41) | L | À faire |
-| 10c | Authentification et utilisateurs, durcissement | L | À faire |
-| 10d | Release et documentation, `v1.0.0` | M | À faire |
+| 10a-1 | Modèles de jobs (F40) : `JobTemplate`, 4 modèles fournis, API, application à des agents ou à un groupe (tout ou rien) | M | Fait |
+| 10a-2 | Export/import chiffré de la configuration (F45) : Argon2id + AES-GCM, aperçu des différences, fusion ou remplacement | M | À faire |
+| 10a-3 | Front : modèles, page Administration > Configuration ; E2E | M | À faire |
+| 10b-1 | Signature des paquets d'agent (Ed25519), clé publique à la construction, vérificateur dans l'agent | M | À faire |
+| 10b-2 | Commande `UpdateAgent` : téléchargement, vérification, remplacement, redémarrage, retour arrière | L | À faire |
+| 10b-3 | Déploiement par agent ou par groupe, progressif, avec état ; front ; E2E | M | À faire |
+| 10c-1 | Passkeys (WebAuthn) comme second facteur | M | À faire |
+| 10c-2 | Gestion des utilisateurs (rôles, désactivation, réinitialisation 2FA) et ré-authentification 2FA regroupée | M | À faire |
+| 10c-3 | Durcissement : tests d'autorisation de tous les endpoints, `/security-review`, Trivy, dépendances | M | À faire |
+| 10d-1 | Release : image multi-arch, binaires signés, sommes SHA-256, notes de version, workflow par marque | M | À faire |
+| 10d-2 | Documentation (`OPERATIONS.md`, `RESTORE-MANUAL.md`, `BRANDING-GUIDE.md`), exercices de reprise, `v1.0.0` | M | À faire |
 
 Les phases 11 à 13 seront découpées de la même façon au moment de les aborder.
 

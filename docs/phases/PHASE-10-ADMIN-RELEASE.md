@@ -51,3 +51,15 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 - [ ] Release taguée produisant image multi-arch, binaires, MSI, installables en suivant uniquement `DEPLOYMENT.md`.
 - [ ] Une marque de démonstration construite de bout en bout avec `BRANDING-GUIDE.md`.
 - [ ] Exercice de reprise : serveur supprimé, restauration d'un fichier et d'une base avec `RESTORE-MANUAL.md` seule.
+
+## Découpage
+
+10a-1 modèles de jobs (F40), 10a-2 export/import (F45), 10a-3 front et E2E ; 10b-1 signature des paquets, 10b-2 `UpdateAgent`, 10b-3 déploiement et front ; 10c-1 passkeys, 10c-2 utilisateurs et ré-authentification, 10c-3 durcissement ; 10d-1 release, 10d-2 documentation et `v1.0.0` (détail : `ROADMAP.md`).
+
+## Notes 10a-1
+
+- Décisions validées : la valeur d'un paramètre est saisie à l'application (valeur par défaut du modèle sinon), sans découverte sur l'agent ; « Bases du conteneur » est un job Compose (`{project}`) ; un job et un dépôt par agent, aucun lien gardé avec le modèle ; paquet pour Argon2id et Ed25519 reporté à 10a-2 (BouncyCastle.Cryptography 2.7.0, MIT) ; passkeys après le mot de passe, à la place du TOTP (10c-1).
+- Placeholders : `{nom}` seulement pour un identifiant (lettre puis lettres et chiffres, 32 au plus) ; `*.{tmp,log}` reste un motif. Un placeholder non déclaré refuse le modèle. Une valeur n'est jamais réinterprétée (pas d'injection d'un autre paramètre) ; les chemins obtenus passent par les règles d'un job : plateforme, racines de l'agent (S4), hooks déclarés.
+- API `/api/v1/job-templates` : lecture pour tout utilisateur connecté, création, modification, suppression et `POST /{id}/apply` pour les admins ; 409 `template_name_taken`, `template_builtin`, `template_limit_reached`. Les 4 modèles fournis (`docker-volumes`, `container-databases`, `windows-user-profile`, `etc-folder`) sont listés en tête, en lecture seule.
+- `apply` : `agentIds` ou `groupId` (agents actifs du groupe), `destinationId`, `name?`, `enabled?`, `values?`. Tout ou rien : chaque agent est d'abord vérifié sans écriture (`IBackupJobs.CreateAsync(validateOnly)`), un refus donne 409 `template_apply_refused` avec la liste des agents en échec et la raison, aucun job créé. Réponse 201 avec les jobs et les dépôts créés **avec leur mot de passe, une seule fois** (`Cache-Control: no-store`) ; 207 si un job échoue après la vérification (changement concurrent). Audit : `JobTemplateApplied` plus un `JobCreated` par job.
+- Code : `Domain/Jobs/JobTemplate`, `BuiltInJobTemplates`, `Application/Jobs/JobTemplateContracts`, `Infrastructure/Jobs/EfJobTemplates` et `JobTemplateJson`, `Server/Jobs/JobTemplateEndpoints`, migration `AddJobTemplates`. Libellés d'audit FR/EN ajoutés au front (test `auditApi.test.ts`) ; l'écran viendra en 10a-3.

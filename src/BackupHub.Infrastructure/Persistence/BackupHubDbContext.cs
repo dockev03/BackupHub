@@ -92,6 +92,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<MessageTemplate> MessageTemplates => Set<MessageTemplate>();
 
+    public DbSet<JobTemplate> JobTemplates => Set<JobTemplate>();
+
     public DbSet<JobAnomaly> JobAnomalies => Set<JobAnomaly>();
 
     public DbSet<NotificationSettings> NotificationSettings => Set<NotificationSettings>();
@@ -582,6 +584,25 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             template.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
             // At most one custom template per event, language and kind of channel.
             template.HasIndex(t => new { t.TenantId, t.Event, t.Locale, t.Kind }).IsUnique();
+            template.HasQueryFilter(t => t.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<JobTemplate>(template =>
+        {
+            template.ToTable("JobTemplates");
+            template.HasKey(t => t.Id);
+            template.Property(t => t.Id).ValueGeneratedNever();
+            template.Property(t => t.Name).HasMaxLength(JobTemplate.NameMaxLength);
+            template.Property(t => t.Description).HasMaxLength(JobTemplate.DescriptionMaxLength);
+            template.Property(t => t.Parameters)
+                .HasConversion(JobTemplateJson.ParametersConverter(), JobTemplateJson.ParametersComparer())
+                .HasColumnType("jsonb");
+            template.Property(t => t.Definition)
+                .HasConversion(JobTemplateJson.DefinitionConverter(), JobTemplateJson.DefinitionComparer())
+                .HasColumnType("jsonb");
+            template.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            // Exact-name backstop: the case-insensitive rule is checked by the use case.
+            template.HasIndex(t => new { t.TenantId, t.Name }).IsUnique();
             template.HasQueryFilter(t => t.TenantId == CurrentTenantId);
         });
 

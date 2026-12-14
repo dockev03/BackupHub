@@ -147,9 +147,9 @@ public interface IBackupJobs
 
     /// <summary>
     /// Creates a job, and the repository of the agent on the destination when it has none yet (then returned once with
-    /// its password).
+    /// its password). With <paramref name="validateOnly"/>, runs every check and writes nothing: the result then has no job.
     /// </summary>
-    Task<JobResult> CreateAsync(Guid agentId, Guid destinationId, JobInput input, Guid userId, CancellationToken cancellationToken);
+    Task<JobResult> CreateAsync(Guid agentId, Guid destinationId, JobInput input, Guid userId, CancellationToken cancellationToken, bool validateOnly = false);
 
     /// <summary>Changes the editable fields; the agent and the destination stay (decision 04b).</summary>
     Task<JobResult> UpdateAsync(Guid id, JobInput input, Guid userId, CancellationToken cancellationToken);

@@ -292,4 +292,16 @@ public enum AuditAction
 
     /// <summary>An administrator asked for the weekly report now (F33). <c>Details.queued</c>: the notifications queued.</summary>
     WeeklyReportRequested,
+
+    /// <summary>An administrator created a job template (F40). <c>Target</c>: its name. <c>Details.templateId</c>.</summary>
+    JobTemplateCreated,
+
+    /// <summary>An administrator changed a job template. <c>Target</c>: its name. <c>Details.templateId</c>.</summary>
+    JobTemplateUpdated,
+
+    /// <summary>An administrator deleted a job template. <c>Target</c>: its name. <c>Details.templateId</c>.</summary>
+    JobTemplateDeleted,
+
+    /// <summary>An administrator applied a template to agents. <c>Target</c>: the template name. <c>Details.templateId</c>, <c>agents</c>, <c>jobs</c>.</summary>
+    JobTemplateApplied,
 }

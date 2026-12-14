@@ -53,7 +53,7 @@ internal sealed class EfBackupJobs(
         return ToDto(job, JobAlertRules.Dto(alerts.TryGetValue(id, out var a) ? a : null, job.AlertLateAfterHours));
     }
 
-    public async Task<JobResult> CreateAsync(Guid agentId, Guid destinationId, JobInput input, Guid userId, CancellationToken cancellationToken)
+    public async Task<JobResult> CreateAsync(Guid agentId, Guid destinationId, JobInput input, Guid userId, CancellationToken cancellationToken, bool validateOnly = false)
     {
         ArgumentNullException.ThrowIfNull(input);
         var agent = await db.Agents.AsNoTracking().SingleOrDefaultAsync(a => a.Id == agentId, cancellationToken);
@@ -98,6 +98,11 @@ internal sealed class EfBackupJobs(
         if (await NameTakenAsync(agentId, settings.Name, null, cancellationToken))
         {
             return JobResult.Of(JobOutcome.DuplicateName);
+        }
+
+        if (validateOnly)
+        {
+            return JobResult.Of(JobOutcome.Done);
         }
 
         var now = timeProvider.GetUtcNow();
