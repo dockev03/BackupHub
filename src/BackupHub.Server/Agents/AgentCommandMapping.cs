@@ -136,6 +136,18 @@ internal static class AgentCommandMapping
                 MinimumAgeDays = (uint)deletion.MinimumAgeDays,
             },
         },
+        UpdateAgentRequest update => new ServerMessage
+        {
+            CorrelationId = outgoing.CorrelationId,
+            UpdateAgent = new UpdateAgent
+            {
+                UpdateId = update.UpdateId.ToString("D"),
+                Version = update.Version,
+                SizeBytes = (ulong)update.SizeBytes,
+                Sha256 = update.Sha256,
+                Signature = update.Signature,
+            },
+        },
         _ => throw new ArgumentOutOfRangeException(nameof(outgoing), "Unknown request type."),
     };
 

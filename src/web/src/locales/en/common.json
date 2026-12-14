@@ -474,7 +474,11 @@
       "JobTemplateApplied": "Job template applied",
       "ConfigurationExported": "Configuration exported",
       "ConfigurationImportPreviewed": "Configuration import previewed",
-      "ConfigurationImported": "Configuration imported"
+      "ConfigurationImported": "Configuration imported",
+      "AgentUpdatePackageUploaded": "Agent package uploaded",
+      "AgentUpdatePackageDeleted": "Agent package deleted",
+      "AgentUpdateRequested": "Agent update requested",
+      "AgentUpdateFinished": "Agent update finished"
     },
     "total_one": "{{count}} event"
   },

@@ -1,8 +1,10 @@
 using BackupHub.Application.Agents;
 using BackupHub.Application.Tenants;
+using BackupHub.Application.Updates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Pki;
 using BackupHub.Infrastructure.Tenants;
+using BackupHub.Infrastructure.Updates;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace BackupHub.Infrastructure;
@@ -11,7 +13,7 @@ public static class AgentsServiceCollectionExtensions
 {
     /// <summary>
     /// Internal CA, agents channel certificate, enrollment tokens, the <c>Enroll</c> use case, the agents' presence,
-    /// revocation, the registry of open streams (and the requests sent on them) and the presence events.
+    /// revocation, the agent updates (10b-2), the registry of open streams (and the requests sent on them) and the presence events.
     /// </summary>
     public static IServiceCollection AddBackupHubAgents(this IServiceCollection services, Func<IServiceProvider, CertificateAuthoritySettings> settings)
     {
@@ -29,6 +31,7 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IAgentDirectory, EfAgentDirectory>();
         services.AddScoped<IAgentLabels, EfAgentLabels>();
         services.AddScoped<IDockerDiscoveries, EfDockerDiscoveries>();
+        services.AddScoped<IAgentUpdates, EfAgentUpdates>();
         services.AddSingleton<AgentEventHub>();
         services.AddSingleton<IAgentEvents>(sp => sp.GetRequiredService<AgentEventHub>());
         services.AddSingleton<ConnectedAgents>();

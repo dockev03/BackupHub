@@ -30,16 +30,23 @@ public sealed class FakeAgent : IAsyncDisposable
     /// <summary>The last schedule acknowledged on the way to another request.</summary>
     public SyncSchedule? LastSchedule { get; private set; }
 
-    public static async Task<FakeAgent> ConnectAsync(ServerFactory factory, EnrolledTestAgent agent, string scheduleRevision = "")
+    /// <param name="agentVersion">The version announced in Hello; the running agent's by default.</param>
+    public static async Task<FakeAgent> ConnectAsync(ServerFactory factory, EnrolledTestAgent agent, string scheduleRevision = "", string? agentVersion = null)
     {
         var client = agent.Connect(factory);
+        var info = AgentInfoFactory.Create();
+        if (agentVersion is not null)
+        {
+            info.AgentVersion = agentVersion;
+        }
+
         var call = client.Gateway.Connect(cancellationToken: TestContext.Current.CancellationToken);
         await call.RequestStream.WriteAsync(new AgentMessage
         {
             Hello = new Hello
             {
                 ProtocolVersion = AgentProtocol.Version,
-                Info = AgentInfoFactory.Create(),
+                Info = info,
                 AllowedRoots = { "/srv" },
                 ScheduleRevision = scheduleRevision,
             },

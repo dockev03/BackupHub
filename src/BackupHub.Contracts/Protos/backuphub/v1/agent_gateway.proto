@@ -139,8 +139,8 @@ message ServerMessage {
 
 // 10b-2 (F41, S11, ADR-0011): no URL and no command. The agent downloads the package with DownloadUpdate on its own
 // mTLS channel, then checks the minisign signature against the keys built into it, the signed comment (product,
-// platform, newer version) and the announced size and SHA-256. Refused with ERROR_DISABLED unless
-// updates.allowRemoteUpdate is set locally, with ERROR_BUSY while a run or another update is in progress.
+// platform, newer version) and the announced size and SHA-256. Refused with ERROR_DISABLED when
+// updates.allowRemoteUpdate is false in the local configuration (true by default), with ERROR_BUSY while a run or another update is in progress.
 message UpdateAgent {
   string update_id = 1;                 // GUID chosen by the server, echoed by every UpdateEvent
   string version = 2;                   // X.Y.Z announced by the server; the signed comment decides

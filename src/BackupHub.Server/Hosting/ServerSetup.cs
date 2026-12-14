@@ -24,6 +24,7 @@ using BackupHub.Server.Maintenance;
 using BackupHub.Server.Notifications;
 using BackupHub.Server.Restores;
 using BackupHub.Server.Setup;
+using BackupHub.Server.Updates;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.HttpsPolicy;
@@ -50,6 +51,11 @@ internal static class ServerSetup
         services.AddOptions<Infrastructure.Maintenance.MaintenanceOptions>()
             .BindConfiguration(Infrastructure.Maintenance.MaintenanceOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<StorageOptions>().BindConfiguration(StorageOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<Infrastructure.Updates.UpdatesOptions>()
+            .BindConfiguration(Infrastructure.Updates.UpdatesOptions.SectionName).ValidateDataAnnotations().ValidateOnStart()
+            .PostConfigure<IOptions<ServerOptions>>((updates, server) => updates.PackageDirectory = Path.GetFullPath(
+                string.IsNullOrWhiteSpace(updates.PackageDirectory) ? Path.Combine(server.Value.DataDirectory, "updates") : updates.PackageDirectory,
+                builder.Environment.ContentRootPath));
         services.AddSingleton<ServerEventsLimiter>();
 
         var connectionString = builder.Configuration.GetConnectionString("Default");
@@ -176,6 +182,7 @@ internal static class ServerSetup
         app.MapDatabaseEndpoints();
         app.MapDatabaseRestoreEndpoints();
         app.MapFileRestoreEndpoints();
+        app.MapAgentUpdateEndpoints();
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapJobTemplateEndpoints();

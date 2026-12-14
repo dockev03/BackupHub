@@ -147,6 +147,12 @@ public sealed class ConnectedAgents(TimeProvider timeProvider, IAgentEvents even
         return SendAsync(tenantId, agentId, request, cancellationToken);
     }
 
+    public Task<AgentCommandResult> UpdateAgentAsync(Guid tenantId, Guid agentId, UpdateAgentRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return SendAsync(tenantId, agentId, request, cancellationToken);
+    }
+
     public bool TryConsumeDestinationGrant(Guid agentId, string correlationId, Guid destinationId)
     {
         ArgumentNullException.ThrowIfNull(correlationId);
