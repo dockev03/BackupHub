@@ -35,6 +35,18 @@ export function SettingsPage() {
           >
             {t('settings.notifications')}
           </Link>
+          <Link
+            to="/admin/templates"
+            className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
+          >
+            {t('settings.templates')}
+          </Link>
+          <Link
+            to="/admin/configuration"
+            className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
+          >
+            {t('settings.configuration')}
+          </Link>
         </nav>
       ) : null}
     </main>

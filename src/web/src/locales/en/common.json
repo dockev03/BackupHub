@@ -210,6 +210,8 @@
   "settings": {
     "administration": "Administration",
     "brand": "Brand",
+    "templates": "Job templates",
+    "configuration": "Configuration (export and import)",
     "alertThresholds": {
       "title": "Alert thresholds",
       "quota": "Quota warning (%)",
@@ -860,6 +862,7 @@
   },
   "jobs": {
     "title": "Jobs",
+    "fromTemplate": "Create from a template",
     "loading": "Loading…",
     "failed": "Could not load the jobs.",
     "empty": "No job yet. A job describes what to back up, on which agent and to which destination.",
@@ -2218,5 +2221,302 @@
     "ratio": "{{ratio}} times the usual",
     "noRatio": "No reference",
     "compare": "{{value}} against {{usual}} usually"
+  },
+  "templates": {
+    "title": "Job templates",
+    "subtitle": "A reusable job definition: applying it creates an ordinary job per agent, with no link kept to the template.",
+    "loading": "Loading templates…",
+    "loadError": "Could not load the templates.",
+    "empty": "No template.",
+    "add": "New template",
+    "builtInBadge": "Built-in",
+    "builtIn": {
+      "docker-volumes": {
+        "name": "Docker volumes",
+        "description": "The volumes of a Docker host, every night."
+      },
+      "container-databases": {
+        "name": "Container databases",
+        "description": "A Docker Compose project: its folder and its .env files, every night."
+      },
+      "windows-user-profile": {
+        "name": "Windows user profile",
+        "description": "The profile folder of a Windows user, without temporary files, every night."
+      },
+      "etc-folder": {
+        "name": "/etc folder",
+        "description": "The configuration of a Linux host, every night."
+      }
+    },
+    "actions": {
+      "apply": "Apply",
+      "edit": "Edit",
+      "duplicate": "Duplicate",
+      "delete": "Delete"
+    },
+    "summary": {
+      "sources": "Sources",
+      "database": "Database",
+      "schedule": "Schedule",
+      "retention": "Retention",
+      "parameters": "Parameters"
+    },
+    "dialog": {
+      "createTitle": "New template",
+      "editTitle": "Edit the template",
+      "duplicateTitle": "Duplicate the template",
+      "copyName": "{{name}} (copy)",
+      "name": "Name",
+      "description": "Description",
+      "parametersTitle": "Parameters",
+      "parametersHelp": "A parameter goes into a path, a project or an exclusion as {name}. Without a default value, it is required when the template is applied.",
+      "paramName": "Name",
+      "paramDefault": "Default value",
+      "paramRequired": "Required",
+      "addParameter": "Add a parameter",
+      "removeParameter": "Remove the parameter {{name}}",
+      "sourcesTitle": "Sources",
+      "paths": "Paths (one per line)",
+      "pathsHelp": "The paths are checked for each agent when applied: they must stay within its allowed roots.",
+      "projects": "Compose projects (one per line)",
+      "projectsHelp": "The name of a Compose project discovered on the agent, or a parameter.",
+      "excludes": "Exclusions (one per line)",
+      "kept": {
+        "title": "Kept as is (not editable here):",
+        "hooks": "Hooks before and after the backup",
+        "bandwidth": "Upload limit",
+        "dockerConsistency": "Docker consistency (project stop)",
+        "databases": "Database sources"
+      },
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "issues": {
+      "name": "The name is required ({{max}} characters at most).",
+      "description": "The description is {{max}} characters at most.",
+      "tooManyParameters": "{{max}} parameters at most.",
+      "parameterName": "A parameter name starts with a letter, then letters and digits ({{max}} at most).",
+      "parameterDuplicate": "Two parameters have the same name.",
+      "parameterValue": "A default value is {{max}} characters at most.",
+      "sources": "A template needs at least one source.",
+      "tooManySources": "Too many sources (64 at most).",
+      "tooManyExcludes": "Too many exclusions (128 at most).",
+      "patternLength": "An exclusion is 1024 characters at most.",
+      "undeclared": "Parameters used but not declared: {{names}}."
+    },
+    "errors": {
+      "template_name_taken": "Another template already has this name.",
+      "template_builtin": "A built-in template cannot be changed or deleted: duplicate it.",
+      "template_limit_reached": "The maximum number of templates is reached.",
+      "generic": "The operation failed. Try again."
+    },
+    "delete": {
+      "title": "Delete the template “{{name}}”?",
+      "body": "Jobs already created from this template do not change.",
+      "confirm": "Delete",
+      "cancel": "Cancel"
+    },
+    "apply": {
+      "title": "Apply “{{name}}”",
+      "targetTitle": "Target",
+      "target": {
+        "agents": "Some agents",
+        "group": "A group"
+      },
+      "noAgents": "No agent available.",
+      "offline": "(offline)",
+      "group": "Group",
+      "groupHelp": "Each active agent of the group gets a job.",
+      "choose": "Choose…",
+      "destination": "Destination",
+      "valuesTitle": "Parameter values",
+      "required": "required",
+      "jobName": "Job name (optional)",
+      "enabled": "Job enabled",
+      "allOrNothing": "All or nothing: if a single agent refuses, no job is created.",
+      "submit": "Create the jobs",
+      "cancel": "Cancel",
+      "refused": "No job was created: at least one agent refuses.",
+      "failure": "{{agent}}: {{reason}}",
+      "failures": {
+        "name_taken": "a job already has this name on this agent",
+        "agent_revoked": "agent revoked",
+        "agent_not_found": "agent not found",
+        "destination_not_connected": "destination not connected",
+        "source_outside_roots": "path outside the agent's allowed roots",
+        "hook_unknown": "hook unknown to the agent",
+        "database_instance_unknown": "database instance unknown to the agent",
+        "compose_project_unknown": "Compose project unknown to the agent",
+        "invalid": "invalid fields",
+        "refused": "refused"
+      },
+      "errors": {
+        "noAgent": "Choose at least one agent.",
+        "noGroup": "Choose a group.",
+        "noDestination": "Choose a connected destination.",
+        "valueRequired": "This value is required.",
+        "generic": "Applying the template failed. Try again."
+      }
+    },
+    "result": {
+      "title_one": "{{count}} job created",
+      "title_other": "{{count}} jobs created",
+      "partial": "Some jobs could not be created after the checks (concurrent change):",
+      "passwordsWarning": "Passwords of the repositories created: they will not be shown here again. Keep them outside the application, they are needed to restore without the server.",
+      "saved": "I have kept the passwords"
+    },
+    "picker": {
+      "title": "Create jobs from a template",
+      "manage": "Manage templates",
+      "cancel": "Cancel"
+    }
+  },
+  "configuration": {
+    "title": "Configuration",
+    "subtitle": "Export the instance configuration to an encrypted file, or import it on this instance or on a blank one.",
+    "adminOnly": "This page is for administrators only.",
+    "excluded": "Not included: the certificate authority and certificates, user accounts, the agents themselves, the history (runs, snapshots, audit) and the deletion protection.",
+    "passphrase": {
+      "label": "Passphrase",
+      "confirm": "Confirm the passphrase",
+      "help": "At least {{min}} characters. It is neither stored nor recoverable: without it, the file is lost.",
+      "mismatch": "The two passphrases differ.",
+      "issues": {
+        "short": "The passphrase is at least {{min}} characters.",
+        "long": "The passphrase is {{max}} characters at most.",
+        "control": "The passphrase cannot contain a control character."
+      }
+    },
+    "export": {
+      "title": "Export",
+      "codeHelp": "Current 6-digit code: it is asked again to export with the secrets.",
+      "intro": "Brand, destinations, jobs, templates, notifications, groups and tags, encrypted with your passphrase (Argon2id and AES-256-GCM).",
+      "includeSecrets": "Include the secrets",
+      "secretsHelp": "Repository and database passwords, destination credentials and tokens, SMTP and channels. Without the secrets, they must be entered again after the import.",
+      "secretsWarning": "An export with secrets must be protected like a database backup: its security rests on the passphrase alone. Your authenticator code is required.",
+      "submit": "Export the configuration",
+      "working": "Encrypting…",
+      "done": "File “{{name}}” downloaded. Keep it away from the server."
+    },
+    "import": {
+      "title": "Import",
+      "codeHelp": "Current 6-digit code: it is always asked again to import.",
+      "intro": "The file is decrypted, then compared with the current configuration: a preview of the differences is shown before anything is written.",
+      "file": "Configuration file (.bhcfg)",
+      "fileRequired": "Choose a file.",
+      "fileErrors": {
+        "tooLarge": "The file is larger than 16 MiB.",
+        "unreadable": "The file could not be read."
+      },
+      "modeTitle": "Mode",
+      "mode": {
+        "merge": "Merge",
+        "replace": "Replace"
+      },
+      "modeHelp": {
+        "merge": "Adds and changes what the file contains, deletes nothing.",
+        "replace": "Also deletes what the file does not contain, within the exported types. Never a repository, a built-in template or the default e-mail channel."
+      },
+      "analyse": "Analyse the file",
+      "analysing": "Analysing…",
+      "previewTitle": "Import preview",
+      "previewIntro": "Exported on {{date}}, {{secrets}}. Mode: {{mode}}.",
+      "withSecrets": "with secrets",
+      "withoutSecrets": "without secrets",
+      "counts": {
+        "added": "Additions",
+        "updated": "Changes",
+        "deleted": "Deletions",
+        "skipped": "Skipped",
+        "conflicts": "Conflicts"
+      },
+      "agentsTitle": "Agent matching",
+      "agentsHelp": "An agent of the file is found by its identifier; otherwise choose the agent of this instance that matches it. Entries of an unmatched agent are skipped.",
+      "match": {
+        "SameId": "Same identifier",
+        "Mapped": "Chosen",
+        "Unresolved": "No match"
+      },
+      "mapAgent": "Agent of this instance for {{name}}",
+      "automatic": "Automatic",
+      "candidate": "same name or host",
+      "recompute": "Recompute the preview",
+      "unresolved_one": "{{count}} agent without a match: its entries will be skipped.",
+      "unresolved_other": "{{count}} agents without a match: their entries will be skipped.",
+      "itemsTitle": "Entries",
+      "showUnchanged": "Show unchanged entries ({{count}})",
+      "noChange": "Nothing changes.",
+      "columns": {
+        "action": "Action",
+        "kind": "Type",
+        "name": "Name",
+        "detail": "Detail"
+      },
+      "actions": {
+        "Add": "Add",
+        "Update": "Change",
+        "Unchanged": "Unchanged",
+        "Delete": "Delete",
+        "Skip": "Skipped",
+        "Conflict": "Conflict"
+      },
+      "secretField": "secret (value not shown)",
+      "blocked": "{{count}} conflict(s) to solve: the import is refused while any remains. Fix the agent matching or the file.",
+      "replaceWarning": "Replacing deletes {{count}} entry(ies) missing from the file.",
+      "replaceConfirm": "I understand that entries will be deleted",
+      "replaceRequired": "Confirm the replacement to continue.",
+      "apply": "Import the configuration",
+      "applying": "Importing…",
+      "back": "Back",
+      "done": "Configuration imported.",
+      "again": "Import another file"
+    },
+    "kinds": {
+      "agent": "Agent",
+      "label": "Group or tag",
+      "destination": "Destination",
+      "repository": "Repository",
+      "databaseInstance": "Database instance",
+      "job": "Job",
+      "jobTemplate": "Job template",
+      "channel": "Channel",
+      "rule": "Rule",
+      "messageTemplate": "Message template",
+      "notificationSettings": "Notification settings",
+      "email": "SMTP server",
+      "alertThresholds": "Alert thresholds",
+      "brand": "Brand",
+      "brandAsset": "Brand image"
+    },
+    "reasons": {
+      "agent_unresolved": "agent without a match",
+      "agent_map_invalid": "invalid agent matching",
+      "agent_mapped_twice": "two agents of the file target the same agent",
+      "repository_missing": "the repository does not exist here and the file carries no password for it",
+      "repository_path_differs": "the existing repository has another path",
+      "repository_password_differs": "the existing repository has another password",
+      "instance_skipped": "agent without a match",
+      "job_skipped": "repository or agent missing",
+      "job_destination_differs": "the existing job uses another destination",
+      "kind_differs": "a group and a tag with the same name",
+      "channel_type_differs": "a channel with the same name has another type",
+      "channel_skipped": "channel skipped",
+      "filter_unresolved": "filter without a match: the rule must not widen",
+      "secret_missing": "secrets absent from the file: a new destination cannot be created without them",
+      "destination_missing": "destination missing"
+    },
+    "errors": {
+      "invalid_file_or_passphrase": "Wrong passphrase, or the file was altered.",
+      "invalid_file": "This file is not a configuration export.",
+      "unsupported_version": "This file comes from a version this server cannot read.",
+      "invalid_code": "Wrong authenticator code.",
+      "locked_out": "Account locked: try again later.",
+      "import_conflicts": "The import has conflicts: nothing was written.",
+      "import_preview_stale": "The configuration changed since the preview: nothing was written. Check the new preview, then try again.",
+      "configuration_busy": "Another export or import is running. Try again in a moment.",
+      "keys_unreadable": "This server's secrets cannot be read: export without the secrets.",
+      "file_too_large": "The file is too large (16 MiB at most).",
+      "generic": "The operation failed. Check your input and try again."
+    }
   }
 }

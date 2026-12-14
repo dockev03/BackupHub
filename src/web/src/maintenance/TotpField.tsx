@@ -7,10 +7,13 @@ export function TotpField({
   value,
   onChange,
   invalid,
+  help,
 }: {
   value: string
   onChange: (value: string) => void
   invalid: boolean
+  /** Replaces the default help text (deletions and protection changes) where the code is asked for another action. */
+  help?: string
 }) {
   const { t } = useTranslation()
   const id = useId()
@@ -28,7 +31,7 @@ export function TotpField({
           onChange(event.target.value)
         }}
       />
-      <p className="text-muted-foreground mt-1 text-xs">{t('maintenance.code.help')}</p>
+      <p className="text-muted-foreground mt-1 text-xs">{help ?? t('maintenance.code.help')}</p>
       {invalid && (
         <p role="alert" className="text-danger mt-1 text-xs">
           {t('maintenance.code.required')}

@@ -99,7 +99,8 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Tableau de bord** : section « Anomalies » (F35, 08b-3) : les 5 plus récentes (job, mesure, valeur et valeur habituelle, écart en « N fois l'habitude », date), chacune menant à l'onglet « Anomalies » de son job ; message d'état vide quand rien n'est inhabituel.
 - **Détail d'un job, onglet « Anomalies »** (08b-3, `/jobs/:id?tab=anomalies`) : les anomalies du job (volume ajouté ou durée dépassant nettement l'habitude), lisibles par tout utilisateur connecté.
 - **Administration > Marque** : nom, logos, couleurs avec aperçu en direct, liens, pied de page (W01, W02).
-- **Administration > Configuration** : export chiffré et import (F45).
+- **Administration > Modèles de jobs** (10a-3, `/admin/templates`) : modèles fournis (lecture seule, « Dupliquer ») et propres au tenant, création, modification, suppression, « Appliquer » à des agents ou à un groupe (valeurs des paramètres, refus tout ou rien listé par agent, mots de passe de dépôt affichés une seule fois) ; « Créer depuis un modèle » sur la page Jobs.
+- **Administration > Configuration** (10a-3, `/admin/configuration`) : export chiffré par phrase de passe, avec ou sans secrets (code TOTP avec les secrets) ; import en trois temps (fichier, phrase de passe et mode fusion ou remplacement ; aperçu des différences avec correspondance des agents ; confirmation par code TOTP et empreinte de l'aperçu) (F45).
 - **Administration > Mises à jour agents** : versions disponibles, déploiement par agent ou groupe, état (F41).
 - Sélecteur de langue FR/EN dans le profil (F46).
 

@@ -17,6 +17,8 @@ import { AuditPage } from '@/pages/AuditPage'
 import { DashboardPage } from '@/dashboard/DashboardPage'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
 import { EmailAdminPage } from '@/pages/admin/EmailAdminPage'
+import { ConfigurationPage } from '@/configuration/ConfigurationPage'
+import { TemplatesPage } from '@/templates/TemplatesPage'
 import { NotificationsPage } from '@/notifications/NotificationsPage'
 import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
@@ -100,6 +102,8 @@ export function AppRoutes() {
             <Route path="admin" element={<Navigate to="/settings" replace />} />
             <Route path="admin/brand" element={<BrandAdminPage />} />
             <Route path="admin/email" element={<EmailAdminPage />} />
+            <Route path="admin/templates" element={<TemplatesPage />} />
+            <Route path="admin/configuration" element={<ConfigurationPage />} />
             {import.meta.env.DEV && <Route path="design" element={<DesignSystemDemoPage />} />}
             <Route path="*" element={<NotFoundPage />} />
           </Route>

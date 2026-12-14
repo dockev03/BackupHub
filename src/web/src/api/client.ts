@@ -12,6 +12,8 @@ export class ApiError extends Error {
   readonly code: string | undefined
   /** The `message` extension of the problem document (the text of an agent, as for `agent_error`), when there is one. */
   readonly detail: string | undefined
+  /** The whole problem document, for answers that carry more than a code (agents refusing a template, a stale preview). */
+  readonly body: unknown
 
   constructor(
     status: number,
@@ -20,6 +22,7 @@ export class ApiError extends Error {
     problemType?: string,
     code?: string,
     detail?: string,
+    body?: unknown,
   ) {
     super(message)
     this.name = 'ApiError'
@@ -28,6 +31,7 @@ export class ApiError extends Error {
     this.problemType = problemType
     this.code = code
     this.detail = detail
+    this.body = body
   }
 }
 
@@ -72,6 +76,20 @@ export interface ApiRequest {
   /** Sent as is (a file). */
   body?: Blob
   signal?: AbortSignal | undefined
+  /** The answer is a file: resolves to a `DownloadedFile` instead of JSON. */
+  binary?: boolean
+}
+
+/** A file answered by the API (the export of the configuration), with the name the server proposed. */
+export interface DownloadedFile {
+  blob: Blob
+  filename: string | null
+}
+
+function filenameOf(response: Response): string | null {
+  const header = response.headers.get('Content-Disposition') ?? ''
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header)
+  return match?.[1] === undefined ? null : decodeURIComponent(match[1])
 }
 
 function readXsrfToken(): string | undefined {
@@ -103,6 +121,7 @@ async function toError(response: Response): Promise<ApiError> {
   let problemType: string | undefined
   let code: string | undefined
   let detail: string | undefined
+  let body: unknown
   try {
     const problem = (await response.json()) as {
       title?: unknown
@@ -111,6 +130,7 @@ async function toError(response: Response): Promise<ApiError> {
       code?: unknown
       message?: unknown
     }
+    body = problem
     if (typeof problem.title === 'string') {
       message = problem.title
     }
@@ -129,7 +149,7 @@ async function toError(response: Response): Promise<ApiError> {
   } catch {
     // Not a JSON problem document: the status is enough.
   }
-  return new ApiError(response.status, message, errors, problemType, code, detail)
+  return new ApiError(response.status, message, errors, problemType, code, detail, body)
 }
 
 /** Calls the API (same origin, session cookie). Throws an ApiError for a non-success status. */
@@ -143,7 +163,7 @@ export async function apiRequest<T>(path: string, request: ApiRequest = {}): Pro
   }
 
   const send = async (freshToken: boolean): Promise<Response> => {
-    const headers: Record<string, string> = { Accept: 'application/json' }
+    const headers: Record<string, string> = { Accept: request.binary === true ? '*/*' : 'application/json' }
     if (method !== 'GET') {
       const token = await xsrfToken(request.signal, freshToken)
       if (token !== undefined) {
@@ -174,6 +194,9 @@ export async function apiRequest<T>(path: string, request: ApiRequest = {}): Pro
       unauthorizedHandler?.()
     }
     throw failure
+  }
+  if (request.binary === true) {
+    return { blob: await response.blob(), filename: filenameOf(response) } as T
   }
   if (response.status === 204) {
     return undefined as T
