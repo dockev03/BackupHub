@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\BackupHub.Tray\BackupHub.Tray.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Renders the icons and the preview sheet without a display (tests only). -->
+    <PackageReference Include="Avalonia.Headless" />
+  </ItemGroup>
+  <Import Project="..\..\build\AvaloniaNoTelemetry.props" />
+</Project>

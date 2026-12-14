@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+    <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+    <xsd:element name="root" msdata:IsDataSet="true">
+      <xsd:complexType>
+        <xsd:choice maxOccurs="unbounded">
+          <xsd:element name="data">
+            <xsd:complexType>
+              <xsd:sequence>
+                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+              </xsd:sequence>
+              <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+              <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+              <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+              <xsd:attribute ref="xml:space" />
+            </xsd:complexType>
+          </xsd:element>
+        </xsd:choice>
+      </xsd:complexType>
+    </xsd:element>
+  </xsd:schema>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <!-- French is the neutral language; English and the language choice come with 09b-2. {0}... are placeholders. -->
+  <data name="State_Ok" xml:space="preserve"><value>Tout est à jour</value></data>
+  <data name="State_Running" xml:space="preserve"><value>Sauvegarde en cours</value></data>
+  <data name="State_Failed" xml:space="preserve"><value>Dernière sauvegarde en échec</value></data>
+  <data name="State_WarningServer" xml:space="preserve"><value>Serveur injoignable</value></data>
+  <data name="State_WarningLate" xml:space="preserve"><value>Sauvegarde en retard</value></data>
+  <data name="State_Stopped" xml:space="preserve"><value>Service arrêté</value></data>
+  <data name="Tooltip_Title" xml:space="preserve"><value>{0} : {1}</value></data>
+  <data name="Tooltip_Progress" xml:space="preserve"><value>{0} ({1} %)</value></data>
+  <data name="Tooltip_LastSuccess" xml:space="preserve"><value>Dernière réussie : {0}</value></data>
+  <data name="Tooltip_NoSuccess" xml:space="preserve"><value>Aucune sauvegarde réussie</value></data>
+  <data name="Tooltip_Next" xml:space="preserve"><value>Prochaine : {0}</value></data>
+  <data name="Format_DateTime" xml:space="preserve"><value>dd/MM HH:mm</value></data>
+  <data name="Menu_RunNow" xml:space="preserve"><value>Sauvegarder maintenant</value></data>
+  <data name="Menu_CancelRun" xml:space="preserve"><value>Arrêter la sauvegarde en cours</value></data>
+  <data name="Menu_OpenConsole" xml:space="preserve"><value>Ouvrir la console</value></data>
+  <data name="Menu_OpenLogs" xml:space="preserve"><value>Ouvrir les journaux</value></data>
+  <data name="Menu_About" xml:space="preserve"><value>À propos</value></data>
+  <data name="About_Product" xml:space="preserve"><value>{0}</value></data>
+  <data name="About_Version" xml:space="preserve"><value>Agent version {0}</value></data>
+  <data name="Notice_Forbidden" xml:space="preserve"><value>Action réservée aux administrateurs</value></data>
+  <data name="Notice_Busy" xml:space="preserve"><value>Une opération est déjà en cours</value></data>
+  <data name="Notice_NotFound" xml:space="preserve"><value>Job introuvable ou inactif</value></data>
+  <data name="Notice_NotRunning" xml:space="preserve"><value>Aucune sauvegarde en cours</value></data>
+  <data name="Notice_Failed" xml:space="preserve"><value>Action impossible</value></data>
+</root>

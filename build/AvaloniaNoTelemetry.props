@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    Avalonia.BuildServices (a dependency of Avalonia, MIT) runs a build task, AvaloniaStats, that sends anonymous usage
+    data (hashed project name, machine kind, CI and AI-agent detection...) at every compilation. A project without an
+    Avalonia licence may opt out. We do it by construction, so that it holds on every machine and in the CI without
+    any environment variable: the task only runs when UsedAvaloniaProducts is not empty, and it is emptied here, in
+    the body of the project, after Avalonia's own props filled it. Checked by tests/BackupHub.Tray.Tests (TelemetryTests).
+  -->
+  <PropertyGroup>
+    <UsedAvaloniaProducts />
+  </PropertyGroup>
+</Project>
