@@ -34,6 +34,10 @@
     <!-- Liquid templates of the e-mails, rendered without code execution (W03). MIT. -->
     <PackageVersion Include="Fluid.Core" Version="2.41.2" />
   </ItemGroup>
+  <ItemGroup Label="Cryptography">
+    <!-- Argon2id of the encrypted configuration export (F45, ADR-0017), later Ed25519 of the signed agent updates (F41). MIT. -->
+    <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
+  </ItemGroup>
   <ItemGroup Label="Agent">
     <!-- DPAPI (machine scope) protects the agent's private key on Windows. MIT. -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />

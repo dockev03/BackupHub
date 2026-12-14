@@ -104,6 +104,8 @@ Un dépôt Restic par couple (Agent, Destination).
 
 Créé avec le premier job d'un couple (agent, destination), jamais supprimé par l'application en v1.
 
+Un import de configuration (F45, ADR-0017) peut aussi le créer : il garde alors le chemin et le mot de passe de l'instance d'origine (`Path` sous le dossier racine de la destination, nom de dossier de 64 caractères au plus en lettres, chiffres, `-` et `_`), pour que les jobs importés retrouvent leurs sauvegardes.
+
 ### BackupJob
 
 | Champ | Type | Note |
@@ -190,6 +192,8 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `NotificationSettings` | 08 | Fait en 08b-2 (F33, F35) : une ligne par tenant (`TenantId` clé), `ReportDay` (texte), `ReportHour`, `ReportTimeZone` (IANA, 64), `AnomalyFactor` (2 à 20), `LastReportAt?` (dernier créneau envoyé), `UpdatedAt`. Sans ligne : lundi 8 h, `Europe/Paris`, facteur 5 |
 | `JobTemplate` | 10 | Fait en 10a-1 (F40) : `Name` (64, unique par tenant sans tenir compte de la casse), `Description?` (500), `Parameters` jsonb (10 au plus : `Name` identifiant de 32 caractères, `DefaultValue?`), `Definition` jsonb (mêmes champs que la création d'un job sans agent ni destination : sources, exclusions, bande passante, planning, rétention, hooks, alertes, cohérence Docker ; `{parametre}` autorisé dans les chemins, projets et exclusions), `CreatedAt`, `UpdatedAt`. 100 au plus par tenant. Les 4 modèles fournis ne sont pas stockés (identifiants fixes, lecture seule). Aucun lien n'est gardé entre un modèle et les jobs créés depuis lui |
 | `AgentRelease` | 10 | Version, OS/arch, URL, signature, somme, statut de déploiement (F41) |
+
+L'export de configuration (F45, 10a-2) n'ajoute aucune entité : le fichier `.bhcfg` (format décrit par ADR-0017) n'est jamais conservé par le serveur. Il contient les entités de configuration ci-dessus (marque, destinations, dépôts, instances de bases, jobs, modèles, canaux, règles hors règles de job, modèles de messages, paramètres de notification, SMTP, seuils, groupes et étiquettes), jamais la CA, les comptes, les agents ni l'historique.
 
 | `SmtpSettings` | 05 | Hôte, port, mode TLS (aucun, STARTTLS, TLS implicite), utilisateur, mot de passe chiffré, expéditeur, nom affiché (marque) |
 | `JobEmailAlert` | 05 | Remplacée en 08a par trois `NotificationRule` du job (`OwnerJobId`) : `RunFailed` (défaut actif), `RunSucceeded` (défaut inactif), `JobLate` (défaut actif), avec les destinataires du job. `BackupJob` garde `AlertLateAfterHours?` et `LateNotifiedAt?` |

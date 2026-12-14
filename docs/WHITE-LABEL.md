@@ -61,6 +61,7 @@ Les valeurs ci-dessus sont celles de la marque par défaut (`branding/default/`)
 - Endpoint **public** `GET /api/v1/branding` (nécessaire pour la page de connexion), contenant uniquement des informations publiques.
 - Assets servis depuis `/branding/*` avec ETag et revalidation (`no-cache`), uniquement ceux de la marque active. Le dossier monté se règle par `BackupHub:Branding:Directory` (défaut `/app/branding`), la taille maximale d'une image par `BackupHub:Branding:MaxAssetBytes` (défaut 512 Kio).
 - `IBrandProvider` injecté partout où un nom ou un lien de marque apparaît (e-mails, notifications, titres, en-têtes).
+- Export et import de configuration (F45, 10a-2) : les surcharges enregistrées en base et les images téléversées font partie du fichier ; la fusion superpose les surcharges du fichier à celles de la cible, le remplacement ne garde que celles du fichier. Le dossier monté et la marque embarquée ne sont jamais exportés. La marque étant globale en v1, l'importer la change pour toute l'instance.
 
 ### Front
 - Au démarrage, chargement de `/api/v1/branding`, puis injection des tokens en variables CSS sur `:root` (`--accent`, `--radius`...).

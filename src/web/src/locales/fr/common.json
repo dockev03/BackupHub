@@ -469,7 +469,10 @@
       "JobTemplateCreated": "Modèle de job créé",
       "JobTemplateUpdated": "Modèle de job modifié",
       "JobTemplateDeleted": "Modèle de job supprimé",
-      "JobTemplateApplied": "Modèle de job appliqué"
+      "JobTemplateApplied": "Modèle de job appliqué",
+      "ConfigurationExported": "Configuration exportée",
+      "ConfigurationImportPreviewed": "Aperçu d'import de configuration",
+      "ConfigurationImported": "Configuration importée"
     },
     "total_one": "{{count}} événement"
   },

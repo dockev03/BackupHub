@@ -45,7 +45,7 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 
 - [ ] Un paquet de mise à jour à signature invalide est refusé par l'agent (test).
 - [ ] Mise à jour d'un groupe d'agents réussie ; échec simulé avec retour automatique à la version précédente.
-- [ ] Export puis import sur une instance vierge : configuration identique.
+- [x] Export puis import sur une instance vierge : configuration identique (10a-2, `ConfigurationTransferTests`, tenant vierge ; l'écran vient en 10a-3).
 - [ ] Connexion par passkey fonctionnelle.
 - [ ] Un `Viewer` ne peut rien modifier (tests sur tous les endpoints mutants).
 - [ ] Release taguée produisant image multi-arch, binaires, MSI, installables en suivant uniquement `DEPLOYMENT.md`.
@@ -63,3 +63,16 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 - API `/api/v1/job-templates` : lecture pour tout utilisateur connecté, création, modification, suppression et `POST /{id}/apply` pour les admins ; 409 `template_name_taken`, `template_builtin`, `template_limit_reached`. Les 4 modèles fournis (`docker-volumes`, `container-databases`, `windows-user-profile`, `etc-folder`) sont listés en tête, en lecture seule.
 - `apply` : `agentIds` ou `groupId` (agents actifs du groupe), `destinationId`, `name?`, `enabled?`, `values?`. Tout ou rien : chaque agent est d'abord vérifié sans écriture (`IBackupJobs.CreateAsync(validateOnly)`), un refus donne 409 `template_apply_refused` avec la liste des agents en échec et la raison, aucun job créé. Réponse 201 avec les jobs et les dépôts créés **avec leur mot de passe, une seule fois** (`Cache-Control: no-store`) ; 207 si un job échoue après la vérification (changement concurrent). Audit : `JobTemplateApplied` plus un `JobCreated` par job.
 - Code : `Domain/Jobs/JobTemplate`, `BuiltInJobTemplates`, `Application/Jobs/JobTemplateContracts`, `Infrastructure/Jobs/EfJobTemplates` et `JobTemplateJson`, `Server/Jobs/JobTemplateEndpoints`, migration `AddJobTemplates`. Libellés d'audit FR/EN ajoutés au front (test `auditApi.test.ts`) ; l'écran viendra en 10a-3.
+
+## Notes 10a-2
+
+- Décisions validées (D1 à D5) : un agent non résolu fait ignorer ses éléments (listés dans l'aperçu) au lieu de bloquer ; les dépôts sont exportés avec leur mot de passe quand le fichier porte les secrets, et sans secrets un job dont le dépôt n'existe pas sur la cible est ignoré ; les instances de bases sont exportées ; le remplacement ne touche que les types exportés et ne supprime jamais un dépôt, un modèle fourni ni le canal par défaut ; `ProtectionSettings` n'est pas exporté.
+- Écarts relevés pendant le développement : une destination nouvelle sans secrets est ignorée (`secret_missing`) avec ses dépôts et jobs, l'API ne permettant pas de saisir ensuite le client OAuth ; un canal nouveau sans secrets est créé désactivé ; la phrase de passe est prise en UTF-8 telle que saisie (globalisation invariante, pas de normalisation Unicode) ; sans secrets, le chemin et l'état des dépôts restent exportés (ce ne sont pas des secrets).
+- Format et sécurité : ADR-0017 et `SECURITY.md` S20. Paquet ajouté : BouncyCastle.Cryptography 2.7.0 (MIT), dans Infrastructure.
+- API `/api/v1/configuration` (administrateurs, anti-CSRF, limitation de débit des routes d'authentification, `Cache-Control: no-store`) :
+  - `POST /export` : `passphrase`, `includeSecrets`, `code` (TOTP, exigé avec les secrets) ; réponse `application/octet-stream` (`configuration-AAAAMMJJ-HHmm.bhcfg`).
+  - `POST /import/preview` : `file` (base64), `passphrase`, `mode` (`merge` par défaut ou `replace`), `agentMap?` (agent du fichier vers agent de l'instance) ; renvoie les agents résolus, les éléments (`Add`, `Update`, `Unchanged`, `Delete`, `Skip`, `Conflict`, champs modifiés, raison), les compteurs, `canApply` et l'empreinte. Rien n'est écrit.
+  - `POST /import` : mêmes champs plus `code` (TOTP, toujours exigé) et `fingerprint` (celle de l'aperçu).
+  - Erreurs : 400 `invalid_file_or_passphrase`, `invalid_file`, `unsupported_version`, `invalid_code` ; 403 `locked_out` ; 409 `import_conflicts` et `import_preview_stale` (avec l'aperçu), `configuration_busy`, `keys_unreadable` ; 413 `file_too_large`.
+- Code : `Application/Configuration` (`ConfigurationPayload`, `ConfigurationContracts`, `ImportPlanner`), `Infrastructure/Configuration` (`ConfigurationFileCodec`, `ConfigurationReader`, `ConfigurationApplier`, `EfConfigurationTransfer`, `PayloadShape`), `Server/Admin/ConfigurationEndpoints`, `Repository.Import`. Aucune migration. Libellés d'audit FR/EN ajoutés au front ; l'écran viendra en 10a-3.
+- Tests : `ConfigurationFileCodecTests` (format, altérations, bornes, bombe de compression), `ImportPlannerTests` (correspondance, conflits, fusion et remplacement), `RepositoryImportTests`, `ConfigurationTransferTests` (aller-retour vers un tenant vierge, sans secrets, TOTP, phrase de passe, aperçu périmé, conflit sans écriture, anonyme et `Viewer`, audit et logs sans secret).

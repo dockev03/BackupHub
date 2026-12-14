@@ -83,6 +83,7 @@ internal static class ServerSetup
         services.AddBackupHubDestinations();
         services.AddBackupHubJobs();
         services.AddBackupHubAlerts();
+        services.AddBackupHubConfigurationTransfer();
         services.AddOptions<AlertsOptions>().Configure<IOptions<ServerOptions>>((alerts, server) => alerts.PublicUrl = server.Value.PublicUrl);
         services.AddSingleton<EnrollmentRateLimiter>();
         services.AddSingleton<DirectoryBrowseAuditThrottle>();
@@ -178,6 +179,7 @@ internal static class ServerSetup
         app.MapDestinationEndpoints();
         app.MapJobEndpoints();
         app.MapJobTemplateEndpoints();
+        app.MapConfigurationEndpoints();
         app.MapAlertEndpoints();
         app.MapNotificationEndpoints();
         app.MapDashboardEndpoints();

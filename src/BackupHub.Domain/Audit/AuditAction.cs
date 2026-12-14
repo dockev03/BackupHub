@@ -304,4 +304,19 @@ public enum AuditAction
 
     /// <summary>An administrator applied a template to agents. <c>Target</c>: the template name. <c>Details.templateId</c>, <c>agents</c>, <c>jobs</c>.</summary>
     JobTemplateApplied,
+
+    /// <summary>
+    /// An administrator exported the configuration (F45), or was refused. <c>Details.includesSecrets</c>, the number of
+    /// entries of each kind, or <c>reason</c>; never the passphrase nor any content.
+    /// </summary>
+    ConfigurationExported,
+
+    /// <summary>An administrator previewed an import. <c>Details.mode</c>, the counts of the differences, or <c>reason</c>.</summary>
+    ConfigurationImportPreviewed,
+
+    /// <summary>
+    /// An administrator imported a configuration, or was refused (nothing written). <c>Details.mode</c>,
+    /// <c>includesSecrets</c>, the counts of the differences, or <c>reason</c>.
+    /// </summary>
+    ConfigurationImported,
 }

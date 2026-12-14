@@ -81,7 +81,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 09b-2 | Client de barre des tâches : fenêtre d'état, toasts, thème, FR/EN, marque de construction | M | Fait |
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | Fait |
 | 10a-1 | Modèles de jobs (F40) : `JobTemplate`, 4 modèles fournis, API, application à des agents ou à un groupe (tout ou rien) | M | Fait |
-| 10a-2 | Export/import chiffré de la configuration (F45) : Argon2id + AES-GCM, aperçu des différences, fusion ou remplacement | M | À faire |
+| 10a-2 | Export/import chiffré de la configuration (F45) : Argon2id + AES-GCM, aperçu des différences, fusion ou remplacement | M | Fait |
 | 10a-3 | Front : modèles, page Administration > Configuration ; E2E | M | À faire |
 | 10b-1 | Signature des paquets d'agent (Ed25519), clé publique à la construction, vérificateur dans l'agent | M | À faire |
 | 10b-2 | Commande `UpdateAgent` : téléchargement, vérification, remplacement, redémarrage, retour arrière | L | À faire |
