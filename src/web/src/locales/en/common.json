@@ -469,7 +469,10 @@
       "JobTemplateCreated": "Job template created",
       "JobTemplateUpdated": "Job template changed",
       "JobTemplateDeleted": "Job template deleted",
-      "JobTemplateApplied": "Job template applied"
+      "JobTemplateApplied": "Job template applied",
+      "ConfigurationExported": "Configuration exported",
+      "ConfigurationImportPreviewed": "Configuration import previewed",
+      "ConfigurationImported": "Configuration imported"
     },
     "total_one": "{{count}} event"
   },

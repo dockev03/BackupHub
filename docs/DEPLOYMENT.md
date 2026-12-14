@@ -107,6 +107,8 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 | Base PostgreSQL (`pg_dump`) | Configuration, jobs, historique |
 | Mots de passe des dépôts Restic, **hors BackupHub** | Seule garantie de restauration si tout le serveur est perdu |
 
+L'export chiffré de la configuration (F45, Administration) complète ces sauvegardes sans les remplacer : il reprend la configuration (destinations, jobs, dépôts avec leurs mots de passe s'il inclut les secrets, notifications, marque) mais ni la CA, ni les comptes, ni les agents, ni l'historique. Après un import sur une nouvelle instance, les agents doivent être enrôlés à nouveau puis associés à ceux du fichier lors de l'aperçu. Un export avec secrets se conserve comme une sauvegarde de la base, avec une phrase de passe longue gardée à part (ADR-0017).
+
 Le serveur central doit donc être lui-même sauvegardé, idéalement par un mécanisme indépendant de BackupHub. Exemple pour le volume de données (serveur arrêté) :
 
 ```bash

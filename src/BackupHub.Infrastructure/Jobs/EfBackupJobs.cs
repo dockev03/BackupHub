@@ -85,12 +85,12 @@ internal sealed class EfBackupJobs(
         }
 
         var settings = validation.Settings!;
-        if (await UnknownInstancesAsync(agentId, settings, cancellationToken) is { } unknown)
+        if (await UnknownInstancesAsync(db, agentId, settings, cancellationToken) is { } unknown)
         {
             return unknown;
         }
 
-        if (await UnknownProjectsAsync(agent, settings, cancellationToken) is { } unknownProjects)
+        if (await UnknownProjectsAsync(db, agent, settings, cancellationToken) is { } unknownProjects)
         {
             return unknownProjects;
         }
@@ -185,12 +185,12 @@ internal sealed class EfBackupJobs(
         }
 
         var settings = validation.Settings!;
-        if (await UnknownInstancesAsync(job.AgentId, settings, cancellationToken) is { } unknown)
+        if (await UnknownInstancesAsync(db, job.AgentId, settings, cancellationToken) is { } unknown)
         {
             return unknown;
         }
 
-        if (await UnknownProjectsAsync(agent, settings, cancellationToken) is { } unknownProjects)
+        if (await UnknownProjectsAsync(db, agent, settings, cancellationToken) is { } unknownProjects)
         {
             return unknownProjects;
         }
@@ -234,7 +234,7 @@ internal sealed class EfBackupJobs(
     }
 
     /// <summary>The settings when the input is valid for this agent; otherwise the refusal to return.</summary>
-    private static Validation Validate(Agent agent, JobInput input, ICronSchedule cron)
+    internal static Validation Validate(Agent agent, JobInput input, ICronSchedule cron)
     {
         var windows = string.Equals(agent.Os, "windows", StringComparison.Ordinal);
         var bandwidthValid = BandwidthLimit.TryCreate(input.Bandwidth, out var bandwidth, out var bandwidthErrors);
@@ -269,7 +269,7 @@ internal sealed class EfBackupJobs(
     }
 
     /// <summary>Every database source names an instance of this agent in the tenant (S19); otherwise the refusal to return.</summary>
-    private async Task<JobResult?> UnknownInstancesAsync(Guid agentId, JobSettings settings, CancellationToken cancellationToken)
+    internal static async Task<JobResult?> UnknownInstancesAsync(BackupHubDbContext db, Guid agentId, JobSettings settings, CancellationToken cancellationToken)
     {
         var wanted = settings.DatabaseInstanceIds.ToArray();
         if (wanted.Length == 0)
@@ -302,7 +302,7 @@ internal sealed class EfBackupJobs(
     /// Every Compose project of the job (sources and consistency mode) is in the agent's last Docker discovery; a source
     /// project also has a folder within the agent's roots (S4). The agent checks again against its own registry.
     /// </summary>
-    private async Task<JobResult?> UnknownProjectsAsync(Agent agent, JobSettings settings, CancellationToken cancellationToken)
+    internal static async Task<JobResult?> UnknownProjectsAsync(BackupHubDbContext db, Agent agent, JobSettings settings, CancellationToken cancellationToken)
     {
         var sourceProjects = settings.ComposeProjects.ToArray();
         var stopped = settings.DockerConsistency?.Project;
@@ -359,5 +359,5 @@ internal sealed class EfBackupJobs(
     private static JobAlertsDto Alerts(JobSettings settings) =>
         new(settings.Alerts.OnFailure, settings.Alerts.OnSuccess, settings.Alerts.OnLate, settings.Alerts.Recipients, settings.Alerts.LateAfterHours);
 
-    private sealed record Validation(JobResult? Refusal, JobSettings? Settings);
+    internal sealed record Validation(JobResult? Refusal, JobSettings? Settings);
 }

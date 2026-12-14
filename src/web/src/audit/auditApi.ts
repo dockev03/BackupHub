@@ -91,6 +91,9 @@ export const auditActions = [
   'JobTemplateUpdated',
   'JobTemplateDeleted',
   'JobTemplateApplied',
+  'ConfigurationExported',
+  'ConfigurationImportPreviewed',
+  'ConfigurationImported',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]

@@ -78,6 +78,44 @@ public sealed class Repository
         };
     }
 
+    /// <summary>
+    /// A repository brought by a configuration import (F45): it keeps the path and the password of the backups already
+    /// made, whatever the agent's identifier on this instance. The path must sit in the destination's folder.
+    /// </summary>
+    /// <exception cref="ArgumentException">The path is not <c>&lt;rootFolder&gt;/&lt;name&gt;</c> with a plain name.</exception>
+    public static Repository Import(Guid id, Guid agentId, Guid destinationId, string rootFolder, string path, string encryptedPassword, DateTimeOffset? initializedAt, DateTimeOffset now)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(encryptedPassword);
+        if (!IsImportablePath(rootFolder, path))
+        {
+            throw new ArgumentException("The path is not a folder of the destination's root folder.", nameof(path));
+        }
+
+        return new Repository
+        {
+            Id = id,
+            AgentId = agentId,
+            DestinationId = destinationId,
+            Path = path,
+            EncryptedPassword = encryptedPassword,
+            CreatedAt = now.ToUniversalTime(),
+            InitializedAt = initializedAt?.ToUniversalTime(),
+        };
+    }
+
+    /// <summary><c>&lt;rootFolder&gt;/&lt;name&gt;</c>, the name made of letters, digits, <c>-</c> and <c>_</c> (an agent identifier).</summary>
+    public static bool IsImportablePath(string rootFolder, string? path)
+    {
+        ArgumentNullException.ThrowIfNull(rootFolder);
+        if (path is null || !path.StartsWith(rootFolder + "/", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var name = path[(rootFolder.Length + 1)..];
+        return name.Length is > 0 and <= 64 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+    }
+
     public void MarkRevealed(DateTimeOffset now) => PasswordRevealedAt = now.ToUniversalTime();
 
     /// <summary>A run reported that it created the repository (<c>restic init</c>). The first report wins.</summary>
