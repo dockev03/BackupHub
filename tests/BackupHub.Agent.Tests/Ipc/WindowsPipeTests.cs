@@ -65,8 +65,10 @@ public sealed class WindowsPipeTests
         await client.ConnectAsync(10_000, ct).WaitAsync(step, ct);
         await accepted.WaitAsync(step, ct);
         // Windows lets a server impersonate its client only after the client has written something.
+        // The pipe has no buffer: a write completes only when the server is reading, as the real server always is.
+        var read = server.ReadAsync(new byte[1], ct).AsTask();
         await client.WriteAsync(new byte[] { (byte)'x' }, ct).AsTask().WaitAsync(step, ct);
-        (await server.ReadAsync(new byte[1], ct).AsTask().WaitAsync(step, ct)).Should().Be(1);
+        (await read.WaitAsync(step, ct)).Should().Be(1);
 
         var caller = new WindowsCallerIdentityResolver().Resolve(server);
 
