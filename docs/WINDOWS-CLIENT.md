@@ -27,8 +27,8 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
   - « Ouvrir la console » (URL de l'UI centrale dans le navigateur) ;
   - « Ouvrir les journaux » (administrateurs uniquement) ;
   - à propos (version, marque).
-- Notifications Windows (toasts) en cas d'échec ou de reprise après échec.
-- Thème clair/sombre suivant Windows, textes FR/EN, marque issue du fichier de marque de construction (W04).
+- Notifications (toasts) en cas d'échec ou de reprise après échec : fenêtre du client en bas à droite, sans focus, qui disparaît seule (09b-2).
+- Thème clair/sombre suivant Windows, textes FR/EN (langue de Windows par défaut, réglage manuel dans la fenêtre d'état, enregistré par utilisateur), marque issue du fichier de marque de construction (W04).
 
 ## Communication locale (named pipe)
 
