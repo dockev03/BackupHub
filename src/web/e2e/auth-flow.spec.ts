@@ -1868,7 +1868,7 @@ test('job templates and configuration: a template refused then applied to a real
     await expect(editor).toHaveCount(0)
     const own = cards.filter({ hasText: 'Dossier E2E' })
     await expect(own).toHaveCount(1)
-    await expect(own.getByText('{dir}')).toBeVisible()
+    await expect(own.getByRole('code').filter({ hasText: '{dir}' })).toBeVisible()
 
     // Applied outside the roots the agent declared: all or nothing, the refusal names the agent.
     await own.getByRole('button', { name: 'Appliquer' }).click()
