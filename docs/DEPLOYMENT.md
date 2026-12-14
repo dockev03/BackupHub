@@ -265,6 +265,16 @@ Le script vérifie les SHA-256 de `restic` et `rclone` (versions épinglées) av
 
 L'agent, le client, l'action personnalisée et les MSI sont signés quand un certificat de signature de code de la marque est fourni (sinon SmartScreen avertit à l'installation). En CI, deux secrets du dépôt : `WINDOWS_SIGNING_PFX` (PFX en base64) et `WINDOWS_SIGNING_PASSWORD`, plus la variable `WINDOWS_SIGNING_TIMESTAMP_URL` (serveur d'horodatage RFC 3161 de l'autorité, facultatif mais recommandé : sans horodatage, la signature expire avec le certificat). Le PFX est importé dans le magasin de l'utilisateur du runner et `signtool` signe par empreinte : aucun mot de passe sur une ligne de commande. Sans secret, la CI signe avec un certificat autosigné éphémère pour vérifier l'étape à chaque build ; ces MSI ne sont pas distribuables.
 
+## Clé de signature des mises à jour d'agent
+
+Les mises à jour à distance (F41) n'installent qu'un paquet signé par la clé **hors ligne** de la marque (ADR-0011, `SECURITY.md` S11). Sur une machine hors ligne, avec `minisign` 0.11 ou plus récent :
+
+1. `minisign -G -p <marque>.pub -s <marque>.key` : la clé secrète, protégée par mot de passe, ne quitte jamais cette machine (en garder une copie hors ligne : sa perte impose de redistribuer les agents à la main).
+2. Recopier la deuxième ligne de `<marque>.pub` (`RW...`) dans `updatePublicKey` de `branding/<marque>/agent-brand.json`, puis construire les agents. Un agent construit sans clé refuse toute mise à jour à distance (cas de la marque par défaut jusqu'à sa première release signée).
+3. Pour chaque paquet : `deploy/agent/sign-package.sh <paquet> <rid> <X.Y.Z> --brand <marque> --key <marque>.key` écrit `<paquet>.minisig` avec le commentaire de confiance `product=<serviceName> version=X.Y.Z rid=<rid>` et affiche la SHA-256 du paquet. La version est une version de release (`X.Y.Z`, sans suffixe) : l'agent refuse un paquet qui n'est pas strictement plus récent que lui, sauf `updates.allowDowngrade`.
+
+Rotation : générer une nouvelle paire, la déclarer dans `updatePublicKeyNext`, distribuer une version signée par l'ancienne clé, puis signer avec la nouvelle et la passer dans `updatePublicKey` (procédure complète dans `OPERATIONS.md`, 10d-2).
+
 ## Vérifications après déploiement
 
 - [ ] UI accessible sur `https://<IP>:8443`, 2FA exigée ; le port 8080 redirige vers HTTPS (ou est désactivé).

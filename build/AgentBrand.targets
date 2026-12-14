@@ -100,7 +100,7 @@
         var fileName = new Regex("^[A-Za-z0-9._-]{1,64}$");
         var guid = new Regex("^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$");
         var required = new[] { "serviceName", "displayName", "binaryName", "linuxInstallDir", "linuxConfigDir", "linuxDataDir", "windowsCompany", "windowsProductName" };
-        var optional = new[] { "trayName", "trayIcon", "trayAccent", "msiUpgradeCode" };
+        var optional = new[] { "trayName", "trayIcon", "trayAccent", "msiUpgradeCode", "updatePublicKey", "updatePublicKeyNext" };
 
         var values = new Dictionary<string, string>();
         if (!File.Exists(BrandFile))
@@ -157,6 +157,14 @@
         if (bad("trayIcon", fileName)) errors.Add("trayIcon must be a file name");
         if (bad("trayAccent", new Regex("^#[0-9A-Fa-f]{6}$"))) errors.Add("trayAccent must be a colour written #RRGGBB");
         if (bad("msiUpgradeCode", guid)) errors.Add("msiUpgradeCode must be a GUID");
+        // Minisign public key line: base64("Ed" || key id || Ed25519 key), 56 characters (F41, ADR-0011).
+        var minisignKey = new Regex("^RW[A-Za-z0-9+/]{54}$");
+        foreach (var key in new[] { "updatePublicKey", "updatePublicKeyNext" })
+        {
+            if (bad(key, minisignKey)) errors.Add(key + " must be the second line of a minisign .pub file (RW followed by 54 base64 characters)");
+        }
+        if (values.ContainsKey("updatePublicKeyNext") && !values.ContainsKey("updatePublicKey")) errors.Add("updatePublicKeyNext needs updatePublicKey");
+        if (values.ContainsKey("updatePublicKeyNext") && values.ContainsKey("updatePublicKey") && values["updatePublicKey"] == values["updatePublicKeyNext"]) errors.Add("updatePublicKeyNext must differ from updatePublicKey");
 
         if (errors.Count > 0)
         {

@@ -35,7 +35,7 @@
     <PackageVersion Include="Fluid.Core" Version="2.41.2" />
   </ItemGroup>
   <ItemGroup Label="Cryptography">
-    <!-- Argon2id of the encrypted configuration export (F45, ADR-0017), later Ed25519 of the signed agent updates (F41). MIT. -->
+    <!-- Argon2id of the encrypted configuration export (F45, ADR-0017), Ed25519 and BLAKE2b of the signed agent updates in the agent (F41, ADR-0011). MIT. -->
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
   </ItemGroup>
   <ItemGroup Label="Agent">

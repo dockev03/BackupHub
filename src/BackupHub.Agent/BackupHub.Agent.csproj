@@ -19,12 +19,17 @@
   <ItemGroup>
     <!-- The brand's service name, read at run time for the name of the local IPC pipe (09a). -->
     <AssemblyMetadata Include="BackupHub.ServiceName" Value="$(AgentServiceName)" />
+    <!-- The brand's update keys (F41, ADR-0011), read by Updates/UpdateTrustAnchor. -->
+    <AssemblyMetadata Include="BackupHub.UpdatePublicKey" Value="$(AgentUpdatePublicKey)" />
+    <AssemblyMetadata Include="BackupHub.UpdatePublicKeyNext" Value="$(AgentUpdatePublicKeyNext)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\BackupHub.Contracts\BackupHub.Contracts.csproj" />
     <ProjectReference Include="..\BackupHub.Agent.Ipc\BackupHub.Agent.Ipc.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Ed25519 and BLAKE2b of the signed update packages (F41, ADR-0011): .NET has neither. MIT. -->
+    <PackageReference Include="BouncyCastle.Cryptography" />
     <PackageReference Include="Cronos" />
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Systemd" />
