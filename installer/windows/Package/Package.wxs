@@ -88,10 +88,12 @@
   <Fragment>
     <ComponentGroup Id="AgentComponents">
       <!--
-        The service: LocalSystem, automatic delayed start, restarted 60 s after a failure (an agent whose identity is
-        refused, exit code 4, is not restarted in a tight loop), non-zero exit codes counted as failures. It is
-        started by ConfigureAgent once the agent is enrolled, never by the MSI itself (an agent that is not enrolled
-        refuses to start, which would fail the installation).
+        The service: LocalSystem, automatic start. ConfigureAgent makes the start delayed and sets the recovery (restart
+        60 s after a failure, so that an agent whose identity is refused, exit code 4, is not restarted in a tight
+        loop; non-zero exit codes counted as failures) with sc.exe, as install.ps1 does: the ServiceConfig tables of
+        Windows Installer are documented as unreliable and the WiX extension that replaces them is one more package.
+        The service is started by ConfigureAgent once the agent is enrolled, never by the MSI itself (an agent that is
+        not enrolled refuses to start, which would fail the installation).
       -->
       <Component Id="AgentService" Directory="INSTALLFOLDER">
         <File Id="AgentExe" Source="$(var.PayloadDir)\$(var.BinaryName).exe" KeyPath="yes" />
@@ -104,14 +106,7 @@
                         Account="LocalSystem"
                         ErrorControl="normal"
                         Vital="yes"
-                        Arguments="run --config &quot;[DATAFOLDER]agent.json&quot;">
-          <ServiceConfig DelayedAutoStart="yes" FailureActionsWhen="failedToStopOrReturnedError" OnInstall="yes" OnReinstall="yes" />
-          <ServiceConfigFailureActions OnInstall="yes" OnReinstall="yes" ResetPeriod="86400">
-            <Failure Action="restartService" Delay="60000" />
-            <Failure Action="restartService" Delay="60000" />
-            <Failure Action="restartService" Delay="60000" />
-          </ServiceConfigFailureActions>
-        </ServiceInstall>
+                        Arguments="run --config &quot;[DATAFOLDER]agent.json&quot;" />
         <ServiceControl Id="AgentService" Name="$(var.ServiceName)" Stop="both" Remove="uninstall" Wait="yes" />
       </Component>
 

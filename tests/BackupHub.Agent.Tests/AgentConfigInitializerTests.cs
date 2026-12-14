@@ -13,17 +13,17 @@ public sealed class AgentConfigInitializerTests : IDisposable
 {
     private static readonly string Fingerprint = string.Join(':', Enumerable.Repeat("AB", 32));
 
-    private readonly string folder = Path.Combine(Path.GetTempPath(), "bh-init-" + Guid.NewGuid().ToString("N"));
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "bh-init-" + Guid.NewGuid().ToString("N"));
 
-    private string ConfigPath => Path.Combine(folder, "agent.json");
+    private string ConfigPath => Path.Combine(_folder, "agent.json");
 
     private static string Root(string name) => OperatingSystem.IsWindows() ? @"D:\" + name : "/srv/" + name;
 
     public void Dispose()
     {
-        if (Directory.Exists(folder))
+        if (Directory.Exists(_folder))
         {
-            Directory.Delete(folder, recursive: true);
+            Directory.Delete(_folder, recursive: true);
         }
     }
 
@@ -40,8 +40,8 @@ public sealed class AgentConfigInitializerTests : IDisposable
         new AgentOptionsValidator().Validate(null, options).Succeeded.Should().BeTrue();
         options.ServerUrl.Should().Be(new Uri("https://192.168.1.10:9443"));
         options.CaFingerprint.Should().Be(string.Concat(Enumerable.Repeat("ab", 32)));
-        options.DataDirectory.Should().Be(Path.Combine(folder, "data"));
-        options.RestoreDirectory.Should().Be(Path.Combine(folder, "data", "restore"));
+        options.DataDirectory.Should().Be(Path.Combine(_folder, "data"));
+        options.RestoreDirectory.Should().Be(Path.Combine(_folder, "data", "restore"));
         options.AllowedRoots.Should().Equal(Root("Data"), Root("Photos"));
         options.ResticPath.Should().BeNull("the agent takes the tools installed next to it");
         Directory.Exists(options.RestoreDirectory).Should().BeTrue();
@@ -62,7 +62,7 @@ public sealed class AgentConfigInitializerTests : IDisposable
     [Fact]
     public void ExistingConfiguration_IsKeptByteForByte()
     {
-        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(_folder);
         File.WriteAllText(ConfigPath, "{ \"serverUrl\": \"https://old:9443\" }");
 
         var outcome = AgentConfigInitializer.Initialize(ConfigPath, new AgentInitSettings("https://new:9443", Fingerprint, []), out var failures);
@@ -75,7 +75,7 @@ public sealed class AgentConfigInitializerTests : IDisposable
     [Fact]
     public void ExistingConfiguration_IsKeptEvenWithInvalidValues()
     {
-        Directory.CreateDirectory(folder);
+        Directory.CreateDirectory(_folder);
         File.WriteAllText(ConfigPath, "{}");
 
         AgentConfigInitializer.Initialize(ConfigPath, new AgentInitSettings("not a url", "xyz", []), out _)
@@ -113,7 +113,7 @@ public sealed class AgentConfigInitializerTests : IDisposable
     [Fact]
     public void Configuration_IsReadableByItsOwnerOnly()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows: the installer restricts the parent folder, the files inherit its ACL.");
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows: the installer restricts the parent _folder, the files inherit its ACL.");
         if (OperatingSystem.IsWindows())
         {
             return;
@@ -122,6 +122,6 @@ public sealed class AgentConfigInitializerTests : IDisposable
         AgentConfigInitializer.Initialize(ConfigPath, new AgentInitSettings("https://srv:9443", Fingerprint, []), out _);
 
         File.GetUnixFileMode(ConfigPath).Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        new DirectoryInfo(Path.Combine(folder, "data")).UnixFileMode.Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        new DirectoryInfo(Path.Combine(_folder, "data")).UnixFileMode.Should().Be(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     }
 }

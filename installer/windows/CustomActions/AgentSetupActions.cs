@@ -68,6 +68,11 @@ public static class AgentSetupActions
             }
         }
 
+        if (!ConfigureService(session, serviceName))
+        {
+            return Fail(session, failureMessage, "The recovery settings of the service could not be applied.");
+        }
+
         var config = Path.Combine(dataFolder, "agent.json");
         var identity = Path.Combine(dataFolder, "data", "identity", "agent.crt");
         var createdConfig = false;
@@ -173,6 +178,30 @@ public static class AgentSetupActions
         return ActionResult.Success;
     }
 
+    /// <summary>
+    /// Delayed automatic start and recovery: restart after 60 s (three times, counter reset after a day), non-zero
+    /// exit codes counted as failures. Same settings as install.ps1.
+    /// </summary>
+    private static bool ConfigureService(Session session, string serviceName)
+    {
+        var system = Environment.GetFolderPath(Environment.SpecialFolder.System);
+        var sc = Path.Combine(system, "sc.exe");
+        foreach (var arguments in new[]
+        {
+            "config " + Quote(serviceName) + " start= delayed-auto",
+            "failure " + Quote(serviceName) + " reset= 86400 actions= restart/60000/restart/60000/restart/60000",
+            "failureflag " + Quote(serviceName) + " 1",
+        })
+        {
+            if (Run(session, sc, arguments, standardInput: null, secret: null).ExitCode != 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static ActionResult Fail(Session session, string message, string details)
     {
         session.Log("ConfigureAgent: " + details);
@@ -261,7 +290,7 @@ public static class AgentSetupActions
 
         process.WaitForExit();
         var verb = arguments.Split(' ')[0];
-        session.Log("ConfigureAgent: agent " + verb + " exited with code " + process.ExitCode + ".");
+        session.Log("ConfigureAgent: " + Path.GetFileName(executable) + " " + verb + " exited with code " + process.ExitCode + ".");
         foreach (var line in output.ToString().Split('\n'))
         {
             if (line.Trim().Length > 0)
