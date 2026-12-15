@@ -85,10 +85,11 @@ Le flux OAuth intégré de Google exige que `BACKUPHUB_PUBLIC_URL` soit en **HTT
 | | `BackupHub__Ui__EventsStreamLifetime` | `00:05:00` | Durée de vie d'un flux temps réel du navigateur (`/api/v1/events`) ; le navigateur le rouvre, ce qui revérifie la session (de 1 s à 1 h) |
 | | `BackupHub__Ui__EventsStreamsPerUser` | `5` | Flux temps réel ouverts par utilisateur (onglets) ; au-delà, `429` |
 | `BACKUPHUB_SESSION_LIFETIME` | `BackupHub__Auth__SessionLifetime` | `08:00:00` | Durée glissante de la session (de 5 min à 7 jours) |
-| `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP ou code de récupération) avant verrouillage du compte |
+| `BACKUPHUB_LOCKOUT_MAX_FAILED_ATTEMPTS` | `BackupHub__Auth__LockoutMaxFailedAttempts` | `5` | Échecs (mot de passe, code TOTP, passkey ou code de récupération) avant verrouillage du compte |
 | `BACKUPHUB_LOCKOUT_DURATION` | `BackupHub__Auth__LockoutDuration` | `00:15:00` | Durée du verrouillage |
 | `BACKUPHUB_AUTH_RATE_LIMIT` | `BackupHub__Auth__RateLimitPermitLimit` | `10` | Requêtes de connexion et d'initialisation autorisées par IP et par fenêtre |
 | | `BackupHub__Auth__RateLimitWindow` | `00:01:00` | Fenêtre du rate limiting |
+| | `BackupHub__Auth__Passkeys__ServerDomain` | (vide) | Domaine auquel les passkeys sont liées (ex. `backup.example.com`) ; vide : le nom d'hôte de chaque requête. Jamais une IP : les navigateurs refusent les passkeys sur une adresse IP (ADR-0018) |
 | | `BackupHub__Auth__PasswordMinLength` | `12` | Longueur minimale des mots de passe (aucune règle de composition, NIST SP 800-63B) |
 
 Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `--health-probe`, qui appelle `/health/live` en épinglant le certificat du serveur. `/health/ready` vérifie en plus la base.
