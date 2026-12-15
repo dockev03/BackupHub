@@ -226,7 +226,8 @@
       "readOnly": "Only an administrator can change them."
     },
     "email": "E-mail (alerts)",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "updates": "Agent updates"
   },
   "auth": {
     "loading": "Loading…",
@@ -478,7 +479,10 @@
       "AgentUpdatePackageUploaded": "Agent package uploaded",
       "AgentUpdatePackageDeleted": "Agent package deleted",
       "AgentUpdateRequested": "Agent update requested",
-      "AgentUpdateFinished": "Agent update finished"
+      "AgentUpdateFinished": "Agent update finished",
+      "AgentUpdateRolloutRequested": "Update rollout requested",
+      "AgentUpdateRolloutFinished": "Update rollout finished",
+      "AgentUpdateRolloutCancelled": "Update rollout cancelled"
     },
     "total_one": "{{count}} event"
   },
@@ -2521,6 +2525,170 @@
       "keys_unreadable": "This server's secrets cannot be read: export without the secrets.",
       "file_too_large": "The file is too large (16 MiB at most).",
       "generic": "The operation failed. Check your input and try again."
+    }
+  },
+  "updates": {
+    "title": "Agent updates",
+    "intro": "Packages signed by you, deployment by waves and history. Each agent checks the signature itself before installing: the server only passes the package on.",
+    "loading": "Loading…",
+    "loadError": "Could not load the updates.",
+    "cancel": "Cancel",
+    "tabs": {
+      "rollouts": "Deployments",
+      "packages": "Packages",
+      "history": "History"
+    },
+    "status": {
+      "pending": "Pending",
+      "downloading": "Downloading",
+      "installing": "Installing",
+      "succeeded": "Up to date",
+      "rolledBack": "Rolled back",
+      "rejected": "Rejected",
+      "failed": "Failed"
+    },
+    "target": {
+      "waiting": "Not yet",
+      "skipped": "Skipped"
+    },
+    "reasons": {
+      "download_failed": "Download failed",
+      "size_mismatch": "Wrong package size",
+      "unexpected_format": "Unexpected file format",
+      "version_mismatch": "Version differs from the announced one",
+      "no_trusted_key": "The agent embeds no trusted key",
+      "malformed_signature": "Unreadable signature",
+      "unsupported_algorithm": "Unsupported signature algorithm",
+      "unknown_key": "Signing key unknown to the agent",
+      "invalid_comment_signature": "Invalid signature of the comment",
+      "malformed_comment": "Unreadable signed comment",
+      "wrong_product": "Package of another product",
+      "wrong_platform": "Package for another platform",
+      "not_newer": "Version not newer than the agent’s",
+      "checksum_mismatch": "SHA-256 checksum mismatch",
+      "invalid_signature": "Invalid signature",
+      "guard_failed": "The update guard could not start",
+      "agent_error": "Agent error",
+      "install_failed": "Installation failed, previous version put back",
+      "no_reconnection": "No reconnection, previous version put back",
+      "rollback_failed": "Rollback failed",
+      "timed_out": "No news from the agent",
+      "agent_offline": "Agent offline",
+      "agent_timeout": "The agent did not answer in time",
+      "run_in_progress": "A backup or a restore is running",
+      "update_disabled": "Remote updates are disabled on the agent",
+      "agent_cannot_update": "The agent cannot update itself (too old, or not a service)",
+      "update_in_progress": "An update is already in progress",
+      "agent_revoked": "Agent revoked",
+      "agent_not_found": "Agent not found",
+      "package_not_found": "Package not found",
+      "package_wrong_platform": "Package for another platform",
+      "rollout_halted": "Deployment halted",
+      "rollout_cancelled": "Deployment cancelled",
+      "update_failed": "Halted: an update failed",
+      "cancelled": "Cancelled"
+    },
+    "errors": {
+      "generic": "The operation failed. Try again.",
+      "forbidden": "Administrators only.",
+      "invalid_code": "Wrong code.",
+      "locked_out": "Account locked: try again later.",
+      "package_not_found": "This package no longer exists.",
+      "no_eligible_agent": "None of these agents can take this package (revoked or on another platform).",
+      "package_in_use": "This package is used by an update or a deployment in progress.",
+      "package_exists": "A package of this product, version and platform already exists.",
+      "invalid_signature": "This file is not a minisign signature (.minisig) of the expected form.",
+      "invalid_size": "The package is empty or too large.",
+      "package_too_large": "The package is too large (512 MiB at most).",
+      "rollout_not_running": "This deployment already ended."
+    },
+    "packages": {
+      "title": "Available packages",
+      "empty": "No package. Sign a package offline, then upload it with its .minisig file.",
+      "version": "Version",
+      "platform": "Platform",
+      "size": "Size",
+      "sha256": "SHA-256",
+      "uploadedAt": "Uploaded",
+      "actions": "Actions",
+      "delete": "Delete",
+      "deleteTitle": "Delete package {{version}} ({{rid}})?",
+      "deleteText": "Agents will no longer be able to receive it. The update history is kept."
+    },
+    "upload": {
+      "title": "Upload a package",
+      "intro": "The package (the agent binary, or the MSI on Windows) and its .minisig signature made with your offline key. The server does not verify the signature: each agent does, with the key embedded when it was built.",
+      "file": "Package",
+      "signature": "Signature (.minisig)",
+      "required": "Choose the package and its signature.",
+      "submit": "Upload",
+      "sending": "Uploading…",
+      "done": "Package {{package}} uploaded."
+    },
+    "rollout": {
+      "new": "New deployment",
+      "empty": "No deployment. A deployment updates several agents by waves, starting with a pilot agent.",
+      "heading": "Update to {{version}}",
+      "status": {
+        "running": "Running",
+        "completed": "Completed",
+        "halted": "Halted",
+        "cancelled": "Cancelled"
+      },
+      "summary": "{{succeeded}} up to date · {{failed}} failed · {{inProgress}} in progress · {{waiting}} waiting · {{skipped}} skipped",
+      "settings": "{{waves}} wave(s) of {{size}} agent(s) at most · pilot: {{pilot}} · halt on failure: {{halt}}",
+      "bar": "{{succeeded}} of {{total}} agents up to date, {{failed}} failed",
+      "yes": "yes",
+      "no": "no",
+      "details": "Details",
+      "hide": "Hide",
+      "wave": "Wave {{n}}",
+      "pilot": "pilot",
+      "ignored": "Agents skipped from the start",
+      "cancel": "Cancel the deployment",
+      "cancelTitle": "Cancel the deployment to {{version}}?",
+      "cancelText": "Waves not sent yet are dropped. Updates already asked run to the end (or roll back by themselves).",
+      "cancelConfirm": "Cancel the deployment",
+      "keep": "Let it go on",
+      "dialogTitle": "Deploy an update",
+      "package": "Package",
+      "choose": "Choose…",
+      "noPackage": "No package: upload one from the Packages tab.",
+      "targetTitle": "Agents to update",
+      "target": {
+        "agents": "Agents",
+        "group": "A group"
+      },
+      "noAgents": "No agent.",
+      "upToDate": "already at this version",
+      "offline": "offline",
+      "group": "Group",
+      "groupHelp": "Only the active agents of the group are updated.",
+      "wavesTitle": "Progress",
+      "waveSize": "Agents per wave (1 to 50)",
+      "pilotFirst": "Start with a pilot agent",
+      "pilotHelp": "The first agent (alphabetical order) is updated alone. The rest waits until it is up to date.",
+      "haltOnFailure": "Halt at the first failure",
+      "haltHelp": "A failure, a refusal or a rollback stops the waves not yet sent. Updates already started go on.",
+      "codeHelp": "The code of your authenticator app: asked once for the whole deployment.",
+      "submit": "Start the deployment",
+      "errors": {
+        "noPackage": "Choose a package.",
+        "noAgent": "Tick at least one agent.",
+        "noGroup": "Choose a group.",
+        "waveSize": "Between {{min}} and {{max}}."
+      }
+    },
+    "history": {
+      "title": "Update history",
+      "empty": "No update yet.",
+      "filter": "Filter by agent",
+      "allAgents": "All agents",
+      "agent": "Agent",
+      "versions": "Versions",
+      "status": "Status",
+      "reason": "Detail",
+      "requestedAt": "Requested"
     }
   }
 }

@@ -1997,3 +1997,115 @@ test('job templates and configuration: a template refused then applied to a real
   await expect(table).toContainText('Configuration importée')
   await expect(table).not.toContainText(exportPassphrase)
 })
+
+test('agent updates: a package uploaded, a rollout to a real agent that refuses it (no key in this build), the history, the cancel', async ({
+  page,
+}) => {
+  test.setTimeout(420_000)
+  const shot = async (name: string) => {
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  await signIn(page)
+
+  const tools = createFakeTools()
+  let agent: RunningAgent | undefined
+  try {
+    const root = createFixtures(1)
+    await page.getByRole('link', { name: 'Agents', exact: true }).click()
+    await page.getByRole('button', { name: 'Ajouter un agent' }).click()
+    const wizard = page.getByRole('dialog', { name: 'Ajouter un agent' })
+    await wizard.getByLabel('Libellé du jeton').fill('Mises à jour E2E')
+    await wizard.getByLabel('Dossiers à sauvegarder').fill(root)
+    await wizard.getByRole('button', { name: 'Générer le jeton' }).click()
+    const text = await wizard.getByTestId('install-command').innerText()
+    const token = /printf '%s' '([^']+)'/.exec(text)?.[1]
+    const fingerprint = /--ca-fingerprint '?([0-9A-F:]{95})/i.exec(text)?.[1]
+    const server = /--server (https:\/\/[^\s]+)/.exec(text)?.[1]
+    expect(token && fingerprint && server).toBeTruthy()
+    agent = startAgent({
+      serverUrl: server ?? '',
+      caFingerprint: fingerprint ?? '',
+      token: token ?? '',
+      root,
+      tools,
+    })
+    await expect(wizard.getByText('En ligne', { exact: false }).first()).toBeVisible({ timeout: 60_000 })
+    await wizard.getByRole('link', { name: "Voir l'agent" }).click()
+    await page.getByRole('button', { name: "Renommer l'agent" }).click()
+    await page.getByLabel("Nom de l'agent").fill('poste-maj')
+    await page.getByRole('button', { name: 'Enregistrer' }).click()
+    await expect(page.getByRole('heading', { name: 'poste-maj' })).toBeVisible()
+
+    // Packages: the form of the signature is checked by the server, the signature itself by each agent.
+    await page.getByRole('button', { name: 'Paramètres', exact: true }).click()
+    await page.getByRole('link', { name: 'Mises à jour des agents' }).click()
+    await expect(page).toHaveURL(/\/admin\/updates/)
+    await expect(page.getByText(/Aucun déploiement/)).toBeVisible()
+    await page.getByRole('tab', { name: 'Paquets' }).click()
+    const binary = test.info().outputPath('agent-package.bin')
+    writeFileSync(binary, 'not a real agent, the agent refuses it before reading it')
+    const badSignature = test.info().outputPath('bad.minisig')
+    writeFileSync(badSignature, 'not a signature')
+    const goodSignature = test.info().outputPath('agent-package.minisig')
+    writeFileSync(
+      goodSignature,
+      'untrusted comment: signature from minisign secret key\nRUQAAAAAAAAAAA==\ntrusted comment: product=backuphub-agent version=99.0.0 rid=linux-x64\nAAAAAAAAAA==\n',
+    )
+    await page.getByLabel('Paquet', { exact: true }).setInputFiles(binary)
+    await page.getByLabel('Signature (.minisig)').setInputFiles(badSignature)
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click()
+    await expect(page.getByText(/pas une signature minisign/)).toBeVisible()
+    await page.getByLabel('Signature (.minisig)').setInputFiles(goodSignature)
+    await page.getByRole('button', { name: 'Envoyer', exact: true }).click()
+    await expect(
+      page.getByText('Paquet 99.0.0 (linux-x64) envoyé.').or(page.getByText(/99\.0\.0.*envoyé/)),
+    ).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: '99.0.0' })).toBeVisible()
+    await shot('updates-1-paquets')
+
+    // A rollout: the code is asked, a wrong one is refused and cleared.
+    await page.getByRole('tab', { name: 'Déploiements' }).click()
+    await page.getByRole('button', { name: 'Nouveau déploiement' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Déployer une mise à jour' })
+    await dialog.getByLabel('Paquet', { exact: true }).selectOption({ label: '99.0.0 · linux-x64' })
+    await dialog.getByRole('checkbox', { name: /poste-maj/ }).check()
+    await shot('updates-2-dialogue')
+    await dialog.getByLabel(/Code de l’application/).fill('000000')
+    await dialog.getByRole('button', { name: 'Lancer le déploiement' }).click()
+    await expect(dialog.getByText('Code incorrect.')).toBeVisible()
+    await expect(dialog.getByLabel(/Code de l’application/)).toHaveValue('')
+    await dialog.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+    await dialog.getByRole('button', { name: 'Lancer le déploiement' }).click()
+    await expect(dialog).toHaveCount(0)
+
+    // The agent has no trusted key in this build: it refuses, the rollout stops.
+    const card = page.getByTestId('rollout-card').first()
+    await expect(card.getByText('Arrêté', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(card.getByText(/n’embarque aucune clé de confiance/).first()).toBeVisible()
+    await shot('updates-3-deploiement-arrete')
+
+    await page.getByRole('tab', { name: 'Historique' }).click()
+    await expect(
+      page.getByRole('row').filter({ hasText: 'poste-maj' }).filter({ hasText: 'Refusé' }),
+    ).toBeVisible()
+    await shot('updates-4-historique')
+
+    // A package in use by no running rollout can be deleted.
+    await page.getByRole('tab', { name: 'Paquets' }).click()
+    await page
+      .getByRole('row')
+      .filter({ hasText: '99.0.0' })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await page
+      .getByRole('dialog', { name: /Supprimer le paquet/ })
+      .getByRole('button', { name: 'Supprimer' })
+      .click()
+    await expect(page.getByRole('row').filter({ hasText: '99.0.0' })).toHaveCount(0)
+  } catch (error) {
+    if (agent !== undefined) console.log(`--- agent log ---\n${agent.log().slice(-4000)}`)
+    throw error
+  } finally {
+    agent?.cleanup()
+  }
+})
