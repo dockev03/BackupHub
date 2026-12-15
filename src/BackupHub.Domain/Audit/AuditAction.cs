@@ -3,10 +3,10 @@ namespace BackupHub.Domain.Audit;
 /// <summary>Audited events (SECURITY.md S7). Stored as text: never renumber, only add.</summary>
 public enum AuditAction
 {
-    /// <summary>A sign-in step succeeded. <c>Details.method</c>: <c>totp</c>, <c>recovery-code</c> or <c>password</c> (second factor still to enrol).</summary>
+    /// <summary>A sign-in step succeeded. <c>Details.method</c>: <c>totp</c>, <c>passkey</c>, <c>recovery-code</c> or <c>password</c> (second factor still to enrol).</summary>
     LoginSucceeded,
 
-    /// <summary>A sign-in step failed. <c>Details.stage</c>: <c>password</c>, <c>totp</c> or <c>recovery-code</c>.</summary>
+    /// <summary>A sign-in step failed. <c>Details.stage</c>: <c>password</c>, <c>totp</c>, <c>passkey</c> or <c>recovery-code</c>.</summary>
     LoginFailed,
 
     /// <summary>A sign-in attempt hit a locked-out account.</summary>
@@ -355,4 +355,13 @@ public enum AuditAction
 
     /// <summary>An administrator cancelled a rollout. <c>Target</c>: the target version. <c>Details.rolloutId</c>, <c>skipped</c>.</summary>
     AgentUpdateRolloutCancelled,
+
+    /// <summary>
+    /// A user added a passkey to their account (10c-1, TOTP), or was refused. <c>Target</c>: the user name.
+    /// <c>Details.name</c>, or <c>reason</c>. Never the code, never key material.
+    /// </summary>
+    PasskeyAdded,
+
+    /// <summary>A user removed a passkey (TOTP), or was refused. <c>Target</c>: the user name. <c>Details.name</c>, or <c>reason</c>.</summary>
+    PasskeyRemoved,
 }

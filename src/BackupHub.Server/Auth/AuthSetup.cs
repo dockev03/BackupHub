@@ -48,6 +48,7 @@ internal static class AuthSetup
     public static IServiceCollection AddBackupHubAuth(this IServiceCollection services)
     {
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
+        services.AddOptions<PasskeyOptions>().BindConfiguration(PasskeyOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
 
         services.AddBackupHubIdentity(_ => { });
         services.AddOptions<IdentityOptions>().Configure<IOptions<AuthOptions>>((identity, authOptions) =>
@@ -65,6 +66,19 @@ internal static class AuthSetup
             identity.SignIn.RequireConfirmedAccount = false;
             identity.SignIn.RequireConfirmedEmail = false;
         });
+
+        // Passkeys as second factor (10c-1, ADR-0018): no attestation (no vendor check), user verification and
+        // discoverable credentials preferred, the relying party id from the configuration or else the request host.
+        services.AddOptions<IdentityPasskeyOptions>().Configure<IOptions<PasskeyOptions>>((passkey, options) =>
+        {
+            passkey.ServerDomain = string.IsNullOrEmpty(options.Value.ServerDomain) ? null : options.Value.ServerDomain;
+            passkey.AttestationConveyancePreference = "none";
+            passkey.UserVerificationRequirement = "preferred";
+            passkey.ResidentKeyRequirement = "preferred";
+            passkey.AuthenticatorTimeout = PasskeyState.Lifetime;
+        });
+        services.AddMemoryCache();
+        services.AddSingleton<PasskeyState>();
 
         ConfigureCookie(services, IdentityConstants.ApplicationScheme, SessionCookieName, sliding: true);
         ConfigureCookie(services, IdentityConstants.TwoFactorUserIdScheme, TwoFactorCookieName, sliding: false);
@@ -231,7 +245,7 @@ internal static class AuthSetup
     private static CookieSecurePolicy SecurePolicy(UiOptions ui) =>
         ui.AllowInsecureHttp ? CookieSecurePolicy.None : CookieSecurePolicy.Always;
 
-    private static string CookieName(string name, UiOptions ui) => ui.AllowInsecureHttp ? name : HostPrefix + name;
+    internal static string CookieName(string name, UiOptions ui) => ui.AllowInsecureHttp ? name : HostPrefix + name;
 
     private static DirectoryInfo CreatePrivateDirectory(string path)
     {

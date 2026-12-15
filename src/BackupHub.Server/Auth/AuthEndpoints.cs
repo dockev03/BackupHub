@@ -34,6 +34,7 @@ internal static class AuthEndpoints
         signIn.MapPost("/login", LoginAsync);
         signIn.MapPost("/login/2fa", LoginTwoFactorAsync);
         signIn.MapPost("/login/recovery", LoginRecoveryAsync);
+        signIn.MapPasskeySignIn();
 
         auth.MapPost("/logout", LogoutAsync).AllowAnonymous();
         auth.MapGet("/me", MeAsync).RequireAuthorization(AuthSetup.TwoFactorEnrollmentPolicy);
@@ -44,6 +45,8 @@ internal static class AuthEndpoints
         // Fully authenticated users only (fallback policy): any role manages its own codes.
         twoFactor.MapPost("/recovery-codes", RegenerateRecoveryCodesAsync);
 
+        auth.MapPasskeyManagement();
+
         return endpoints;
     }
 
@@ -51,8 +54,11 @@ internal static class AuthEndpoints
 
     public sealed record CodeRequest(string? Code);
 
-    /// <summary><c>twoFactorRequired</c>, <c>twoFactorEnrollmentRequired</c> or <c>signedIn</c>.</summary>
-    public sealed record LoginResponse(string Status);
+    /// <summary>
+    /// <c>twoFactorRequired</c>, <c>twoFactorEnrollmentRequired</c> or <c>signedIn</c>. <c>Passkey</c>: with
+    /// <c>twoFactorRequired</c>, the account has a passkey usable from this address (10c-1).
+    /// </summary>
+    public sealed record LoginResponse(string Status, bool Passkey = false);
 
     public sealed record MeResponse(Guid Id, string UserName, string? DisplayName, IReadOnlyList<string> Roles, bool TwoFactorEnabled, bool SecondFactorVerified, bool InsecureHttp);
 
@@ -74,6 +80,7 @@ internal static class AuthEndpoints
         IPlatformUserDirectory directory,
         ITenantScope tenantScope,
         IAuditLog audit,
+        IOptions<PasskeyOptions> passkeyOptions,
         CancellationToken cancellationToken)
     {
         if (request is not { UserName.Length: > 0 and <= MaxUserNameLength, Password.Length: > 0 and <= MaxPasswordLength })
@@ -95,7 +102,9 @@ internal static class AuthEndpoints
 
         if (result.RequiresTwoFactor)
         {
-            return Results.Ok(new LoginResponse(Statuses.TwoFactorRequired));
+            var passkey = PasskeyState.IsAvailable(context, passkeyOptions.Value)
+                && (await signInManager.UserManager.GetPasskeysAsync(user!)).Count > 0;
+            return Results.Ok(new LoginResponse(Statuses.TwoFactorRequired, passkey));
         }
 
         if (result.Succeeded)
@@ -211,7 +220,7 @@ internal static class AuthEndpoints
     }
 
     /// <summary>Takes the tenant from the account named by the pending password step (its cookie is protected).</summary>
-    private static async Task<bool> EnterTwoFactorTenantAsync(
+    internal static async Task<bool> EnterTwoFactorTenantAsync(
         HttpContext context,
         IPlatformUserDirectory directory,
         ITenantScope tenantScope,
@@ -232,7 +241,7 @@ internal static class AuthEndpoints
         return true;
     }
 
-    private static async Task<IResult> FailedSignInAsync(
+    internal static async Task<IResult> FailedSignInAsync(
         SignInResult result,
         ApplicationUser? user,
         string? target,
@@ -396,7 +405,7 @@ internal static class AuthEndpoints
         return Results.Ok(new RecoveryCodesResponse(codes.ToList()));
     }
 
-    private static async Task<ClaimsPrincipal> CreateFullPrincipalAsync(SignInManager<ApplicationUser> signInManager, ApplicationUser user)
+    internal static async Task<ClaimsPrincipal> CreateFullPrincipalAsync(SignInManager<ApplicationUser> signInManager, ApplicationUser user)
     {
         var principal = await signInManager.CreateUserPrincipalAsync(user);
         ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(AuthSetup.MfaClaimType, AuthSetup.MfaClaimValue));
@@ -404,5 +413,5 @@ internal static class AuthEndpoints
     }
 
     /// <summary>Authenticator apps show codes as "123 456".</summary>
-    private static string NormalizeTotp(string code) => code.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+    internal static string NormalizeTotp(string code) => code.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
 }

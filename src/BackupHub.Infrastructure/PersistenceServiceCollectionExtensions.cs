@@ -41,7 +41,11 @@ public static class PersistenceServiceCollectionExtensions
     public static IdentityBuilder AddBackupHubIdentity(this IServiceCollection services, Action<IdentityOptions> configure)
     {
         return services
-            .AddIdentity<ApplicationUser, IdentityRole<Guid>>(configure)
+            .AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
+            {
+                options.Stores.SchemaVersion = BackupHubDbContext.IdentitySchemaVersion;
+                configure(options);
+            })
             .AddEntityFrameworkStores<BackupHubDbContext>()
             .AddUserStore<HashedRecoveryCodesUserStore>()
             .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>()

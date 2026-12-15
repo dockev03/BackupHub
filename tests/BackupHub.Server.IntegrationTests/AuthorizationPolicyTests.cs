@@ -23,6 +23,9 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         "POST /api/v1/auth/login",
         "POST /api/v1/auth/login/2fa",
         "POST /api/v1/auth/login/recovery",
+        // Second step by passkey (10c-1): needs the pending password step, like /login/2fa (PasskeyTests).
+        "POST /api/v1/auth/login/passkey/options",
+        "POST /api/v1/auth/login/passkey",
         "POST /api/v1/auth/logout",
         // The sign-in page needs the brand; it holds nothing private (BrandingTests).
         "GET /api/v1/branding",
@@ -49,6 +52,11 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         "POST /api/v1/auth/2fa/setup",
         "POST /api/v1/auth/2fa/verify",
         "POST /api/v1/auth/2fa/recovery-codes",
+        // The user's own passkeys (10c-1).
+        "POST /api/v1/auth/passkeys/options",
+        "POST /api/v1/auth/passkeys",
+        "PATCH /api/v1/auth/passkeys/AAAA",
+        "POST /api/v1/auth/passkeys/AAAA/remove",
     };
 
     /// <summary>POST endpoints that compute without changing anything: open to a Viewer (ScheduleTests).</summary>
@@ -148,7 +156,8 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
             // Route parameters get sample values that keep the endpoint reachable here: {slot} (brand images) and
             // {id:guid} and {restoreId:guid} (an entity that does not exist: authorization is decided before the lookup),
             // {snapshotId} (07a-1: a well-formed id, checked before the job is looked up), and the ids of 07b's
-            // operations ({testId:guid}, {operationId:guid}, {deletionId:guid}), and the notification channels and rules of 08a.
+            // operations ({testId:guid}, {operationId:guid}, {deletionId:guid}), the notification channels and rules of 08a, and
+            // {passkeyId} (10c-1: a well-formed credential id of nobody).
             var pattern = "/" + endpoint.RoutePattern.RawText!.TrimStart('/')
                 .Replace("{slot}", "light", StringComparison.Ordinal)
                 .Replace("{id:guid}", "00000000-0000-0000-0000-000000000001", StringComparison.Ordinal)
@@ -161,7 +170,8 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
                 .Replace("{ruleId:guid}", "00000000-0000-0000-0000-000000000007", StringComparison.Ordinal)
                 .Replace("{notificationEvent}", "runFailed", StringComparison.Ordinal)
                 .Replace("{locale}", "fr", StringComparison.Ordinal)
-                .Replace("{kind}", "email", StringComparison.Ordinal);
+                .Replace("{kind}", "email", StringComparison.Ordinal)
+                .Replace("{passkeyId}", "AAAA", StringComparison.Ordinal);
             if (!pattern.StartsWith("/api/v1/", StringComparison.Ordinal))
             {
                 continue;
