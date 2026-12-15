@@ -7,11 +7,15 @@ export class FakePublicKeyCredential {
   readonly type = 'public-key'
   readonly authenticatorAttachment = 'platform'
 
-  constructor(
-    readonly id: string,
-    readonly rawId: ArrayBuffer,
-    readonly response: Record<string, unknown>,
-  ) {}
+  readonly id: string
+  readonly rawId: ArrayBuffer
+  readonly response: Record<string, unknown>
+
+  constructor(id: string, rawId: ArrayBuffer, response: Record<string, unknown>) {
+    this.id = id
+    this.rawId = rawId
+    this.response = response
+  }
 
   getClientExtensionResults() {
     return {}

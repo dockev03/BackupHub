@@ -227,6 +227,82 @@ test('a recovery code signs in once, then is refused', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('Code incorrect')
 })
 
+test('passkeys: unavailable on an IP address, added with the TOTP code on a host name, then used in place of the code, then removed', async ({
+  page,
+  browser,
+}) => {
+  // The usual address is an IP: browsers refuse passkeys there, and the card says so.
+  await signIn(page)
+  await page.goto('/settings')
+  const ipCard = page.getByRole('region', { name: 'Passkeys' })
+  await expect(ipCard.getByText(/nom de domaine \(pas une adresse IP\)/)).toBeVisible()
+  await expect(ipCard.getByRole('button', { name: 'Ajouter une passkey' })).toHaveCount(0)
+
+  // The same server through the name "localhost", with Chromium's virtual authenticator (a platform key with user
+  // verification, answering without a prompt).
+  const context = await browser.newContext({
+    baseURL: `https://localhost:${process.env.E2E_HTTPS_PORT ?? '18443'}`,
+    ignoreHTTPSErrors: true,
+    locale: 'fr-FR',
+  })
+  const named = await context.newPage()
+  const cdp = await context.newCDPSession(named)
+  await cdp.send('WebAuthn.enable')
+  const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+    },
+  })
+
+  await signIn(named)
+  await named.goto('/settings')
+  const card = named.getByRole('region', { name: 'Passkeys' })
+  await expect(card.getByText('Aucune passkey enregistrée.')).toBeVisible()
+  await card.getByLabel('Nom de la passkey').fill('Portable E2E')
+  await card
+    .getByLabel('Code de l’application d’authentification')
+    .fill(await freshTotpCode(account.sharedKey))
+  await card.getByRole('button', { name: 'Ajouter une passkey' }).click()
+  await expect(card.getByTestId('passkey-row')).toContainText('Portable E2E')
+  const { credentials } = await cdp.send('WebAuthn.getCredentials', { authenticatorId })
+  expect(credentials).toHaveLength(1)
+  expect(credentials[0]?.rpId).toBe('localhost')
+
+  // Password, then the passkey in place of the TOTP code.
+  await named.getByRole('button', { name: 'Se déconnecter' }).click()
+  await expect(named).toHaveURL(/\/login/)
+  await signInWithPassword(named)
+  await named.getByRole('button', { name: 'Utiliser une passkey' }).click()
+  await expect(named.getByRole('heading', { name: 'Tableau de bord' })).toBeVisible()
+  if (process.env.E2E_SHOTS)
+    await named.screenshot({ path: join(process.env.E2E_SHOTS, 'passkey-signed-in.png') })
+
+  // Removal asks for the TOTP code again.
+  await named.goto('/settings')
+  await card.getByRole('button', { name: 'Supprimer Portable E2E' }).click()
+  const row = card.getByTestId('passkey-row')
+  await row
+    .getByLabel('Code de l’application d’authentification')
+    .fill(await freshTotpCode(account.sharedKey))
+  await row.getByRole('button', { name: 'Supprimer', exact: true }).click()
+  await expect(card.getByText('Aucune passkey enregistrée.')).toBeVisible()
+  if (process.env.E2E_SHOTS)
+    await named.screenshot({ path: join(process.env.E2E_SHOTS, 'passkeys-card.png'), fullPage: true })
+
+  // Adding the passkey ended the other sessions of the account (S1): the one on the IP address is gone.
+  await named.goto('/audit')
+  await expect(named.getByRole('row').filter({ hasText: 'Passkey ajoutée' }).first()).toBeVisible()
+  await expect(named.getByRole('row').filter({ hasText: 'Passkey supprimée' }).first()).toBeVisible()
+  await page.goto('/audit')
+  await expect(page).toHaveURL(/\/login/)
+  await context.close()
+})
+
 test('expired session: redirect to sign-in, return to the page, draft of the form kept', async ({
   page,
   context,
