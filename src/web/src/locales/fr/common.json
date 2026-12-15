@@ -286,6 +286,10 @@
       "download": "Télécharger",
       "kept": "J’ai conservé ces codes.",
       "continue": "Continuer"
+    },
+    "passkey": {
+      "or": "ou",
+      "use": "Utiliser une passkey"
     }
   },
   "banner": {
@@ -482,7 +486,9 @@
       "AgentUpdateFinished": "Mise à jour d'agent terminée",
       "AgentUpdateRolloutRequested": "Déploiement de mise à jour demandé",
       "AgentUpdateRolloutFinished": "Déploiement de mise à jour terminé",
-      "AgentUpdateRolloutCancelled": "Déploiement de mise à jour annulé"
+      "AgentUpdateRolloutCancelled": "Déploiement de mise à jour annulé",
+      "PasskeyAdded": "Passkey ajoutée",
+      "PasskeyRemoved": "Passkey supprimée"
     },
     "total_one": "{{count}} événement"
   },
@@ -2689,6 +2695,44 @@
       "status": "Statut",
       "reason": "Détail",
       "requestedAt": "Demandée"
+    }
+  },
+  "passkeys": {
+    "title": "Passkeys",
+    "help": "Une passkey remplace le code de l’application d’authentification après le mot de passe. L’application reste nécessaire pour ajouter ou supprimer une passkey.",
+    "loading": "Chargement des passkeys…",
+    "loadError": "Impossible de charger les passkeys.",
+    "empty": "Aucune passkey enregistrée.",
+    "list": "Passkeys enregistrées",
+    "unavailable": "Les passkeys exigent une connexion HTTPS par un nom de domaine (pas une adresse IP) et un navigateur compatible.",
+    "limit": "Vous avez atteint le nombre maximal de passkeys ({{max}}). Supprimez-en une pour en ajouter une autre.",
+    "add": "Ajouter une passkey",
+    "added": "Passkey ajoutée.",
+    "name": "Nom de la passkey",
+    "namePlaceholder": "Ex. : ordinateur portable",
+    "nameRequired": "Donnez un nom à cette passkey.",
+    "codeHelp": "Code actuel de votre application d’authentification, demandé pour ajouter ou supprimer une passkey.",
+    "createdAt": "Ajoutée le {{date}}",
+    "synced": "synchronisée",
+    "rename": "Renommer",
+    "renameOf": "Renommer {{name}}",
+    "remove": "Supprimer",
+    "removeOf": "Supprimer {{name}}",
+    "removeConfirm": "Supprimer la passkey « {{name}} » ? Vos autres sessions seront fermées.",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "errors": {
+      "cancelled": "Opération annulée dans le navigateur, ou aucune passkey de ce site n’a été choisie.",
+      "invalidCode": "Code incorrect. Saisissez le code actuel de votre application.",
+      "locked": "Compte temporairement verrouillé. Réessayez plus tard.",
+      "unavailable": "Les passkeys ne sont pas disponibles depuis cette adresse.",
+      "limit": "Nombre maximal de passkeys atteint.",
+      "exists": "Cette passkey est déjà enregistrée.",
+      "invalidName": "Nom invalide (1 à 64 caractères).",
+      "expired": "La demande a expiré. Recommencez.",
+      "rejected": "La passkey n’a pas pu être vérifiée, ou la connexion a expiré. Revenez à la connexion si le problème persiste.",
+      "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
+      "generic": "Une erreur est survenue. Réessayez."
     }
   }
 }

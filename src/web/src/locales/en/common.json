@@ -286,6 +286,10 @@
       "download": "Download",
       "kept": "I have kept these codes.",
       "continue": "Continue"
+    },
+    "passkey": {
+      "or": "or",
+      "use": "Use a passkey"
     }
   },
   "banner": {
@@ -482,7 +486,9 @@
       "AgentUpdateFinished": "Agent update finished",
       "AgentUpdateRolloutRequested": "Update rollout requested",
       "AgentUpdateRolloutFinished": "Update rollout finished",
-      "AgentUpdateRolloutCancelled": "Update rollout cancelled"
+      "AgentUpdateRolloutCancelled": "Update rollout cancelled",
+      "PasskeyAdded": "Passkey added",
+      "PasskeyRemoved": "Passkey removed"
     },
     "total_one": "{{count}} event"
   },
@@ -2689,6 +2695,44 @@
       "status": "Status",
       "reason": "Detail",
       "requestedAt": "Requested"
+    }
+  },
+  "passkeys": {
+    "title": "Passkeys",
+    "help": "A passkey replaces the authenticator app code after the password. The app is still needed to add or remove a passkey.",
+    "loading": "Loading passkeys…",
+    "loadError": "Could not load the passkeys.",
+    "empty": "No passkey registered.",
+    "list": "Registered passkeys",
+    "unavailable": "Passkeys need an HTTPS connection through a domain name (not an IP address) and a compatible browser.",
+    "limit": "You have reached the maximum number of passkeys ({{max}}). Remove one to add another.",
+    "add": "Add a passkey",
+    "added": "Passkey added.",
+    "name": "Passkey name",
+    "namePlaceholder": "E.g. laptop",
+    "nameRequired": "Give this passkey a name.",
+    "codeHelp": "Current code of your authenticator app, asked to add or remove a passkey.",
+    "createdAt": "Added on {{date}}",
+    "synced": "synced",
+    "rename": "Rename",
+    "renameOf": "Rename {{name}}",
+    "remove": "Remove",
+    "removeOf": "Remove {{name}}",
+    "removeConfirm": "Remove the passkey “{{name}}”? Your other sessions will be closed.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "errors": {
+      "cancelled": "Cancelled in the browser, or no passkey of this site was chosen.",
+      "invalidCode": "Wrong code. Enter the current code of your app.",
+      "locked": "Account temporarily locked. Try again later.",
+      "unavailable": "Passkeys are not available from this address.",
+      "limit": "Maximum number of passkeys reached.",
+      "exists": "This passkey is already registered.",
+      "invalidName": "Invalid name (1 to 64 characters).",
+      "expired": "The request expired. Start again.",
+      "rejected": "The passkey could not be verified, or the sign-in expired. Go back to sign-in if this persists.",
+      "tooMany": "Too many attempts. Wait a moment before trying again.",
+      "generic": "Something went wrong. Try again."
     }
   }
 }

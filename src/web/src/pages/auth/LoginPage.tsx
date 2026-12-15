@@ -26,9 +26,9 @@ export function LoginPage() {
     login.mutate(
       { userName, password },
       {
-        onSuccess: ({ status }) => {
+        onSuccess: ({ status, passkey }) => {
           if (status === 'twoFactorRequired') {
-            void navigate(`/login/2fa${carryReturnTo(params)}`)
+            void navigate(`/login/2fa${carryReturnTo(params)}`, { state: { passkey: passkey === true } })
             return
           }
           // Password accepted but no second factor yet (or already signed in): read the session, then go on.

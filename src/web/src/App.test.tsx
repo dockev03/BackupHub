@@ -7,6 +7,7 @@ import { AppProviders, AppRoutes } from '@/App'
 import { defaultBrand } from '@/brand/defaultBrand'
 import { clearAllDrafts } from '@/auth/useDraft'
 import i18n from '@/i18n'
+import { installFakeWebAuthn } from '@/test/fakeWebAuthn'
 
 interface FakeServer {
   /** `none`, `password` (second factor pending: "session-2fa" cookie), `enrol` (password only) or `full`. */
@@ -17,6 +18,8 @@ interface FakeServer {
   /** Status for the next call to a path (to simulate expiry or lockout). */
   failures: Map<string, number>
   twoFactorAccepts: string
+  /** The account has a passkey usable here (10c-1). */
+  passkey: boolean
 }
 
 function newServer(): FakeServer {
@@ -27,6 +30,7 @@ function newServer(): FakeServer {
     calls: [],
     failures: new Map(),
     twoFactorAccepts: '123456',
+    passkey: false,
   }
 }
 
@@ -76,8 +80,24 @@ function stub(server: FakeServer) {
             return Promise.resolve(respond({ title: 'Invalid credentials.' }, 401))
           }
           server.stage = 'password'
-          return Promise.resolve(respond({ status: 'twoFactorRequired' }))
+          return Promise.resolve(respond({ status: 'twoFactorRequired', passkey: server.passkey }))
         }
+        case 'POST /api/v1/auth/login/passkey/options':
+          return Promise.resolve(
+            server.stage === 'password'
+              ? respond({
+                  challenge: 'AQID',
+                  rpId: 'localhost',
+                  allowCredentials: [{ type: 'public-key', id: 'AQID' }],
+                })
+              : respond({ title: 'Sign in with your password first.' }, 401),
+          )
+        case 'POST /api/v1/auth/login/passkey':
+          if (server.stage !== 'password') {
+            return Promise.resolve(respond({ title: 'Invalid credentials.' }, 401))
+          }
+          server.stage = 'full'
+          return Promise.resolve(respond({ status: 'signedIn' }))
         case 'POST /api/v1/auth/login/2fa':
         case 'POST /api/v1/auth/login/recovery': {
           const { code } = body as { code: string }
@@ -243,6 +263,65 @@ describe('routing and guard', () => {
 
     expect(await screen.findByRole('heading', { name: 'Tableau de bord' })).toBeInTheDocument()
     expect(server.calls.some((c) => c.url === '/api/v1/auth/login/recovery')).toBe(true)
+  })
+
+  it('signs in with a passkey in place of the TOTP code when the account has one', async () => {
+    server.passkey = true
+    const webAuthn = installFakeWebAuthn()
+    try {
+      const user = userEvent.setup()
+      renderAt('/login')
+      await user.type(await screen.findByLabelText('Identifiant'), 'alice')
+      await user.type(screen.getByLabelText('Mot de passe'), 'secret')
+      await user.click(screen.getByRole('button', { name: 'Se connecter' }))
+      await user.click(await screen.findByRole('button', { name: 'Utiliser une passkey' }))
+
+      expect(await screen.findByRole('heading', { name: 'Tableau de bord' })).toBeInTheDocument()
+      expect(webAuthn.get).toHaveBeenCalledOnce()
+      const answer = server.calls.find((c) => c.url === '/api/v1/auth/login/passkey')?.body as {
+        credential: { id: string; response: { signature: string } }
+      }
+      expect(answer.credential.id).toBe('AQID')
+      expect(answer.credential.response.signature).toBe('CAk')
+    } finally {
+      webAuthn.restore()
+    }
+  })
+
+  it('offers no passkey when the account has none', async () => {
+    const webAuthn = installFakeWebAuthn()
+    try {
+      const user = userEvent.setup()
+      renderAt('/login')
+      await user.type(await screen.findByLabelText('Identifiant'), 'alice')
+      await user.type(screen.getByLabelText('Mot de passe'), 'secret')
+      await user.click(screen.getByRole('button', { name: 'Se connecter' }))
+
+      expect(await screen.findByLabelText('Code à 6 chiffres')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Utiliser une passkey' })).not.toBeInTheDocument()
+    } finally {
+      webAuthn.restore()
+    }
+  })
+
+  it('says so when the passkey dialog is cancelled, and keeps the TOTP field', async () => {
+    server.passkey = true
+    const webAuthn = installFakeWebAuthn()
+    webAuthn.get.mockRejectedValueOnce(new DOMException('cancelled', 'NotAllowedError'))
+    try {
+      const user = userEvent.setup()
+      renderAt('/login')
+      await user.type(await screen.findByLabelText('Identifiant'), 'alice')
+      await user.type(screen.getByLabelText('Mot de passe'), 'secret')
+      await user.click(screen.getByRole('button', { name: 'Se connecter' }))
+      await user.click(await screen.findByRole('button', { name: 'Utiliser une passkey' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Opération annulée')
+      expect(where()).toBe('/login/2fa')
+      expect(server.calls.some((c) => c.url === '/api/v1/auth/login/passkey')).toBe(false)
+    } finally {
+      webAuthn.restore()
+    }
   })
 
   it('reports a wrong code without leaving the screen', async () => {

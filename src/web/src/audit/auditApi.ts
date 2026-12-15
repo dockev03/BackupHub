@@ -101,6 +101,8 @@ export const auditActions = [
   'AgentUpdateRolloutRequested',
   'AgentUpdateRolloutFinished',
   'AgentUpdateRolloutCancelled',
+  'PasskeyAdded',
+  'PasskeyRemoved',
 ] as const
 
 export type AuditActionName = (typeof auditActions)[number]
