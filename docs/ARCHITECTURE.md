@@ -117,7 +117,7 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 | Langage | .NET 10 serveur et agent | ADR-0003 |
 | Front | React + Tailwind + shadcn/ui | ADR-0004 |
 | Secrets et exécution hors ligne | Secrets chiffrés au repos, cache local chiffré côté agent | ADR-0005 |
-| Authentification UI | Identity + TOTP obligatoire, passkeys en option | ADR-0006 |
+| Authentification UI | Identity + TOTP obligatoire, passkeys en option (second facteur) | ADR-0006, ADR-0018 |
 | Base de données | PostgreSQL | ADR-0007 |
 | Bases de données en flux | `restic --stdin-from-command`, commandes construites par l'agent | ADR-0008 |
 | Marque blanche et licence | Une instance = un propriétaire, MIT | ADR-0009 |

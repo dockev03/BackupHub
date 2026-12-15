@@ -88,3 +88,16 @@ public sealed class AuthOptions
     [Range(8, 128)]
     public int PasswordMinLength { get; set; } = 12;
 }
+
+/// <summary>Section <c>BackupHub:Auth:Passkeys</c>: passkeys (WebAuthn) as second factor (10c-1, ADR-0018).</summary>
+public sealed class PasskeyOptions
+{
+    public const string SectionName = "BackupHub:Auth:Passkeys";
+
+    /// <summary>
+    /// Domain the passkeys are bound to (WebAuthn relying party id), such as <c>backup.example.com</c>. Empty: the host
+    /// name of each request. Never an IP address: browsers refuse passkeys on an address.
+    /// </summary>
+    [RegularExpression(@"^(?=.{1,253}$)(?![0-9.]+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")]
+    public string? ServerDomain { get; set; }
+}

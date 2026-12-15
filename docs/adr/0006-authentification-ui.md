@@ -10,7 +10,7 @@ L'interface donne un contrôle étendu sur toutes les machines. La double authen
 ## Décision
 
 - ASP.NET Core Identity avec cookie de session (pas de JWT côté navigateur).
-- **TOTP obligatoire** pour tout compte ; passkeys/WebAuthn ajoutées en phase 10.
+- **TOTP obligatoire** pour tout compte ; passkeys/WebAuthn ajoutées en phase 10 comme second facteur à la place du code (ADR-0018).
 - Pas d'inscription publique ; premier compte via jeton de setup à usage unique.
 - Ré-authentification 2FA pour les actions critiques.
 

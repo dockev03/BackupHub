@@ -30,6 +30,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 - ASP.NET Core Identity, mots de passe hachés (algorithme par défaut d'Identity, PBKDF2 avec itérations élevées ou supérieur).
 - **Second facteur obligatoire** pour tous les comptes : TOTP (RFC 6238) au minimum, passkeys/WebAuthn en option. Un compte sans 2FA configurée ne peut accéder qu'à la page d'enrôlement 2FA.
+- Passkeys (10c-1, ADR-0018) : second facteur seulement, après le mot de passe et à la place du code TOTP, jamais sans mot de passe. Ajout et suppression avec le code TOTP du moment (un faux code compte pour le verrouillage), puis fermeture des autres sessions ; état de cérémonie à usage unique, lié à l'utilisateur, 5 min ; une clé d'un autre compte, une signature ou une origine fausse est refusée et compte pour le verrouillage ; disponibles seulement en HTTPS (ou `localhost`) sur un nom d'hôte, jamais sur une adresse IP. Audit `PasskeyAdded`, `PasskeyRemoved`, `LoginSucceeded`/`LoginFailed` avec la méthode `passkey`.
 - Codes de récupération à usage unique, générés à l'activation, stockés hachés.
 - Verrouillage progressif après échecs (Identity lockout) et limitation de débit sur `/api/v1/auth/*`.
 - Cookie de session : `HttpOnly`, `Secure`, `SameSite=Strict`, durée glissante courte (ex. 8 h), invalidation à la déconnexion et au changement de mot de passe/2FA. Le flag `Secure` n'est retiré **que** si le mode HTTP pur est explicitement activé (S18).

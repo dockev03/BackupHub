@@ -20,6 +20,8 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.DependencyInjection;
 using AppRoles = BackupHub.Domain.Security.Roles;
 
 namespace BackupHub.Infrastructure.Persistence;
@@ -116,6 +118,30 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
     public DbSet<DeletionRequest> DeletionRequests => Set<DeletionRequest>();
 
     public DbSet<ProtectionSettings> ProtectionSettings => Set<ProtectionSettings>();
+
+    /// <summary>
+    /// Identity reads its schema version from the application's <see cref="IdentityOptions"/>. A context built without
+    /// the application (design-time factory, migration tests) gets options with the same version 3 (passkey table,
+    /// 10c-1), so that every context builds the same model whoever creates it.
+    /// </summary>
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(optionsBuilder);
+        if (optionsBuilder.Options.FindExtension<CoreOptionsExtension>()?.ApplicationServiceProvider is null)
+        {
+            optionsBuilder.UseApplicationServiceProvider(StandaloneServices.Value);
+        }
+    }
+
+    private static readonly Lazy<IServiceProvider> StandaloneServices = new(() =>
+    {
+        var services = new ServiceCollection();
+        services.Configure<IdentityOptions>(identity => identity.Stores.SchemaVersion = IdentitySchemaVersions.Version3);
+        return services.BuildServiceProvider();
+    });
+
+    /// <summary>Version 3 adds the passkey table (10c-1).</summary>
+    internal static readonly Version IdentitySchemaVersion = IdentitySchemaVersions.Version3;
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

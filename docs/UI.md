@@ -22,7 +22,7 @@ Style **bento clair et chaleureux** : grandes cartes blanches très arrondies su
 
 ### Connexion
 1. Identifiant + mot de passe.
-2. Code TOTP (ou passkey si configurée), option « utiliser un code de récupération ».
+2. Code TOTP (ou passkey si configurée : bouton « Utiliser une passkey », 10c-1), option « utiliser un code de récupération ».
 3. Premier login sans 2FA : écran obligatoire d'enrôlement TOTP (QR code + clé manuelle + vérification d'un code + affichage unique des codes de récupération).
 
 ### Tableau de bord
@@ -74,7 +74,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Journal filtrable, export CSV.
 
 ### Paramètres
-- Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération).
+- Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération). Carte « Passkeys » (10c-1) : liste, ajout (nom + code TOTP), renommage, suppression (code TOTP) ; message explicatif quand l'adresse ne permet pas les passkeys (IP, HTTP).
 - Utilisateurs et rôles (Admin).
 - Paramètres globaux : fuseau par défaut, seuils d'alerte (05c : avertissement de quota, facteur de retard).
 - Administration > E-mail (05c) : serveur SMTP (mot de passe jamais réaffiché), message de test, derniers envois et leurs erreurs.

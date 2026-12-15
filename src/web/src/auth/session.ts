@@ -48,7 +48,11 @@ export function refreshMe(client: QueryClient): Promise<Me | null> {
 export function useLogin() {
   return useMutation({
     mutationFn: (credentials: { userName: string; password: string }) =>
-      apiRequest<{ status: LoginStatus }>('/api/v1/auth/login', { method: 'POST', json: credentials }),
+      // `passkey`: with twoFactorRequired, the account has a passkey usable from this address (10c-1).
+      apiRequest<{ status: LoginStatus; passkey?: boolean }>('/api/v1/auth/login', {
+        method: 'POST',
+        json: credentials,
+      }),
   })
 }
 

@@ -63,10 +63,10 @@ public sealed class ApiClient : IDisposable
     public XsrfHandler Xsrf { get; }
 
     /// <summary>Client of the in-memory test server.</summary>
-    public static ApiClient For(ServerFactory factory)
+    public static ApiClient For(ServerFactory factory, Uri? baseAddress = null)
     {
         var xsrf = new XsrfHandler();
-        var http = factory.CreateDefaultClient(factory.ClientOptions.BaseAddress, xsrf, new CookieContainerHandler());
+        var http = factory.CreateDefaultClient(baseAddress ?? factory.ClientOptions.BaseAddress, xsrf, new CookieContainerHandler());
         return new ApiClient(http, xsrf);
     }
 
