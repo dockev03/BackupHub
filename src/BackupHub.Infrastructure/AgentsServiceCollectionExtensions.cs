@@ -32,6 +32,11 @@ public static class AgentsServiceCollectionExtensions
         services.AddScoped<IAgentLabels, EfAgentLabels>();
         services.AddScoped<IDockerDiscoveries, EfDockerDiscoveries>();
         services.AddScoped<IAgentUpdates, EfAgentUpdates>();
+        services.AddScoped<IAgentUpdateDispatcher, AgentUpdateDispatcher>();
+        services.AddScoped<IAgentUpdateRollouts, EfAgentUpdateRollouts>();
+        services.AddSingleton<AgentUpdateRolloutRunner>();
+        services.AddSingleton<IAgentUpdateRolloutSignal>(sp => sp.GetRequiredService<AgentUpdateRolloutRunner>());
+        services.AddHostedService(sp => sp.GetRequiredService<AgentUpdateRolloutRunner>());
         services.AddSingleton<AgentEventHub>();
         services.AddSingleton<IAgentEvents>(sp => sp.GetRequiredService<AgentEventHub>());
         services.AddSingleton<ConnectedAgents>();

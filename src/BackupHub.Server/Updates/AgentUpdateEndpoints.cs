@@ -23,7 +23,7 @@ namespace BackupHub.Server.Updates;
 /// change is audited, accepted or not (S7). Reading is open to every signed-in user; another tenant's agent, package or
 /// update is not found (S19).
 /// </summary>
-internal static class AgentUpdateEndpoints
+internal static partial class AgentUpdateEndpoints
 {
     public const string SignatureHeader = "X-Package-Signature";
 
@@ -39,6 +39,7 @@ internal static class AgentUpdateEndpoints
         group.MapGet("/packages", ListPackagesAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         group.MapPost("/packages", UploadAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapDelete("/packages/{id:guid}", DeletePackageAsync).RequireAuthorization(AuthSetup.AdminPolicy);
+        MapRolloutEndpoints(group);
         return endpoints;
     }
 
@@ -175,9 +176,7 @@ internal static class AgentUpdateEndpoints
         UpdateAgentApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
-        IAgentUpdates updates,
-        IAgentCommands commands,
-        ITenantContext tenant,
+        IAgentUpdateDispatcher dispatcher,
         IAuditLog audit,
         CancellationToken cancellationToken)
     {
@@ -194,7 +193,46 @@ internal static class AgentUpdateEndpoints
         }
 
         // Installing code on a machine: the administrator proves it is them again (S11).
-        var code = request.Code?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
+        if (await ReauthenticateAsync(user, request.Code, userManager, reason => AuditRequestRefusalAsync(audit, user.Id, id, packageId, reason)) is { } refused)
+        {
+            return refused;
+        }
+
+        var dispatch = await dispatcher.DispatchAsync(id, packageId, user.Id, null, cancellationToken);
+        switch (dispatch.Outcome)
+        {
+            case UpdateDispatchOutcome.Accepted:
+                return Results.Accepted($"{Prefix}/{dispatch.Update!.Id}", ToResponse(dispatch.Update));
+            case UpdateDispatchOutcome.AgentNotFound:
+                return Results.NotFound();
+            case UpdateDispatchOutcome.PackageNotFound:
+                return Problem(StatusCodes.Status404NotFound, "package_not_found", "No such package.");
+            case UpdateDispatchOutcome.AgentRevoked:
+                return Problem(StatusCodes.Status409Conflict, "agent_revoked", "The agent is revoked.");
+            case UpdateDispatchOutcome.WrongPlatform:
+                return Problem(StatusCodes.Status409Conflict, "package_wrong_platform", "The package is for another platform than the agent's.");
+            case UpdateDispatchOutcome.InProgress:
+                return Problem(StatusCodes.Status409Conflict, "update_in_progress", "An update of this agent is already in progress.");
+        }
+
+        return dispatch.Refusal switch
+        {
+            "run_in_progress" => Problem(StatusCodes.Status409Conflict, dispatch.Refusal, "The agent is running a backup, a restore or another update."),
+            "update_disabled" => Problem(StatusCodes.Status409Conflict, dispatch.Refusal, "Remote updates are disabled on this agent: updates.allowRemoteUpdate is false in its agent.json."),
+            "agent_cannot_update" => Problem(StatusCodes.Status409Conflict, dispatch.Refusal, "The agent cannot update itself: too old, or not run as a service."),
+            BrowseErrorCodes.AgentOffline => Problem(StatusCodes.Status409Conflict, dispatch.Refusal, "The agent is offline."),
+            BrowseErrorCodes.AgentTimeout => Problem(StatusCodes.Status504GatewayTimeout, dispatch.Refusal, "The agent did not answer in time."),
+            _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent refused the request."),
+        };
+    }
+
+    /// <summary>
+    /// The TOTP code of the signed-in administrator, asked again before code is installed on machines (S11): absent, 400;
+    /// wrong codes count towards the lockout like a failed sign-in (S1). Null when the code is right.
+    /// </summary>
+    internal static async Task<IResult?> ReauthenticateAsync(ApplicationUser user, string? rawCode, UserManager<ApplicationUser> userManager, Func<string, Task> auditRefusal)
+    {
+        var code = rawCode?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
         if (string.IsNullOrEmpty(code) || code.Length > 16)
         {
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["The authenticator code is required to update an agent."] });
@@ -202,7 +240,7 @@ internal static class AgentUpdateEndpoints
 
         if (await userManager.IsLockedOutAsync(user))
         {
-            await AuditRequestRefusalAsync(audit, user.Id, id, packageId, "locked_out");
+            await auditRefusal("locked_out");
             return Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later.");
         }
 
@@ -210,81 +248,13 @@ internal static class AgentUpdateEndpoints
             && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, code);
         if (!valid)
         {
-            // Counted like a failed sign-in: guessing codes here locks the account as the login page would (S1).
             await userManager.AccessFailedAsync(user);
-            await AuditRequestRefusalAsync(audit, user.Id, id, packageId, "invalid_code");
+            await auditRefusal("invalid_code");
             return Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code.");
         }
 
         await userManager.ResetAccessFailedCountAsync(user);
-
-        var prepared = await updates.PrepareAsync(id, packageId, user.Id, cancellationToken);
-        if (prepared.Outcome != AgentUpdateOutcome.Prepared)
-        {
-            if (prepared.Outcome != AgentUpdateOutcome.AgentNotFound)
-            {
-                await AuditRequestRefusalAsync(audit, user.Id, id, packageId, Code(prepared.Outcome));
-            }
-
-            return prepared.Outcome switch
-            {
-                AgentUpdateOutcome.AgentNotFound => Results.NotFound(),
-                AgentUpdateOutcome.PackageNotFound => Problem(StatusCodes.Status404NotFound, Code(prepared.Outcome), "No such package."),
-                AgentUpdateOutcome.AgentRevoked => Problem(StatusCodes.Status409Conflict, Code(prepared.Outcome), "The agent is revoked."),
-                AgentUpdateOutcome.WrongPlatform => Problem(StatusCodes.Status409Conflict, Code(prepared.Outcome), "The package is for another platform than the agent's."),
-                _ => Problem(StatusCodes.Status409Conflict, Code(prepared.Outcome), "An update of this agent is already in progress."),
-            };
-        }
-
-        var update = prepared.Update!;
-        var result = await commands.UpdateAgentAsync(tenant.TenantId, id, prepared.Request!, cancellationToken);
-        var accepted = result.Reply is { Status: AgentReplyStatus.Ok, Acknowledged: true };
-        var outcome = result.Reply is { } answered ? answered.Status.ToString() : result.Failure.ToString();
-        string? refusal = null;
-        if (!accepted)
-        {
-            refusal = result.Reply?.Status switch
-            {
-                AgentReplyStatus.Busy => "run_in_progress",
-                AgentReplyStatus.Disabled => "update_disabled",
-                AgentReplyStatus.Unsupported => "agent_cannot_update",
-                null when result.Failure is AgentCommandFailure.Offline or AgentCommandFailure.Disconnected => BrowseErrorCodes.AgentOffline,
-                null when result.Failure is AgentCommandFailure.TimedOut => BrowseErrorCodes.AgentTimeout,
-                _ => BrowseErrorCodes.AgentError,
-            };
-            await updates.MarkNotStartedAsync(update.Id, refusal, CancellationToken.None);
-        }
-
-        var details = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["updateId"] = update.Id.ToString(),
-            ["packageId"] = packageId.ToString(),
-            ["fromVersion"] = update.FromVersion,
-            ["result"] = outcome,
-        };
-        if (refusal is not null)
-        {
-            details["reason"] = refusal;
-        }
-
-        await audit.WriteAsync(
-            new AuditEvent(AuditAction.AgentUpdateRequested, accepted) { UserId = user.Id, AgentId = id, Target = update.ToVersion, Details = details },
-            CancellationToken.None);
-
-        if (accepted)
-        {
-            return Results.Accepted($"{Prefix}/{update.Id}", ToResponse(update));
-        }
-
-        return refusal switch
-        {
-            "run_in_progress" => Problem(StatusCodes.Status409Conflict, refusal, "The agent is running a backup, a restore or another update."),
-            "update_disabled" => Problem(StatusCodes.Status409Conflict, refusal, "Remote updates are disabled on this agent: updates.allowRemoteUpdate is false in its agent.json."),
-            "agent_cannot_update" => Problem(StatusCodes.Status409Conflict, refusal, "The agent cannot update itself: too old, or not run as a service."),
-            BrowseErrorCodes.AgentOffline => Problem(StatusCodes.Status409Conflict, refusal, "The agent is offline."),
-            BrowseErrorCodes.AgentTimeout => Problem(StatusCodes.Status504GatewayTimeout, refusal, "The agent did not answer in time."),
-            _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent refused the request."),
-        };
+        return null;
     }
 
     /// <summary>The <c>.minisig</c> file, decoded from base64; null when absent or unreadable.</summary>
@@ -307,15 +277,6 @@ internal static class AgentUpdateEndpoints
         }
     }
 
-    private static string Code(AgentUpdateOutcome outcome) => outcome switch
-    {
-        AgentUpdateOutcome.PackageNotFound => "package_not_found",
-        AgentUpdateOutcome.AgentRevoked => "agent_revoked",
-        AgentUpdateOutcome.WrongPlatform => "package_wrong_platform",
-        AgentUpdateOutcome.InProgress => "update_in_progress",
-        _ => "refused",
-    };
-
     private static Task AuditUploadRefusalAsync(IAuditLog audit, Guid userId, string reason) =>
         audit.WriteAsync(
             new AuditEvent(AuditAction.AgentUpdatePackageUploaded, false)
@@ -335,7 +296,7 @@ internal static class AgentUpdateEndpoints
             },
             CancellationToken.None);
 
-    private static AgentUpdateResponse ToResponse(AgentUpdateDto update) => new(
+    internal static AgentUpdateResponse ToResponse(AgentUpdateDto update) => new(
         update.Id,
         update.AgentId,
         update.PackageId,
@@ -348,7 +309,7 @@ internal static class AgentUpdateEndpoints
         update.LastSeenAt,
         update.FinishedAt);
 
-    private static IResult Problem(int status, string code, string title) =>
+    internal static IResult Problem(int status, string code, string title) =>
         Results.Problem(statusCode: status, title: title, extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = code });
 }
 

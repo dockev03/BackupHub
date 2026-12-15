@@ -130,7 +130,9 @@ internal sealed class EfAgentUpdates(
                 return PackageDeleteOutcome.NotFound;
             }
 
-            if (await db.AgentUpdates.AnyAsync(u => u.PackageId == packageId && InProgress.Contains(u.Status), cancellationToken))
+            // A rollout still running will ask more agents for this package (10b-3).
+            if (await db.AgentUpdates.AnyAsync(u => u.PackageId == packageId && InProgress.Contains(u.Status), cancellationToken)
+                || await db.AgentUpdateRollouts.AnyAsync(r => r.PackageId == packageId && r.Status == AgentUpdateRolloutStatus.Running, cancellationToken))
             {
                 return PackageDeleteOutcome.InUse;
             }

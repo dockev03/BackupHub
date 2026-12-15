@@ -20,4 +20,8 @@ public sealed class UpdatesOptions
     /// </summary>
     [Range(typeof(TimeSpan), "01:10:00", "1.00:00:00")]
     public TimeSpan StaleAfter { get; set; } = TimeSpan.FromHours(2);
+
+    /// <summary>How often the waves of the rollouts are looked at (10b-3); a new rollout wakes the service at once.</summary>
+    [Range(typeof(TimeSpan), "00:00:01", "00:05:00")]
+    public TimeSpan RolloutInterval { get; set; } = TimeSpan.FromSeconds(10);
 }
