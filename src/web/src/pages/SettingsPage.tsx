@@ -47,6 +47,12 @@ export function SettingsPage() {
           >
             {t('settings.configuration')}
           </Link>
+          <Link
+            to="/admin/updates"
+            className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
+          >
+            {t('settings.updates')}
+          </Link>
         </nav>
       ) : null}
     </main>

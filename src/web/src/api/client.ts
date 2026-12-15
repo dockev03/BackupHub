@@ -78,6 +78,8 @@ export interface ApiRequest {
   signal?: AbortSignal | undefined
   /** The answer is a file: resolves to a `DownloadedFile` instead of JSON. */
   binary?: boolean
+  /** More request headers (the signature of an uploaded agent package). */
+  headers?: Record<string, string>
 }
 
 /** A file answered by the API (the export of the configuration), with the name the server proposed. */
@@ -163,7 +165,10 @@ export async function apiRequest<T>(path: string, request: ApiRequest = {}): Pro
   }
 
   const send = async (freshToken: boolean): Promise<Response> => {
-    const headers: Record<string, string> = { Accept: request.binary === true ? '*/*' : 'application/json' }
+    const headers: Record<string, string> = {
+      Accept: request.binary === true ? '*/*' : 'application/json',
+      ...request.headers,
+    }
     if (method !== 'GET') {
       const token = await xsrfToken(request.signal, freshToken)
       if (token !== undefined) {

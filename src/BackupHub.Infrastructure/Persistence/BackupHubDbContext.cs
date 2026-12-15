@@ -83,6 +83,10 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
 
     public DbSet<AgentUpdate> AgentUpdates => Set<AgentUpdate>();
 
+    public DbSet<AgentUpdateRollout> AgentUpdateRollouts => Set<AgentUpdateRollout>();
+
+    public DbSet<AgentUpdateRolloutTarget> AgentUpdateRolloutTargets => Set<AgentUpdateRolloutTarget>();
+
     public DbSet<EmailSettings> EmailSettings => Set<EmailSettings>();
 
     public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
@@ -464,6 +468,36 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // The sweep reads the updates in progress only.
             update.HasIndex(u => new { u.Status, u.LastSeenAt });
             update.HasQueryFilter(u => u.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentUpdateRollout>(rollout =>
+        {
+            rollout.ToTable("AgentUpdateRollouts");
+            rollout.HasKey(r => r.Id);
+            rollout.Property(r => r.Id).ValueGeneratedNever();
+            rollout.Property(r => r.Version).HasMaxLength(AgentUpdate.VersionMaxLength);
+            rollout.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+            rollout.Property(r => r.Reason).HasMaxLength(AgentUpdateRollout.ReasonMaxLength);
+            rollout.Ignore(r => r.IsFinished);
+            // No key to the package or the group: the history stays when they are deleted.
+            rollout.HasOne<Tenant>().WithMany().HasForeignKey(r => r.TenantId).OnDelete(DeleteBehavior.Restrict);
+            rollout.HasIndex(r => new { r.TenantId, r.RequestedAt });
+            // The service reads the rollouts still running only.
+            rollout.HasIndex(r => r.Status);
+            rollout.HasQueryFilter(r => r.TenantId == CurrentTenantId);
+        });
+
+        builder.Entity<AgentUpdateRolloutTarget>(target =>
+        {
+            target.ToTable("AgentUpdateRolloutTargets");
+            target.HasKey(t => new { t.RolloutId, t.AgentId });
+            target.Property(t => t.State).HasConversion<string>().HasMaxLength(16);
+            target.Property(t => t.SkipReason).HasMaxLength(AgentUpdateRollout.ReasonMaxLength);
+            target.HasOne<AgentUpdateRollout>().WithMany().HasForeignKey(t => t.RolloutId).OnDelete(DeleteBehavior.Cascade);
+            target.HasOne<Agent>().WithMany().HasForeignKey(t => t.AgentId).OnDelete(DeleteBehavior.Restrict);
+            target.HasOne<Tenant>().WithMany().HasForeignKey(t => t.TenantId).OnDelete(DeleteBehavior.Restrict);
+            target.HasIndex(t => t.AgentId);
+            target.HasQueryFilter(t => t.TenantId == CurrentTenantId);
         });
 
         builder.Entity<EmailSettings>(email =>

@@ -226,7 +226,8 @@
       "readOnly": "Seul un administrateur peut les modifier."
     },
     "email": "E-mail (alertes)",
-    "notifications": "Notifications"
+    "notifications": "Notifications",
+    "updates": "Mises à jour des agents"
   },
   "auth": {
     "loading": "Chargement…",
@@ -478,7 +479,10 @@
       "AgentUpdatePackageUploaded": "Paquet d'agent envoyé",
       "AgentUpdatePackageDeleted": "Paquet d'agent supprimé",
       "AgentUpdateRequested": "Mise à jour d'agent demandée",
-      "AgentUpdateFinished": "Mise à jour d'agent terminée"
+      "AgentUpdateFinished": "Mise à jour d'agent terminée",
+      "AgentUpdateRolloutRequested": "Déploiement de mise à jour demandé",
+      "AgentUpdateRolloutFinished": "Déploiement de mise à jour terminé",
+      "AgentUpdateRolloutCancelled": "Déploiement de mise à jour annulé"
     },
     "total_one": "{{count}} événement"
   },
@@ -2521,6 +2525,170 @@
       "keys_unreadable": "Les secrets de ce serveur ne sont pas lisibles : exportez sans les secrets.",
       "file_too_large": "Le fichier est trop volumineux (16 Mio au plus).",
       "generic": "L’opération a échoué. Vérifiez la saisie et réessayez."
+    }
+  },
+  "updates": {
+    "title": "Mises à jour des agents",
+    "intro": "Paquets signés par vos soins, déploiement par vagues et historique. Chaque agent vérifie lui-même la signature avant d’installer : le serveur ne fait que transmettre.",
+    "loading": "Chargement…",
+    "loadError": "Impossible de charger les mises à jour.",
+    "cancel": "Annuler",
+    "tabs": {
+      "rollouts": "Déploiements",
+      "packages": "Paquets",
+      "history": "Historique"
+    },
+    "status": {
+      "pending": "En attente",
+      "downloading": "Téléchargement",
+      "installing": "Installation",
+      "succeeded": "À jour",
+      "rolledBack": "Retour arrière",
+      "rejected": "Refusé",
+      "failed": "Échec"
+    },
+    "target": {
+      "waiting": "Pas encore",
+      "skipped": "Ignoré"
+    },
+    "reasons": {
+      "download_failed": "Téléchargement impossible",
+      "size_mismatch": "Taille du paquet incorrecte",
+      "unexpected_format": "Format de fichier inattendu",
+      "version_mismatch": "Version différente de celle annoncée",
+      "no_trusted_key": "L’agent n’embarque aucune clé de confiance",
+      "malformed_signature": "Signature illisible",
+      "unsupported_algorithm": "Algorithme de signature non pris en charge",
+      "unknown_key": "Clé de signature inconnue de l’agent",
+      "invalid_comment_signature": "Signature du commentaire invalide",
+      "malformed_comment": "Commentaire signé illisible",
+      "wrong_product": "Paquet d’un autre produit",
+      "wrong_platform": "Paquet d’une autre plateforme",
+      "not_newer": "Version pas plus récente que celle de l’agent",
+      "checksum_mismatch": "Somme SHA-256 incorrecte",
+      "invalid_signature": "Signature invalide",
+      "guard_failed": "La garde de mise à jour n’a pas pu démarrer",
+      "agent_error": "Erreur de l’agent",
+      "install_failed": "Installation échouée, ancienne version remise",
+      "no_reconnection": "Pas de reconnexion, ancienne version remise",
+      "rollback_failed": "Retour arrière impossible",
+      "timed_out": "Plus de nouvelles de l’agent",
+      "agent_offline": "Agent hors ligne",
+      "agent_timeout": "L’agent n’a pas répondu à temps",
+      "run_in_progress": "Une sauvegarde ou une restauration est en cours",
+      "update_disabled": "Mises à jour à distance désactivées sur l’agent",
+      "agent_cannot_update": "L’agent ne peut pas se mettre à jour (trop ancien, ou hors service)",
+      "update_in_progress": "Une mise à jour est déjà en cours",
+      "agent_revoked": "Agent révoqué",
+      "agent_not_found": "Agent introuvable",
+      "package_not_found": "Paquet introuvable",
+      "package_wrong_platform": "Paquet d’une autre plateforme",
+      "rollout_halted": "Déploiement arrêté",
+      "rollout_cancelled": "Déploiement annulé",
+      "update_failed": "Arrêté : une mise à jour a échoué",
+      "cancelled": "Annulé"
+    },
+    "errors": {
+      "generic": "L’opération a échoué. Réessayez.",
+      "forbidden": "Action réservée aux administrateurs.",
+      "invalid_code": "Code incorrect.",
+      "locked_out": "Compte verrouillé : réessayez plus tard.",
+      "package_not_found": "Ce paquet n’existe plus.",
+      "no_eligible_agent": "Aucun de ces agents ne peut recevoir ce paquet (révoqués ou d’une autre plateforme).",
+      "package_in_use": "Ce paquet est utilisé par une mise à jour ou un déploiement en cours.",
+      "package_exists": "Un paquet de ce produit, de cette version et de cette plateforme existe déjà.",
+      "invalid_signature": "Ce fichier n’est pas une signature minisign (.minisig) de la forme attendue.",
+      "invalid_size": "Le paquet est vide ou trop volumineux.",
+      "package_too_large": "Le paquet est trop volumineux (512 Mio au plus).",
+      "rollout_not_running": "Ce déploiement est déjà terminé."
+    },
+    "packages": {
+      "title": "Paquets disponibles",
+      "empty": "Aucun paquet. Signez un paquet hors ligne, puis envoyez-le avec son fichier .minisig.",
+      "version": "Version",
+      "platform": "Plateforme",
+      "size": "Taille",
+      "sha256": "SHA-256",
+      "uploadedAt": "Envoyé",
+      "actions": "Actions",
+      "delete": "Supprimer",
+      "deleteTitle": "Supprimer le paquet {{version}} ({{rid}}) ?",
+      "deleteText": "Les agents ne pourront plus le recevoir. L’historique des mises à jour est conservé."
+    },
+    "upload": {
+      "title": "Envoyer un paquet",
+      "intro": "Le paquet (binaire de l’agent, ou MSI sous Windows) et sa signature .minisig produite avec votre clé hors ligne. Le serveur ne vérifie pas la signature : chaque agent le fait avec la clé embarquée à sa construction.",
+      "file": "Paquet",
+      "signature": "Signature (.minisig)",
+      "required": "Choisissez le paquet et sa signature.",
+      "submit": "Envoyer",
+      "sending": "Envoi en cours…",
+      "done": "Paquet {{package}} envoyé."
+    },
+    "rollout": {
+      "new": "Nouveau déploiement",
+      "empty": "Aucun déploiement. Un déploiement met à jour plusieurs agents par vagues, en commençant par un agent pilote.",
+      "heading": "Mise à jour vers {{version}}",
+      "status": {
+        "running": "En cours",
+        "completed": "Terminé",
+        "halted": "Arrêté",
+        "cancelled": "Annulé"
+      },
+      "summary": "{{succeeded}} à jour · {{failed}} en échec · {{inProgress}} en cours · {{waiting}} en attente · {{skipped}} ignorés",
+      "settings": "{{waves}} vague(s) de {{size}} agent(s) au plus · pilote : {{pilot}} · arrêt sur échec : {{halt}}",
+      "bar": "{{succeeded}} agents sur {{total}} à jour, {{failed}} en échec",
+      "yes": "oui",
+      "no": "non",
+      "details": "Détails",
+      "hide": "Masquer",
+      "wave": "Vague {{n}}",
+      "pilot": "pilote",
+      "ignored": "Agents ignorés d’emblée",
+      "cancel": "Annuler le déploiement",
+      "cancelTitle": "Annuler le déploiement vers {{version}} ?",
+      "cancelText": "Les vagues pas encore envoyées sont abandonnées. Les mises à jour déjà demandées vont jusqu’au bout (ou reviennent en arrière toutes seules).",
+      "cancelConfirm": "Annuler le déploiement",
+      "keep": "Le laisser continuer",
+      "dialogTitle": "Déployer une mise à jour",
+      "package": "Paquet",
+      "choose": "Choisir…",
+      "noPackage": "Aucun paquet : envoyez-en un depuis l’onglet Paquets.",
+      "targetTitle": "Agents à mettre à jour",
+      "target": {
+        "agents": "Des agents",
+        "group": "Un groupe"
+      },
+      "noAgents": "Aucun agent.",
+      "upToDate": "déjà à cette version",
+      "offline": "hors ligne",
+      "group": "Groupe",
+      "groupHelp": "Seuls les agents actifs du groupe sont mis à jour.",
+      "wavesTitle": "Déroulement",
+      "waveSize": "Agents par vague (1 à 50)",
+      "pilotFirst": "Commencer par un agent pilote",
+      "pilotHelp": "Le premier agent (par ordre alphabétique) est mis à jour seul. La suite attend qu’il soit à jour.",
+      "haltOnFailure": "Arrêter au premier échec",
+      "haltHelp": "Un échec, un refus ou un retour arrière empêche d’envoyer les vagues suivantes. Les mises à jour déjà parties continuent.",
+      "codeHelp": "Code de votre application d’authentification : demandé une seule fois pour tout le déploiement.",
+      "submit": "Lancer le déploiement",
+      "errors": {
+        "noPackage": "Choisissez un paquet.",
+        "noAgent": "Cochez au moins un agent.",
+        "noGroup": "Choisissez un groupe.",
+        "waveSize": "Entre {{min}} et {{max}}."
+      }
+    },
+    "history": {
+      "title": "Historique des mises à jour",
+      "empty": "Aucune mise à jour pour l’instant.",
+      "filter": "Filtrer par agent",
+      "allAgents": "Tous les agents",
+      "agent": "Agent",
+      "versions": "Versions",
+      "status": "Statut",
+      "reason": "Détail",
+      "requestedAt": "Demandée"
     }
   }
 }

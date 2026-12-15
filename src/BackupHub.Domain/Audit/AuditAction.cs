@@ -340,4 +340,19 @@ public enum AuditAction
     /// <c>Details.updateId</c>, <c>fromVersion</c>, <c>toVersion</c>, <c>status</c>, <c>reason</c>.
     /// </summary>
     AgentUpdateFinished,
+    /// <summary>
+    /// An administrator asked for the update of several agents by waves (10b-3, F41; TOTP), or was refused.
+    /// <c>Target</c>: the target version. <c>Details.rolloutId</c>, <c>packageId</c>, <c>agents</c>, <c>skipped</c>,
+    /// <c>waveSize</c>, <c>pilotFirst</c>, <c>haltOnFailure</c>, <c>groupId</c>, or <c>reason</c>. Never the code.
+    /// </summary>
+    AgentUpdateRolloutRequested,
+
+    /// <summary>
+    /// A rollout ended on its own (completed, or halted by a failed update). Success: no update failed.
+    /// <c>Target</c>: the target version. <c>Details.rolloutId</c>, <c>status</c>, <c>reason</c>, <c>succeeded</c>, <c>failed</c>, <c>skipped</c>.
+    /// </summary>
+    AgentUpdateRolloutFinished,
+
+    /// <summary>An administrator cancelled a rollout. <c>Target</c>: the target version. <c>Details.rolloutId</c>, <c>skipped</c>.</summary>
+    AgentUpdateRolloutCancelled,
 }

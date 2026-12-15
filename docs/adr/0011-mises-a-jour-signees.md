@@ -39,3 +39,7 @@ Mettre à jour les agents depuis l'UI (F41) revient à permettre au serveur de f
 
 - **Confiance dans le canal mTLS seul** : un serveur compromis pourrait pousser n'importe quoi.
 - **Pas de mise à jour à distance** : maintenance pénible au-delà de quelques machines.
+
+## Complément 10b-3 : déploiement par vagues
+
+Le déploiement d'un paquet à plusieurs agents est piloté par le serveur, sans rien changer au protocole : chaque cible reçoit un `UpdateAgent` ordinaire, après le même contrôle du second facteur (demandé une seule fois pour tout le déploiement). Le serveur avance par vagues (agent pilote d'abord) et s'arrête au premier échec par défaut, ce qui limite l'étendue d'un paquet défectueux ; l'agent reste seul juge de la signature et du retour arrière. Un agent hors ligne ou occupé est ignoré plutôt que compté en échec, pour qu'un poste éteint ne bloque pas un parc entier.

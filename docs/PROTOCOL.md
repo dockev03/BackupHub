@@ -686,6 +686,17 @@ Réponses de l'API :
 
 **Audit** : `DestinationTested` (utilisateur, agent, cible = nom de la destination, `Success` = test réussi) pour toute tentative arrivée sur le flux de l'agent ; pas pour un agent hors ligne.
 
+### Déploiement des mises à jour (10b-3, F41)
+
+Implémentation de référence : `AgentUpdateRollout.Decide` (domaine), `EfAgentUpdateRollouts`, `AgentUpdateDispatcher`, `AgentUpdateRolloutRunner` (serveur), `AgentUpdateRolloutEndpoints`. Le protocole gRPC ne change pas : chaque cible reçoit un `UpdateAgent` ordinaire (aucune URL, aucune commande).
+
+- **Création** : `POST /api/v1/agent-updates/rollouts` (administrateurs, limite de débit) avec `{ packageId, agentIds | groupId, waveSize (5 par défaut, 1 à 50), pilotFirst (vrai), haltOnFailure (vrai), code }`. 200 cibles au plus. Le code TOTP est vérifié une fois (faux code : 400 `invalid_code`, compté pour le verrouillage ; verrouillé : 403 `locked_out`). Les agents révoqués ou d'une autre plateforme que le paquet sont `Skipped` d'emblée ; aucun agent éligible : 409 `no_eligible_agent` avec la liste `skipped`. Paquet inconnu : 404 `package_not_found`. Réponse 201 avec le déploiement.
+- **Lecture** : `GET .../rollouts?limit=` (1 à 100, 20 par défaut) et `GET .../rollouts/{id}` (tout rôle lecteur) : `status` (`running`, `completed`, `halted`, `cancelled`), compteurs, cibles par vague avec leur état (`waiting`, `started`, `skipped`) et le statut de leur mise à jour.
+- **Annulation** : `POST .../rollouts/{id}/cancel` (administrateurs) : les vagues non envoyées sont abandonnées, les mises à jour déjà demandées vont jusqu'au bout. Déjà terminé : 409 `rollout_not_running`.
+- **Déroulement** : le service hébergé réveille chaque déploiement en cours toutes les `BackupHub:Updates:RolloutInterval` (10 s par défaut, de 1 s à 5 min) et à la création. Pilote d'abord (le premier par ordre alphabétique du nom), puis vagues de `waveSize` agents, envoyées dans l'ordre alphabétique ; une vague part quand la précédente est terminée. Un refus `agent_offline` ou `run_in_progress` rend la cible `Skipped` (pas un échec). Les autres refus (`update_disabled`, `agent_cannot_update`, timeout, erreur) comptent comme un échec. Avec `haltOnFailure`, un échec, un refus ou un retour arrière passe le déploiement à `halted` et plus aucune vague ne part ; sinon il continue. Tout le monde terminé : `completed`.
+- **Garde-fous** : un seul déploiement en cours par agent ; la suppression d'un paquet est refusée (409 `package_in_use`) tant qu'un déploiement en cours le référence.
+- **Audit** : `AgentUpdateRolloutRequested` (utilisateur, paquet, nombre de cibles ; jamais le code), `AgentUpdateRolloutFinished` (statut), `AgentUpdateRolloutCancelled` ; chaque envoi reste audité par `AgentUpdateRequested`, avec `rolloutId` dans ses détails.
+
 ## Renouvellement du certificat
 
 ```proto
@@ -806,6 +817,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Run sans nouvelles considéré perdu (`Lost`) | 10 min (`BackupHub:Runs:LostAfter`, de 2 min à 24 h) ; vérifié toutes les minutes |
 | Paquet de mise à jour (`UpdateAgent`) | 512 Mio au plus ; `DownloadUpdate` par morceaux de 1 Mio, 30 min au plus côté agent |
 | Retour arrière d'une mise à jour | sans validation sous `updates.rollbackAfterMinutes` (10 min, de 2 à 60) ; journal relu toutes les 5 s par la garde |
+| Passe des déploiements de mises à jour | 10 s (`BackupHub:Updates:RolloutInterval`, de 1 s à 5 min) |
 | Mise à jour sans nouvelles (`timed_out`) | 2 h (`BackupHub:Updates:StaleAfter`, de 1 h 10 à 24 h) ; vérifié toutes les minutes |
 
 ## Extensions par phase
