@@ -276,7 +276,7 @@ Les mises à jour à distance (F41) n'installent qu'un paquet signé par la clé
 
 ### Mise à jour à distance d'un agent
 
-1. Par l'API (`POST /api/v1/agent-updates/packages`, voir `PROTOCOL.md` ; l'écran arrive en 10b-3), envoyer le paquet et son `.minisig` : le binaire `backuphub-agent` single-file pour Linux, le MSI de l'agent pour Windows. Le serveur les garde dans `<DataDirectory>/updates` (option `BackupHub:Updates:PackageDirectory`) ; 512 Mio au plus.
+1. Par l'API (`POST /api/v1/agent-updates/packages`, voir `PROTOCOL.md` ; ou depuis l'écran Paramètres > Mises à jour des agents, onglet Paquets), envoyer le paquet et son `.minisig` : le binaire `backuphub-agent` single-file pour Linux, le MSI de l'agent pour Windows. Le serveur les garde dans `<DataDirectory>/updates` (option `BackupHub:Updates:PackageDirectory`) ; 512 Mio au plus.
 2. Demander la mise à jour d'un agent en ligne, avec un code TOTP. L'agent télécharge le paquet sur son canal mTLS, le vérifie, puis une copie de son exécutable (la garde) installe la nouvelle version et redémarre le service.
 3. Si la nouvelle version ne se reconnecte pas dans `updates.rollbackAfterMinutes` (10 min par défaut, de 2 à 60), la garde remet l'exécutable précédent et redémarre le service ; la mise à jour passe `rolledBack` avec la raison. Une mise à jour sans aucune nouvelle pendant 2 h (`BackupHub:Updates:StaleAfter`) passe `failed` (`timed_out`).
 

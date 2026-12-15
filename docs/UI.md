@@ -101,7 +101,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - **Administration > Marque** : nom, logos, couleurs avec aperçu en direct, liens, pied de page (W01, W02).
 - **Administration > Modèles de jobs** (10a-3, `/admin/templates`) : modèles fournis (lecture seule, « Dupliquer ») et propres au tenant, création, modification, suppression, « Appliquer » à des agents ou à un groupe (valeurs des paramètres, refus tout ou rien listé par agent, mots de passe de dépôt affichés une seule fois) ; « Créer depuis un modèle » sur la page Jobs.
 - **Administration > Configuration** (10a-3, `/admin/configuration`) : export chiffré par phrase de passe, avec ou sans secrets (code TOTP avec les secrets) ; import en trois temps (fichier, phrase de passe et mode fusion ou remplacement ; aperçu des différences avec correspondance des agents ; confirmation par code TOTP et empreinte de l'aperçu) (F45).
-- **Administration > Mises à jour agents** : versions disponibles, déploiement par agent ou groupe, état (F41).
+- **Administration > Mises à jour agents** : versions disponibles, déploiement par agent ou groupe, état (F41). Réalisé en 10b-3 : `/admin/updates`, trois onglets (Déploiements avec détail par vagues, Paquets, Historique) et dialogue de déploiement avec code de l'application d'authentification.
 - Sélecteur de langue FR/EN dans le profil (F46).
 
 ## Règles d'implémentation
