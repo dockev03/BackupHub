@@ -75,7 +75,9 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 
 ### Paramètres
 - Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération). Carte « Passkeys » (10c-1) : liste, ajout (nom + code TOTP), renommage, suppression (code TOTP) ; message explicatif quand l'adresse ne permet pas les passkeys (IP, HTTP).
-- Utilisateurs et rôles (Admin).
+- Utilisateurs et rôles (Admin, 10c-2) : page `/admin/users` (lien « Utilisateurs et rôles » des paramètres) listant les comptes (nom, identifiant, rôle, état actif, en attente d'activation ou désactivé, dernière connexion) ; « Inviter un utilisateur » (identifiant, nom affiché, rôle, code TOTP) affiche une fois le lien d'activation à transmettre ; par compte, sauf le sien : changer le rôle, désactiver ou réactiver, réinitialiser la 2FA (nouveau lien), nouveau lien pour un compte en attente. Chaque action redemande le code TOTP.
+- Page publique `/activate#<jeton>` : nom du compte, choix et confirmation du mot de passe, puis enrôlement 2FA obligatoire. Un lien invalide renvoie vers la connexion.
+- Ré-authentification (10c-2) : un seul champ « Code de l'application d'authentification » (`ReauthCodeField`) dans tous les dialogues d'action critique, dont la révocation d'un agent et la suppression d'une destination.
 - Paramètres globaux : fuseau par défaut, seuils d'alerte (05c : avertissement de quota, facteur de retard).
 - Administration > E-mail (05c) : serveur SMTP (mot de passe jamais réaffiché), message de test, derniers envois et leurs erreurs.
 

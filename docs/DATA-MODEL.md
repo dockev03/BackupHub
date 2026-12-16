@@ -38,6 +38,8 @@ En v1, il n'existe que le tenant par défaut et aucune interface ne permet d'en 
 
 Champs Identity standards + `TenantId`, `DisplayName`, `CreatedAt`, `LastLoginAt`. E-mail et nom d'utilisateur restent uniques sur toute l'instance : un compte appartient à un seul tenant. `TwoFactorEnabled` doit être vrai pour tout accès hors enrôlement 2FA. Rôles : `Admin`, `Viewer`.
 
+Gestion des comptes (10c-2) : `DisabledAt` (compte désactivé par un administrateur, aucune connexion possible), `ActivationTokenHash` (empreinte SHA-256 hexadécimale du lien d'activation en attente, index unique, effacée à l'usage) et `ActivationExpiresAt`. Un compte sans mot de passe est « en attente d'activation » (création ou réinitialisation de la 2FA). Un seul lien actif par compte : en produire un nouveau remplace le précédent.
+
 ### EnrollmentToken
 
 | Champ | Type | Note |
