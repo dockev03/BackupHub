@@ -37,9 +37,9 @@ Le fichier de référence est **`deploy/docker-compose.yml`** (serveur + Postgre
 | `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session, jetons anti-forgery et clés de chiffrement des secrets stockés en base ; dossier `0700`, fichiers chiffrés par le certificat du trousseau), `ca/` (CA interne des agents : `ca.crt`, `ca.key` en `0600`), `agents-tls/` (certificat du canal agents, émis par la CA) |
 | `db-data` | `/var/lib/postgresql` | Base PostgreSQL (chemin attendu par l'image `postgres:18`) |
 
-Hors volumes, le fichier compose monte deux **secrets Docker** : le certificat du trousseau et son mot de passe (voir « Certificat du trousseau » ci-dessous). Ce sont des fichiers de l'hôte, `deploy/secrets/` par défaut (ignoré par git).
+Hors volumes, le fichier compose monte deux **secrets Docker** : le certificat du trousseau et son mot de passe (voir « Certificat du trousseau » ci-dessous). Ce sont des fichiers de l'hôte, `secrets/` à côté du fichier compose par défaut (`deploy/secrets/` dans le dépôt, ignoré par git).
 
-Image : `ghcr.io/dockev03/backuphub/server:<version>` (amd64 et arm64), publiée par le workflow `release.yml` au push d'un tag `vX.Y.Z`. Les préversions (`-alpha.N`) ne déplacent pas le tag `latest`.
+Image : `ghcr.io/dockev03/backuphub/server:<version>` (amd64 et arm64), publiée par le workflow `release.yml` au push d'un tag `vX.Y.Z` (voir « Publication d'une release »). Les préversions (`-rc.N`, `-alpha.N`) ne déplacent ni `latest` ni `X.Y`. `docker-compose.yml` et le modèle `env.example` sont joints à chaque release : le dépôt n'est pas nécessaire pour installer le serveur.
 
 Configuration par le fichier `deploy/.env` (modèle : `deploy/.env.example`, jamais versionné) :
 
@@ -105,7 +105,7 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 
 Le trousseau Data Protection (`keys/` du volume `server-data`) contient les clés qui chiffrent les secrets stockés en base : clients OAuth et tokens Google, mots de passe Restic, mot de passe SMTP, secrets des canaux de notification et des bases de données. Chaque clé y est **chiffrée par un certificat** fourni par l'opérateur et gardé **hors du volume** : une copie du volume et de la base ne suffit pas à déchiffrer les secrets (`SECURITY.md` S5). Sans certificat, le serveur **refuse de démarrer** (sauf `BackupHub__DataProtection__AllowUnprotectedKeys=true`, réservé au développement). Il refuse aussi un fichier illisible, un mauvais mot de passe, un certificat sans clé privée RSA ou une clé de moins de 2048 bits.
 
-Création, dans `deploy/` (une fois) :
+Création, dans le dossier du fichier compose (`deploy/` du dépôt, ou le dossier de la release), une fois :
 
 ```bash
 mkdir -p secrets
@@ -129,7 +129,17 @@ Le serveur tourne en UID 1654 : les deux fichiers doivent lui appartenir (Docker
 
 ### Première installation
 
-1. Dans `deploy/` : `cp .env.example .env`, renseigner `DB_PASSWORD` (et de préférence `BACKUPHUB_PUBLIC_URL`), créer le certificat du trousseau (section précédente), puis `docker compose up -d`. Les migrations de la base sont appliquées automatiquement au démarrage.
+1. Depuis la page de la release (`https://github.com/<propriétaire>/<dépôt>/releases`), télécharger `docker-compose.yml`, `env.example` et `SHA256SUMS` dans un dossier dédié (par exemple `/opt/backuphub`), puis :
+
+   ```bash
+   sha256sum --check --ignore-missing SHA256SUMS
+   cp env.example .env && chmod 600 .env
+   # Renseigner DB_PASSWORD (openssl rand -base64 32), BACKUPHUB_VERSION=<version> et de préférence BACKUPHUB_PUBLIC_URL
+   # Créer le certificat du trousseau dans ce même dossier (section précédente, sous-dossier secrets/)
+   docker compose pull && docker compose up -d
+   ```
+
+   Depuis une copie du dépôt, la même chose se fait dans `deploy/` (`cp .env.example .env`). Les migrations de la base sont appliquées automatiquement au démarrage. Fixer `BACKUPHUB_VERSION` évite qu'un `docker compose pull` ultérieur change de version sans qu'on l'ait décidé (`latest` sinon).
 2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "setup token|TLS fingerprint"`. L'empreinte de la CA des agents (`Agents CA fingerprint`) y figure aussi ; l'UI la fournit avec chaque jeton d'enrôlement. Tant qu'aucun compte n'existe, un nouveau jeton est généré à chaque démarrage ; il disparaît dès que l'administrateur est créé.
 3. Ouvrir `https://<IP-du-serveur>:8443`, vérifier l'empreinte affichée par le navigateur, puis l'UI : l'assistant de premier démarrage (langue, compte Admin, TOTP, URL publiques, marque, première destination) s'ouvre avec ce jeton.
 
@@ -156,7 +166,7 @@ docker run --rm -v backuphub_server-data:/data:ro -v "$PWD":/backup alpine tar c
 
 Mode recommandé : **service systemd** (accès complet au système de fichiers, hooks pouvant appeler `docker exec` pour les dumps de bases).
 
-Le paquet de l'agent est une archive autonome par plateforme (`<binaire>-<version>-<rid>.tar.gz`) : le binaire de l'agent, `install.sh` et l'unité systemd, rendus pour la marque de construction. Seuls `restic` et `rclone` sont téléchargés à l'installation, à des versions épinglées dont la somme SHA-256 est vérifiée. Tant que la publication des releases n'existe pas (phase 10), l'archive est un artefact de la CI (jobs « Agent package ») ou se construit avec `deploy/agent/package.sh <rid> <dossier>`.
+Le paquet de l'agent est une archive autonome par plateforme (`<binaire>-<version>-<rid>.tar.gz`) : le binaire de l'agent, `install.sh` et l'unité systemd, rendus pour la marque de construction. Seuls `restic` et `rclone` sont téléchargés à l'installation, à des versions épinglées dont la somme SHA-256 est vérifiée. L'archive et `SHA256SUMS` se téléchargent sur la page de la release ; à défaut, elle se construit avec `deploy/agent/package.sh <rid> <dossier> --version <X.Y.Z>`.
 
 ```bash
 # Vérifier l'archive avec SHA256SUMS, l'extraire, puis installer (le jeton arrive sur l'entrée standard)
@@ -255,7 +265,7 @@ Possible pour les hôtes où l'on ne veut rien installer : montage de `/` en lec
 
 ## Agent Windows 11
 
-- Installation via **MSI** (service agent, client de barre des tâches, `restic` et `rclone`), voir `WINDOWS-CLIENT.md`. Le paquet `<binaire>-<version>-win-x64.zip` (agent + `install.ps1`) reste produit pour les installations scriptées sans MSI.
+- Installation via **MSI** (service agent, client de barre des tâches, `restic` et `rclone`), voir `WINDOWS-CLIENT.md`. Les MSI (`fr-FR`, `en-US`) et le paquet `<binaire>-<version>-win-x64.zip` (agent + `install.ps1`, pour les installations scriptées sans MSI) se téléchargent sur la page de la release, avec `SHA256SUMS` (`Get-FileHash <fichier> -Algorithm SHA256` sous PowerShell, à comparer à la ligne du fichier).
 - Binaire et outils dans `C:\Program Files\BackupHub Agent\`, configuration (`agent.json`) et données (`data\`) dans `C:\ProgramData\BackupHub\` (ACL : SYSTEM et Administrateurs uniquement). Les noms viennent de `windowsProductName` et `windowsCompany` de la marque.
 - Service Windows exécuté en `LocalSystem`, démarrage automatique différé, redémarrage 60 s après un arrêt en erreur (pas de boucle serrée pour un agent dont l'identité est refusée, code de sortie `4`).
 - Restic est lancé avec `--use-fs-snapshot` (VSS) pour sauvegarder les fichiers ouverts.
@@ -311,13 +321,34 @@ Les mises à jour à distance (F41) n'installent qu'un paquet signé par la clé
 
 ### Mise à jour à distance d'un agent
 
-1. Par l'API (`POST /api/v1/agent-updates/packages`, voir `PROTOCOL.md` ; ou depuis l'écran Paramètres > Mises à jour des agents, onglet Paquets), envoyer le paquet et son `.minisig` : le binaire `backuphub-agent` single-file pour Linux, le MSI de l'agent pour Windows. Le serveur les garde dans `<DataDirectory>/updates` (option `BackupHub:Updates:PackageDirectory`) ; 512 Mio au plus.
+1. Par l'API (`POST /api/v1/agent-updates/packages`, voir `PROTOCOL.md` ; ou depuis l'écran Paramètres > Mises à jour des agents, onglet Paquets), envoyer le paquet et son `.minisig`, pris sur la page de la release : le binaire seul `<binaire>-<version>-<rid>` pour Linux (pas l'archive), un MSI de l'agent pour Windows. Le serveur les garde dans `<DataDirectory>/updates` (option `BackupHub:Updates:PackageDirectory`) ; 512 Mio au plus.
 2. Demander la mise à jour d'un agent en ligne, avec un code TOTP. L'agent télécharge le paquet sur son canal mTLS, le vérifie, puis une copie de son exécutable (la garde) installe la nouvelle version et redémarre le service.
 3. Si la nouvelle version ne se reconnecte pas dans `updates.rollbackAfterMinutes` (10 min par défaut, de 2 à 60), la garde remet l'exécutable précédent et redémarre le service ; la mise à jour passe `rolledBack` avec la raison. Une mise à jour sans aucune nouvelle pendant 2 h (`BackupHub:Updates:StaleAfter`) passe `failed` (`timed_out`).
 
 Section `updates` de `agent.json` : `allowRemoteUpdate` (vrai par défaut ; faux : l'agent refuse toute mise à jour à distance), `allowDowngrade` (faux par défaut), `rollbackAfterMinutes`. Conditions : sous Linux, l'agent doit tourner sous systemd (`systemd-run` et `systemctl` présents) ; sous Windows, en service installé par le MSI. Le travail se fait dans `<dataDirectory>/updates` (supprimé après validation) et l'état dans `<dataDirectory>/update-state.json`. **Écart Windows** : le retour arrière remet seulement l'exécutable de l'agent, la base MSI affiche alors la nouvelle version ; relancer une mise à jour ou réparer avec le MSI d'origine la remet en cohérence.
 
 Rotation : générer une nouvelle paire, la déclarer dans `updatePublicKeyNext`, distribuer une version signée par l'ancienne clé, puis signer avec la nouvelle et la passer dans `updatePublicKey` (procédure complète dans `OPERATIONS.md`, 10d-2).
+
+## Publication d'une release
+
+Réservé au propriétaire de la marque (le dépôt et sa clé de signature). Le workflow `release.yml` construit tout ; seule la signature des paquets de mise à jour se fait à la main, sur la machine hors ligne de la clé.
+
+1. Sur `main`, attendre que la CI du commit soit **verte**, puis poser un tag annoté et le pousser : `git tag -a v<X.Y.Z> -m "v<X.Y.Z>" && git push origin v<X.Y.Z>`. Un tag poussé avant la fin de la CI fait échouer le workflow : le relancer une fois la CI verte. Une préversion (`v<X.Y.Z>-rc.<N>`) suit le même chemin, est marquée « préversion » et ne déplace pas `latest`.
+2. Le workflow vérifie la version, la marque et la CI, publie l'image serveur multi-arch sur GHCR (après un scan Trivy sans vulnérabilité haute ou critique corrigeable), construit les paquets agents et les MSI, puis crée une **release en brouillon** avec : archives `linux-x64`, `linux-arm64`, `win-x64`, binaires Linux seuls, MSI `fr-FR` et `en-US`, `docker-compose.yml`, `env.example`, `SHA256SUMS` et les notes de version (tirées des commits depuis la release précédente, `deploy/release/release-notes.sh`).
+3. Télécharger le brouillon sur la machine hors ligne, vérifier `SHA256SUMS`, puis signer (voir « Clé de signature des mises à jour d'agent ») :
+
+   ```bash
+   for rid in linux-x64 linux-arm64; do deploy/agent/sign-package.sh <binaire>-<X.Y.Z>-$rid $rid <X.Y.Z> --brand <marque> --key <marque>.key; done
+   for msi in <binaire>-<X.Y.Z>-win-x64-*.msi; do deploy/agent/sign-package.sh "$msi" win-x64 <X.Y.Z> --brand <marque> --key <marque>.key; done
+   minisign -S -s <marque>.key -m SHA256SUMS
+   ```
+
+   Une préversion ne se signe pas pour la mise à jour à distance (l'agent n'accepte qu'une version `X.Y.Z`) ; `SHA256SUMS` peut l'être quand même.
+4. Joindre les fichiers `.minisig` au brouillon, relire les notes, puis **publier** la release. Le workflow ne modifie jamais une release publiée ; relancé, il remplace les fichiers d'un brouillon.
+
+**Marque** : le workflow construit les agents et les MSI de la marque désignée par la variable du dépôt `RELEASE_BRAND` (un dossier de `branding/`, `default` si elle est absente) ; l'image serveur est la même pour toutes les marques, qui se règlent au premier démarrage (`WHITE-LABEL.md`). La marque doit déclarer `msiUpgradeCode`. Lancé à la main (Actions > Release > Run workflow, avec une version et une marque), le workflow construit seulement les fichiers des agents et les dépose en artefact du run, sans image ni release : utile pour vérifier une marque.
+
+**Authenticode** : avec les secrets `WINDOWS_SIGNING_PFX` et `WINDOWS_SIGNING_PASSWORD` (voir « Signature Authenticode »), les MSI et les programmes qu'ils contiennent sont signés et la signature est vérifiée avant publication. Sans eux, les MSI sont publiés **non signés** (SmartScreen avertit) et les notes de version le signalent ; aucun certificat autosigné n'est utilisé pour une release.
 
 ## Vérifications après déploiement
 
