@@ -34,7 +34,7 @@ Le fichier de référence est **`deploy/docker-compose.yml`** (serveur + Postgre
 
 | Volume | Monté sur | Contenu |
 |---|---|---|
-| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session, jetons anti-forgery et clés de chiffrement des secrets stockés en base ; dossier `0700`, fichiers chiffrés par le certificat du trousseau), `ca/` (CA interne des agents : `ca.crt`, `ca.key` en `0600`), `agents-tls/` (certificat du canal agents, émis par la CA) |
+| `server-data` | `/app/data` | `tls/` (certificat UI, clé `0600`), `keys/` (trousseau Data Protection : cookies de session, jetons anti-forgery et clés de chiffrement des secrets stockés en base ; dossier `0700`, fichiers chiffrés par le certificat du trousseau), `ca/` (CA interne des agents : `ca.crt`, `ca.key` en `0600`, chiffrée par le certificat du trousseau), `agents-tls/` (certificat du canal agents, émis par la CA ; `server.key` chiffrée de même) |
 | `db-data` | `/var/lib/postgresql` | Base PostgreSQL (chemin attendu par l'image `postgres:18`) |
 
 Hors volumes, le fichier compose monte deux **secrets Docker** : le certificat du trousseau et son mot de passe (voir « Certificat du trousseau » ci-dessous). Ce sont des fichiers de l'hôte, `secrets/` à côté du fichier compose par défaut (`deploy/secrets/` dans le dépôt, ignoré par git).
@@ -103,7 +103,7 @@ Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `
 
 ### Certificat du trousseau
 
-Le trousseau Data Protection (`keys/` du volume `server-data`) contient les clés qui chiffrent les secrets stockés en base : clients OAuth et tokens Google, mots de passe Restic, mot de passe SMTP, secrets des canaux de notification et des bases de données. Chaque clé y est **chiffrée par un certificat** fourni par l'opérateur et gardé **hors du volume** : une copie du volume et de la base ne suffit pas à déchiffrer les secrets (`SECURITY.md` S5). Sans certificat, le serveur **refuse de démarrer** (sauf `BackupHub__DataProtection__AllowUnprotectedKeys=true`, réservé au développement). Il refuse aussi un fichier illisible, un mauvais mot de passe, un certificat sans clé privée RSA ou une clé de moins de 2048 bits.
+Le trousseau Data Protection (`keys/` du volume `server-data`) contient les clés qui chiffrent les secrets stockés en base : clients OAuth et tokens Google, mots de passe Restic, mot de passe SMTP, secrets des canaux de notification et des bases de données. Le même certificat chiffre aussi la **clé privée de la CA des agents** (`ca/ca.key`) et celle du **certificat du canal agents** (`agents-tls/server.key`) : sans lui, une copie du volume ne permet ni d'émettre un certificat d'agent ni de se faire passer pour le serveur auprès des agents (`SECURITY.md` S3). Chaque clé y est **chiffrée par un certificat** fourni par l'opérateur et gardé **hors du volume** : une copie du volume et de la base ne suffit pas à déchiffrer les secrets (`SECURITY.md` S5). Sans certificat, le serveur **refuse de démarrer** (sauf `BackupHub__DataProtection__AllowUnprotectedKeys=true`, réservé au développement). Il refuse aussi un fichier illisible, un mauvais mot de passe, un certificat sans clé privée RSA ou une clé de moins de 2048 bits.
 
 Création, dans le dossier du fichier compose (`deploy/` du dépôt, ou le dossier de la release), une fois :
 
@@ -123,9 +123,21 @@ Le serveur tourne en UID 1654 : les deux fichiers doivent lui appartenir (Docker
 
 **Sauvegarder le certificat et son mot de passe à part**, hors de ce serveur et hors des sauvegardes du volume (gestionnaire de mots de passe, coffre). **Perdre le certificat, c'est perdre tous les secrets stockés** : il faut alors ressaisir chaque destination (client OAuth, autorisation Google), le SMTP, les canaux et les bases, et les mots de passe des dépôts Restic ne sont plus lisibles dans BackupHub (d'où leur sauvegarde hors BackupHub, plus bas). Les sessions ouvertes sont aussi perdues.
 
-**Mise à jour d'une installation existante** (versions antérieures à ce correctif, trousseau en clair) : créer le certificat comme ci-dessus, mettre à jour `docker-compose.yml`, puis redémarrer. Au démarrage, le serveur chiffre sur place chaque clé encore en clair (le fichier n'est remplacé qu'après une vérification par déchiffrement) ; les secrets existants restent lisibles, rien n'est à ressaisir. Les **anciennes sauvegardes du volume** contiennent toujours les clés en clair : les détruire, ou les protéger comme la base elle-même.
+**Mise à jour d'une installation existante** (versions antérieures à ce correctif, trousseau en clair) : créer le certificat comme ci-dessus, mettre à jour `docker-compose.yml`, puis redémarrer. Au démarrage, le serveur chiffre sur place chaque clé encore en clair (le fichier n'est remplacé qu'après une vérification par déchiffrement) ; les secrets existants restent lisibles, rien n'est à ressaisir. Il chiffre de même `ca/ca.key` et `agents-tls/server.key` ; la CA ne change pas, les agents enrôlés continuent de se connecter sans ré-enrôlement. Les **anciennes sauvegardes du volume** contiennent toujours ces clés en clair : les détruire, ou les protéger comme la base elle-même. Si une copie a pu fuir, régénérer la CA (arrêter le serveur, supprimer `ca/` et `agents-tls/`, redémarrer) oblige à ré-enrôler tous les agents.
 
-**Rotation du certificat** : créer le nouveau certificat, garder l'ancien en `BackupHub__DataProtection__PreviousCertificatePath` (et son mot de passe en `PreviousCertificatePasswordFile`), redémarrer : les clés chiffrées par l'ancien certificat sont rechiffrées par le nouveau. Après ce démarrage, l'ancien certificat peut être retiré de la configuration. Une clé chiffrée par un certificat qui n'est pas configuré est laissée telle quelle et signalée en erreur dans les logs (ses secrets sont illisibles tant que ce certificat manque).
+**Rotation du certificat** : créer le nouveau certificat, garder l'ancien en `BackupHub__DataProtection__PreviousCertificatePath` (et son mot de passe en `PreviousCertificatePasswordFile`), redémarrer : les clés chiffrées par l'ancien certificat sont rechiffrées par le nouveau. Après ce démarrage, l'ancien certificat peut être retiré de la configuration. Une clé chiffrée par un certificat qui n'est pas configuré est laissée telle quelle et signalée en erreur dans les logs (ses secrets sont illisibles tant que ce certificat manque). Les clés de la CA et du canal agents sont rechiffrées au même démarrage. En revanche, si l'une d'elles est chiffrée par un certificat absent de la configuration (ou si aucun certificat n'est configuré), le serveur **refuse de démarrer** plutôt que de régénérer la CA : remettre le bon certificat, en `CertificatePath` ou `PreviousCertificatePath`.
+
+**Récupérer une clé de la CA avec openssl seul** (audit, migration hors BackupHub) : `ca.key` contient un bloc `ENCRYPTED PRIVATE KEY` (PKCS#8 standard) et un bloc `WRAPPED KEY PASSWORD` (1 octet de version, 32 octets d'empreinte SHA-256 du certificat, puis le mot de passe chiffré en RSA-OAEP-SHA256). Dans un dossier temporaire privé, avec une copie de `ca.key` :
+
+```bash
+openssl pkcs12 -in dataprotection.pfx -passin file:dataprotection.password -nocerts -nodes -out ring.key
+sed -n '/BEGIN WRAPPED KEY PASSWORD/,/END WRAPPED KEY PASSWORD/p' ca.key | sed '1d;$d' | base64 -d | tail -c +34 > wrapped.bin
+openssl pkeyutl -decrypt -inkey ring.key -in wrapped.bin -pkeyopt rsa_padding_mode:oaep \
+  -pkeyopt rsa_oaep_md:sha256 -pkeyopt rsa_mgf1_md:sha256 -out ca.password
+openssl pkcs8 -in ca.key -passin file:ca.password -out ca-clear.key
+```
+
+Supprimer ensuite `ring.key`, `ca.password` et `ca-clear.key`.
 
 ### Première installation
 
@@ -147,7 +159,7 @@ Le serveur tourne en UID 1654 : les deux fichiers doivent lui appartenir (Docker
 
 | Élément | Pourquoi |
 |---|---|
-| Volume `server-data` : `ca/` | Sans la CA, tous les agents doivent être ré-enrôlés |
+| Volume `server-data` : `ca/` | Sans la CA, tous les agents doivent être ré-enrôlés. `ca.key` est chiffrée : elle ne se relit qu'avec le certificat du trousseau |
 | Volume `server-data` : `tls/` | Sinon nouveau certificat auto-signé, nouvel avertissement navigateur |
 | Volume `server-data` : `keys/` | Trousseau Data Protection (chiffré). Sans lui, les sessions ouvertes sont perdues et tous les secrets stockés en base (clients OAuth et tokens Google, mots de passe Restic, SMTP, canaux, bases) sont **illisibles** ; les `state` OAuth en cours sont aussi invalidés |
 | Certificat du trousseau et son mot de passe (`deploy/secrets/`), **à part** du volume | Sans eux, `keys/` est indéchiffrable : mêmes conséquences. Les garder séparés des sauvegardes du volume et de la base, sinon une seule copie suffit à tout déchiffrer |

@@ -176,6 +176,59 @@ public sealed class DataProtectionKeyRingTests(PostgresFixture postgres)
         }
     }
 
+    [Fact]
+    public async Task AgentKeysInClear_AreEncryptedAtStartup_AndTheCaIsKept()
+    {
+        string dataDirectory;
+        string connectionString;
+        string caCertificate;
+        await using (var before = await ServerFactory.CreateAsync(postgres, Unprotected()))
+        {
+            before.StartKestrel();
+            AgentKeyFiles(before).Should().AllSatisfy(key => key.Should().Contain("-----BEGIN PRIVATE KEY-----"));
+            caCertificate = File.ReadAllText(Path.Combine(before.DataDirectory, "ca", "ca.crt"));
+            (dataDirectory, connectionString) = (before.DataDirectory, before.ConnectionString);
+        }
+
+        await using var after = await ServerFactory.CreateAsync(postgres, dataDirectory: dataDirectory, connectionString: connectionString);
+        after.StartKestrel();
+
+        AgentKeyFiles(after).Should().AllSatisfy(key =>
+        {
+            key.Should().Contain("-----BEGIN ENCRYPTED PRIVATE KEY-----");
+            key.Should().NotContain("-----BEGIN PRIVATE KEY-----");
+        });
+        File.ReadAllText(Path.Combine(dataDirectory, "ca", "ca.crt")).Should().Be(caCertificate, "enrolled agents keep trusting the server");
+        after.Logs.Messages.Should().Contain(message => message.Contains("Encrypted the private key ca.key", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task EncryptedAgentKeys_WithoutTheCertificate_PreventStartup_AndAreNotReplaced()
+    {
+        string dataDirectory;
+        string connectionString;
+        await using (var first = await ServerFactory.CreateAsync(postgres))
+        {
+            first.StartKestrel();
+            (dataDirectory, connectionString) = (first.DataDirectory, first.ConnectionString);
+        }
+
+        var caKey = File.ReadAllText(Path.Combine(dataDirectory, "ca", "ca.key"));
+        await using var second = await ServerFactory.CreateAsync(postgres, Unprotected(), dataDirectory, connectionString);
+
+        var start = second.StartKestrel;
+
+        var thrown = start.Should().Throw<Exception>().Which;
+        (thrown.ToString() + string.Join('\n', second.Logs.AllMessages)).Should().Contain("no key ring certificate is configured");
+        File.ReadAllText(Path.Combine(dataDirectory, "ca", "ca.key")).Should().Be(caKey);
+    }
+
+    private static List<string> AgentKeyFiles(ServerFactory factory) =>
+    [
+        File.ReadAllText(Path.Combine(factory.DataDirectory, "ca", "ca.key")),
+        File.ReadAllText(Path.Combine(factory.DataDirectory, "agents-tls", "server.key")),
+    ];
+
     private static string Protect(ServerFactory factory) =>
         factory.Services.GetRequiredService<IDataProtectionProvider>().CreateProtector(Purpose).Protect(Secret);
 

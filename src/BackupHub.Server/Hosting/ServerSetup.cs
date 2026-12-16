@@ -87,7 +87,8 @@ internal static class ServerSetup
         services.AddBackupHubAgents(sp => AgentChannelSetup.CreateSettings(
             sp.GetRequiredService<IOptions<ServerOptions>>().Value,
             sp.GetRequiredService<IOptions<AgentsOptions>>().Value,
-            builder.Environment.ContentRootPath));
+            builder.Environment.ContentRootPath,
+            sp.GetService<DataProtectionCertificates>()));
         services.AddBackupHubDestinations();
         services.AddBackupHubJobs();
         services.AddBackupHubAlerts();

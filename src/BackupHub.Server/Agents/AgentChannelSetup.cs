@@ -2,6 +2,7 @@ using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Pki;
+using BackupHub.Server.Auth;
 using BackupHub.Server.Configuration;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
@@ -19,7 +20,8 @@ internal static class AgentChannelSetup
 
     private static readonly string[] LocalNames = ["localhost", "127.0.0.1", "::1"];
 
-    public static CertificateAuthoritySettings CreateSettings(ServerOptions server, AgentsOptions agents, string contentRoot)
+    /// <param name="keyRing">Key ring certificates, which also encrypt the CA and channel keys (S3, S5); null in development only.</param>
+    public static CertificateAuthoritySettings CreateSettings(ServerOptions server, AgentsOptions agents, string contentRoot, DataProtectionCertificates? keyRing)
     {
         var names = ConfigurationLists.Split(agents.SubjectAltNames).ToList();
         if (names.Count == 0)
@@ -33,7 +35,8 @@ internal static class AgentChannelSetup
         }
 
         var data = Path.GetFullPath(server.DataDirectory, contentRoot);
-        return new CertificateAuthoritySettings(Path.Combine(data, "ca"), Path.Combine(data, "agents-tls"), names);
+        var protection = keyRing is null ? null : new KeyWrapCertificates(keyRing.Current, keyRing.Previous);
+        return new CertificateAuthoritySettings(Path.Combine(data, "ca"), Path.Combine(data, "agents-tls"), names, protection);
     }
 
     public static void Listen(KestrelServerOptions kestrel, AgentsOptions agents, AgentChannelCertificateProvider certificates)

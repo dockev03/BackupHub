@@ -53,6 +53,13 @@ grep -q "TLS fingerprint.*$before" <<<"$logs" || { echo "fingerprint $before not
 echo "-> Key ring encrypted with the certificate"
 if grep -q "No XML encryptor configured\|stored unencrypted" <<<"$logs"; then echo "the key ring is not encrypted"; exit 1; fi
 
+echo "-> Agents CA and channel keys encrypted with the certificate"
+for key in ca/ca.key agents-tls/server.key; do
+  compose cp "server:/app/data/$key" "$secrets/copied.key" >/dev/null
+  grep -q "BEGIN ENCRYPTED PRIVATE KEY" "$secrets/copied.key" || { echo "$key is not encrypted"; exit 1; }
+  if grep -q "BEGIN PRIVATE KEY" "$secrets/copied.key"; then echo "$key is in clear"; exit 1; fi
+done
+
 echo "-> Certificate kept across a restart"
 compose restart server >/dev/null
 compose up --detach --wait --wait-timeout 180 server >/dev/null

@@ -28,7 +28,8 @@ services:
       BackupHub__Auth__RateLimitPermitLimit: ${BACKUPHUB_AUTH_RATE_LIMIT:-10}
       BackupHub__Agents__SubjectAltNames: ${BACKUPHUB_AGENTS_NAMES:-}
       BackupHub__Agents__EnrollmentTokenLifetime: ${BACKUPHUB_ENROLLMENT_TOKEN_LIFETIME:-01:00:00}
-      # Certificate protecting the Data Protection key ring (S5): kept outside the server-data volume.
+      # Certificate protecting the Data Protection key ring (S5) and the private keys of the agents CA and channel (S3):
+      # kept outside the server-data volume.
       BackupHub__DataProtection__CertificatePath: /run/secrets/dataprotection-certificate
       BackupHub__DataProtection__CertificatePasswordFile: /run/secrets/dataprotection-certificate-password
     secrets:
