@@ -1,5 +1,7 @@
 using System.Net;
+using System.Security.Claims;
 using BackupHub.Domain.Security;
+using BackupHub.Server.Auth;
 using BackupHub.Server.IntegrationTests.Infrastructure;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -10,8 +12,8 @@ namespace BackupHub.Server.IntegrationTests;
 
 /// <summary>
 /// S1 and the security review checklist, over <b>every</b> API endpoint (new endpoints are covered automatically):
-/// anonymous and password-only sessions reach nothing outside the sign-in and enrolment endpoints, and Viewer
-/// changes nothing.
+/// anonymous and password-only sessions reach nothing outside the sign-in and enrolment endpoints, Viewer changes
+/// nothing and reads nothing reserved to administrators, and Admin is refused nowhere (10c-3: the full matrix).
 /// </summary>
 [Trait(Traits.Category, Traits.RequiresDocker)]
 public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
@@ -66,6 +68,27 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
     private static readonly HashSet<string> Computations = new(StringComparer.Ordinal)
     {
         "POST /api/v1/schedules/preview",
+    };
+
+    /// <summary>
+    /// Reads reserved to administrators (10c-3): mail server and outbox, notification channels (their URLs carry
+    /// tokens), rules, templates and deliveries, brand state, accounts, enrolment tokens and server settings. Every
+    /// other GET is open to a Viewer: a new GET must be listed here if it is not meant for every role.
+    /// </summary>
+    private static readonly HashSet<string> AdminOnlyReads = new(StringComparer.Ordinal)
+    {
+        "GET /api/v1/admin/branding/",
+        "GET /api/v1/admin/email/",
+        "GET /api/v1/admin/email/outbox",
+        "GET /api/v1/admin/server",
+        "GET /api/v1/enrollment-tokens/",
+        "GET /api/v1/notifications/channels",
+        "GET /api/v1/notifications/deliveries",
+        "GET /api/v1/notifications/rules",
+        "GET /api/v1/notifications/settings",
+        "GET /api/v1/notifications/templates",
+        "GET /api/v1/notifications/templates/runFailed/fr/email",
+        "GET /api/v1/users/",
     };
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -134,6 +157,74 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         }
     }
 
+    /// <summary>
+    /// The access matrix decided by the authorization policies of every endpoint, without running any handler (no side
+    /// effect, no code counted towards a lockout): Admin is granted everything, Viewer only the reads that are not
+    /// reserved to administrators, its own account and the computations.
+    /// </summary>
+    [Fact]
+    public async Task EveryEndpoint_GrantsAdminEverything_AndViewerOnlyWhatItMayUse()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres);
+        var policies = factory.Services.GetRequiredService<IAuthorizationPolicyProvider>();
+        var authorization = factory.Services.GetRequiredService<IAuthorizationService>();
+        var admin = SignedIn(Roles.Admin);
+        var viewer = SignedIn(Roles.Viewer);
+        var checkedEndpoints = 0;
+
+        foreach (var (name, endpoint) in RouteEndpoints(factory))
+        {
+            if (endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null)
+            {
+                continue;
+            }
+
+            var policy = await AuthorizationPolicy.CombineAsync(
+                policies,
+                endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
+                endpoint.Metadata.GetOrderedMetadata<AuthorizationPolicy>()) ?? await policies.GetFallbackPolicyAsync();
+            policy.Should().NotBeNull(name);
+
+            (await authorization.AuthorizeAsync(admin, policy!)).Succeeded.Should().BeTrue(name);
+            var viewerMayUse = name.StartsWith("GET ", StringComparison.Ordinal)
+                ? !AdminOnlyReads.Contains(name)
+                : SelfService.Contains(name) || Computations.Contains(name) || Enrollment.Contains(name);
+            (await authorization.AuthorizeAsync(viewer, policy!)).Succeeded.Should().Be(viewerMayUse, name);
+            (await authorization.AuthorizeAsync(new ClaimsPrincipal(new ClaimsIdentity()), policy!)).Succeeded.Should().BeFalse(name);
+            checkedEndpoints++;
+        }
+
+        checkedEndpoints.Should().BeGreaterThan(100);
+    }
+
+    /// <summary>The same matrix through the whole pipeline for the reads: a Viewer gets every read but the administrators' ones.</summary>
+    [Fact]
+    public async Task Viewer_ReadsEverything_ButWhatIsReservedToAdministrators()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres);
+        var viewer = await TestUsers.CreateAsync(factory, Roles.Viewer);
+        using var client = ApiClient.For(factory);
+        await client.SignInAsync(viewer);
+
+        foreach (var endpoint in ApiEndpoints(factory).Where(e => e.StartsWith("GET ", StringComparison.Ordinal) && !Public.Contains(e)))
+        {
+            var path = endpoint["GET ".Length..];
+            using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(path, UriKind.Relative));
+
+            // Headers only: the event stream (GET /api/v1/events) never ends.
+            using var response = await client.Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, Ct);
+
+            if (AdminOnlyReads.Contains(endpoint))
+            {
+                response.StatusCode.Should().Be(HttpStatusCode.Forbidden, endpoint);
+            }
+            else
+            {
+                response.StatusCode.Should().NotBe(HttpStatusCode.Forbidden, endpoint).And.NotBe(HttpStatusCode.Unauthorized, endpoint);
+            }
+        }
+    }
+
     [Fact]
     public async Task EveryAnonymousEndpoint_IsDeclaredPublic_AndTheListsAreNotStale()
     {
@@ -144,10 +235,21 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
 
         var anonymous = endpoints.Where(e => e.Endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null).Select(e => e.Name);
         anonymous.Should().BeSubsetOf(Public, "an [AllowAnonymous] endpoint must be reviewed and listed here");
-        Public.Concat(Enrollment).Concat(SelfService).Should().BeSubsetOf(names);
+        Public.Concat(Enrollment).Concat(SelfService).Concat(Computations).Concat(AdminOnlyReads).Should().BeSubsetOf(names);
+        AdminOnlyReads.Should().OnlyContain(e => e.StartsWith("GET ", StringComparison.Ordinal));
     }
 
-    private static IEnumerable<string> ApiEndpoints(ServerFactory factory) =>
+    /// <summary>A signed-in session with the second factor done, as the cookie handler builds it.</summary>
+    private static ClaimsPrincipal SignedIn(string role) =>
+        new(new ClaimsIdentity(
+            [
+                new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()),
+                new Claim(ClaimTypes.Role, role),
+                new Claim(AuthSetup.MfaClaimType, AuthSetup.MfaClaimValue),
+            ],
+            authenticationType: "test"));
+
+    internal static IEnumerable<string> ApiEndpoints(ServerFactory factory) =>
         RouteEndpoints(factory).Select(e => e.Name).Order(StringComparer.Ordinal);
 
     /// <summary>"METHOD /api/v1/..." for each API endpoint, catch-all 404 route excluded.</summary>

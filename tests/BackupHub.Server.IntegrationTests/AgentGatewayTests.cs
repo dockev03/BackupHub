@@ -185,6 +185,54 @@ public sealed class AgentGatewayTests(PostgresFixture postgres)
         (await AgentAsync(factory, agent.AgentId)).LastSeenAt.Should().BeNull();
     }
 
+    /// <summary>
+    /// 10c-3 (S3): <c>Enroll</c> is the only RPC served without a client certificate. Every method of every other gRPC
+    /// service carries the certificate policy, and each RPC of the gateway refuses a channel without one.
+    /// </summary>
+    [Fact]
+    public async Task EveryRpcButEnroll_RequiresTheAgentCertificate()
+    {
+        await using var factory = await StartAsync(postgres);
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+
+        var methods = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .Select(e => (Endpoint: e, Grpc: e.Metadata.GetMetadata<Grpc.AspNetCore.Server.GrpcMethodMetadata>()))
+            .Where(e => e.Grpc is not null && e.Grpc.Method.Name != "*")
+            .ToList();
+        var anonymous = methods
+            .Where(e => e.Endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() is not null)
+            .Select(e => e.Grpc!.Method.FullName);
+        anonymous.Should().Equal("/backuphub.v1.Enrollment/Enroll");
+        var gateway = methods.Where(e => e.Grpc!.Method.ServiceName == "backuphub.v1.AgentGateway").ToList();
+        gateway.Select(e => e.Grpc!.Method.Name).Should().BeEquivalentTo(
+            "Connect", "RenewCertificate", "GetDestinationSecrets", "GetJobSecrets", "GetRestoreSecrets", "DownloadUpdate");
+        foreach (var (endpoint, grpc) in methods.Where(e => e.Grpc!.Method.ServiceName != "backuphub.v1.Enrollment"))
+        {
+            endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Select(a => a.Policy).Should().Contain(AgentCertificateAuthentication.Policy, grpc!.Method.FullName);
+        }
+
+        using var client = AgentChannelClient.Create("127.0.0.1", factory.AgentsPort, agent.CaFingerprint);
+        var refusals = new List<Func<Task>>
+        {
+            async () => await client.Gateway.RenewCertificateAsync(new RenewCertificateRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetDestinationSecretsAsync(new GetDestinationSecretsRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetJobSecretsAsync(new GetJobSecretsRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetRestoreSecretsAsync(new GetRestoreSecretsRequest(), cancellationToken: Ct),
+            async () =>
+            {
+                using var download = client.Gateway.DownloadUpdate(new DownloadUpdateRequest(), cancellationToken: Ct);
+                await download.ResponseStream.MoveNext(Ct);
+            },
+        };
+        foreach (var call in refusals)
+        {
+            (await call.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.Unauthenticated);
+        }
+
+        (await RefusedAsync(client, Message(NewHello()))).StatusCode.Should().Be(StatusCode.Unauthenticated);
+    }
+
     [Fact]
     public async Task Connect_CertificateOfAnotherCa_IsUnauthenticated()
     {
