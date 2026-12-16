@@ -19,7 +19,7 @@ jobs:
       # Pinned by digest (aquasec/trivy:0.76.2): no floating tag in the supply chain.
       TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Scan dependencies, secrets and misconfigurations
         run: |
           docker run --rm -v "$PWD:/src:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
