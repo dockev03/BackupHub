@@ -82,6 +82,13 @@ public sealed partial class ToolVersionDetector(IOptions<AgentOptions> options, 
         };
         startInfo.ArgumentList.Add("version");
 
+        // Built from scratch like every other child (S5): "version" needs nothing from the service's environment.
+        startInfo.Environment.Clear();
+        foreach (var (name, value) in Updates.UpdatePlatforms.SystemEnvironment())
+        {
+            startInfo.Environment[name] = value;
+        }
+
         using var process = new Process { StartInfo = startInfo };
         try
         {

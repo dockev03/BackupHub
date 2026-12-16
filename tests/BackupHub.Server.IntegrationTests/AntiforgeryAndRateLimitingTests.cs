@@ -39,6 +39,40 @@ public sealed class AntiforgeryAndRateLimitingTests(PostgresFixture postgres)
         regenerate.StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    /// <summary>10c-3: every state-changing API endpoint, public ones included, refuses a request without the token.</summary>
+    [Fact]
+    public async Task EveryStateChangingEndpoint_WithoutToken_IsRefusedBeforeItsHandler()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres);
+        var admin = await TestUsers.CreateAsync(factory);
+        using var client = ApiClient.For(factory);
+        await client.SignInAsync(admin);
+        client.Xsrf.SendToken = false;
+        var checkedEndpoints = 0;
+
+        foreach (var endpoint in AuthorizationPolicyTests.ApiEndpoints(factory).Where(e => !e.StartsWith("GET ", StringComparison.Ordinal)))
+        {
+            var separator = endpoint.IndexOf(' ', StringComparison.Ordinal);
+            using var request = new HttpRequestMessage(new HttpMethod(endpoint[..separator]), new Uri(endpoint[(separator + 1)..], UriKind.Relative))
+            {
+                Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json"),
+            };
+
+            using var response = await client.Http.SendAsync(request, Ct);
+
+            response.StatusCode.Should().Be(HttpStatusCode.BadRequest, endpoint);
+            (await response.Content.ReadAsStringAsync(Ct)).Should().Contain("anti-forgery", endpoint);
+            checkedEndpoints++;
+        }
+
+        checkedEndpoints.Should().BeGreaterThan(80);
+
+        // The administrator's session is untouched: nothing above ran (no logout, no code counted towards a lockout).
+        client.Xsrf.SendToken = true;
+        using var me = await client.GetAsync("/api/v1/auth/me");
+        me.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task TokenIssuedToAnotherIdentity_IsRefused()
     {

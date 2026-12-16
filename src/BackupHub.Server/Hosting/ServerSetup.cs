@@ -1,4 +1,5 @@
 using System.Net;
+using System.Security.Authentication;
 using System.Text.Json.Serialization;
 using BackupHub.Infrastructure;
 using BackupHub.Infrastructure.Agents;
@@ -133,6 +134,8 @@ internal static class ServerSetup
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
+            // S3: TLS 1.2 minimum, stated rather than left to the system defaults (10c-3).
+            kestrel.ConfigureHttpsDefaults(https => https.SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13);
             var sp = kestrel.ApplicationServices;
             var ui = sp.GetRequiredService<IOptions<UiOptions>>().Value;
             if (ui.HttpsPort is { } httpsPort)

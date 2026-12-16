@@ -25,6 +25,13 @@ internal sealed class SecurityHeadersMiddleware(RequestDelegate next, TlsCertifi
         headers.XFrameOptions = "DENY";
         headers["Cross-Origin-Opener-Policy"] = "same-origin";
 
+        // API answers carry secrets shown once (TOTP enrolment, recovery codes, links, passwords): never cached unless
+        // an endpoint sets its own rule afterwards (the public brand: no-cache).
+        if (context.Request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase))
+        {
+            headers.CacheControl = "no-store";
+        }
+
         // Never with the self-signed certificate: pinning HTTPS on a bare IP would lock the operator out
         // as soon as the certificate changes.
         if (context.Request.IsHttps && tls.IsProvided)

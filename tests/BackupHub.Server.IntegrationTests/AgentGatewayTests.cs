@@ -185,6 +185,90 @@ public sealed class AgentGatewayTests(PostgresFixture postgres)
         (await AgentAsync(factory, agent.AgentId)).LastSeenAt.Should().BeNull();
     }
 
+    /// <summary>
+    /// 10c-3 (S3): <c>Enroll</c> is the only RPC served without a client certificate. Every method of every other gRPC
+    /// service carries the certificate policy, and each RPC of the gateway refuses a channel without one.
+    /// </summary>
+    [Fact]
+    public async Task EveryRpcButEnroll_RequiresTheAgentCertificate()
+    {
+        await using var factory = await StartAsync(postgres);
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+
+        var methods = factory.Services.GetRequiredService<Microsoft.AspNetCore.Routing.EndpointDataSource>().Endpoints
+            .Select(e => (Endpoint: e, Grpc: e.Metadata.GetMetadata<Grpc.AspNetCore.Server.GrpcMethodMetadata>()))
+            .Where(e => e.Grpc is not null && e.Grpc.Method.Name != "*")
+            .ToList();
+        var anonymous = methods
+            .Where(e => e.Endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAllowAnonymous>() is not null)
+            .Select(e => e.Grpc!.Method.FullName);
+        anonymous.Should().Equal("/backuphub.v1.Enrollment/Enroll");
+        var gateway = methods.Where(e => e.Grpc!.Method.ServiceName == "backuphub.v1.AgentGateway").ToList();
+        gateway.Select(e => e.Grpc!.Method.Name).Should().BeEquivalentTo(
+            "Connect", "RenewCertificate", "GetDestinationSecrets", "GetJobSecrets", "GetRestoreSecrets", "DownloadUpdate");
+        foreach (var (endpoint, grpc) in methods.Where(e => e.Grpc!.Method.ServiceName != "backuphub.v1.Enrollment"))
+        {
+            endpoint.Metadata.GetOrderedMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>()
+                .Select(a => a.Policy).Should().Contain(AgentCertificateAuthentication.Policy, grpc!.Method.FullName);
+        }
+
+        using var client = AgentChannelClient.Create("127.0.0.1", factory.AgentsPort, agent.CaFingerprint);
+        var refusals = new List<Func<Task>>
+        {
+            async () => await client.Gateway.RenewCertificateAsync(new RenewCertificateRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetDestinationSecretsAsync(new GetDestinationSecretsRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetJobSecretsAsync(new GetJobSecretsRequest(), cancellationToken: Ct),
+            async () => await client.Gateway.GetRestoreSecretsAsync(new GetRestoreSecretsRequest(), cancellationToken: Ct),
+            async () =>
+            {
+                using var download = client.Gateway.DownloadUpdate(new DownloadUpdateRequest(), cancellationToken: Ct);
+                await download.ResponseStream.MoveNext(Ct);
+            },
+        };
+        foreach (var call in refusals)
+        {
+            (await call.Should().ThrowAsync<RpcException>()).Which.StatusCode.Should().Be(StatusCode.Unauthenticated);
+        }
+
+        (await RefusedAsync(client, Message(NewHello()))).StatusCode.Should().Be(StatusCode.Unauthenticated);
+    }
+
+    /// <summary>10c-3 (S3): the agents port speaks TLS 1.2 at least.</summary>
+    [Fact]
+    public async Task AgentsPort_RefusesTlsBelow12()
+    {
+        await using var factory = await StartAsync(postgres);
+
+        (await HandshakeAsync(factory.AgentsPort, System.Security.Authentication.SslProtocols.Tls12)).Should().BeTrue();
+#pragma warning disable SYSLIB0039, CA5397 // TLS 1.1 on purpose: it must be refused.
+        (await HandshakeAsync(factory.AgentsPort, System.Security.Authentication.SslProtocols.Tls11)).Should().BeFalse();
+#pragma warning restore SYSLIB0039, CA5397
+    }
+
+    private static async Task<bool> HandshakeAsync(int port, System.Security.Authentication.SslProtocols protocol)
+    {
+        using var tcp = new System.Net.Sockets.TcpClient();
+        await tcp.ConnectAsync(System.Net.IPAddress.Loopback, port, Ct);
+        // Only the protocol version is under test here; the agents pin the CA themselves (S3).
+#pragma warning disable CA5359
+        await using var tls = new System.Net.Security.SslStream(tcp.GetStream(), leaveInnerStreamOpen: false, (_, _, _, _) => true);
+#pragma warning restore CA5359
+        try
+        {
+            await tls.AuthenticateAsClientAsync(new System.Net.Security.SslClientAuthenticationOptions
+            {
+                TargetHost = "127.0.0.1",
+                EnabledSslProtocols = protocol,
+                ApplicationProtocols = [System.Net.Security.SslApplicationProtocol.Http2],
+            }, Ct);
+            return tls.SslProtocol >= System.Security.Authentication.SslProtocols.Tls12;
+        }
+        catch (Exception e) when (e is System.Security.Authentication.AuthenticationException or IOException)
+        {
+            return false;
+        }
+    }
+
     [Fact]
     public async Task Connect_CertificateOfAnotherCa_IsUnauthenticated()
     {
