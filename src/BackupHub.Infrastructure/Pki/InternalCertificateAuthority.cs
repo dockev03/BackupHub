@@ -12,7 +12,8 @@ namespace BackupHub.Infrastructure.Pki;
 
 /// <summary>
 /// The internal CA of the agents channel (SECURITY.md S3): ECDSA P-256, valid 10 years, generated at the first
-/// start in <c>data/ca</c> (0600), never in the database. It signs the agents' client certificates and the server
+/// start in <c>data/ca</c> (0600), never in the database. Its key is encrypted with the key ring certificate, kept
+/// outside the data volume (<see cref="ProtectedKeyFile"/>); a key found in clear is encrypted at startup. It signs the agents' client certificates and the server
 /// certificate of the agents channel.
 /// </summary>
 public sealed partial class InternalCertificateAuthority(
@@ -228,7 +229,9 @@ public sealed partial class InternalCertificateAuthority(
         var hasKey = File.Exists(keyPath);
         if (hasCert && hasKey)
         {
-            return PrivateFiles.LoadPem(certPath, keyPath);
+            using var existing = ProtectedKeyFile.Load(keyPath, settings.KeyProtection, out var state);
+            KeyFileLog.Report(logger, state, KeyFileName);
+            return PrivateFiles.WithKey(certPath, existing);
         }
 
         if (hasCert || hasKey)
@@ -249,10 +252,12 @@ public sealed partial class InternalCertificateAuthority(
         using var created = request.CreateSelfSigned(now - ClockSkew, now + Lifetime);
 
         PrivateFiles.CreateDirectory(settings.CaDirectory);
-        PrivateFiles.Write(keyPath, key.ExportPkcs8PrivateKeyPem());
+        // The key first: a crash before the certificate is written leaves an incomplete CA, refused at the next start.
+        ProtectedKeyFile.Save(keyPath, key, settings.KeyProtection);
         File.WriteAllText(certPath, created.ExportCertificatePem());
         LogGenerated(logger);
-        return PrivateFiles.LoadPem(certPath, keyPath);
+        KeyFileLog.Report(logger, settings.KeyProtection is null ? KeyFileState.Unprotected : KeyFileState.Protected, KeyFileName);
+        return PrivateFiles.WithKey(certPath, key);
     }
 
     private static string EscapeCommonName(string name) =>

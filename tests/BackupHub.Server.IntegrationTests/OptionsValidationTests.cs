@@ -166,12 +166,13 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
         var settings = AgentChannelSetup.CreateSettings(
             new ServerOptions { PublicUrl = new Uri("https://backup.example.test:8443"), DataDirectory = "data" },
             new AgentsOptions(),
-            "/srv");
+            "/srv",
+            keyRing: null);
 
         settings.ChannelSubjectAltNames.Should().Equal("backup.example.test", "localhost", "127.0.0.1", "::1");
         settings.CaDirectory.Should().Be(Path.GetFullPath("data/ca", "/srv"));
 
-        var configured = AgentChannelSetup.CreateSettings(new ServerOptions(), new AgentsOptions { SubjectAltNames = "192.168.1.20, nas.lan" }, "/srv");
+        var configured = AgentChannelSetup.CreateSettings(new ServerOptions(), new AgentsOptions { SubjectAltNames = "192.168.1.20, nas.lan" }, "/srv", keyRing: null);
         configured.ChannelSubjectAltNames.Should().Equal("192.168.1.20", "nas.lan");
     }
 }

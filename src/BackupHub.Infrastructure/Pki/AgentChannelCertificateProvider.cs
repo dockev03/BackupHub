@@ -45,7 +45,13 @@ public sealed partial class AgentChannelCertificateProvider(
         var keyPath = Path.Combine(settings.ChannelDirectory, KeyFileName);
         if (File.Exists(certPath) && File.Exists(keyPath))
         {
-            var existing = PrivateFiles.LoadPem(certPath, keyPath);
+            X509Certificate2 existing;
+            using (var existingKey = ProtectedKeyFile.Load(keyPath, settings.KeyProtection, out var state))
+            {
+                KeyFileLog.Report(logger, state, KeyFileName);
+                existing = PrivateFiles.WithKey(certPath, existingKey);
+            }
+
             var reason = ReasonToRenew(existing);
             if (reason is null)
             {
@@ -59,11 +65,11 @@ public sealed partial class AgentChannelCertificateProvider(
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         using var created = authority.IssueServerCertificate(settings.ChannelSubjectAltNames, Lifetime, key);
         PrivateFiles.CreateDirectory(settings.ChannelDirectory);
-        PrivateFiles.Write(keyPath, key.ExportPkcs8PrivateKeyPem());
+        ProtectedKeyFile.Save(keyPath, key, settings.KeyProtection);
         File.WriteAllText(certPath, created.ExportCertificatePem());
         var names = string.Join(", ", settings.ChannelSubjectAltNames);
         LogGenerated(logger, names);
-        return PrivateFiles.LoadPem(certPath, keyPath);
+        return PrivateFiles.WithKey(certPath, key);
     }
 
     private string? ReasonToRenew(X509Certificate2 certificate)
