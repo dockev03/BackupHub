@@ -10,7 +10,7 @@ Sans ces éléments, aucune restauration n'est possible. Rangez-les **aujourd'hu
 
 | Élément | Où le trouver tant que le serveur fonctionne |
 |---|---|
-| **Mot de passe de chaque dépôt** | Affiché **une seule fois** à la création du premier job d'un agent sur une destination. Ensuite, l'API `POST /api/v1/repositories/{id}/reveal` le redonne contre un code du second facteur (action auditée) ; l'interface n'a pas encore de bouton. **Sans lui, les sauvegardes sont illisibles, sans recours.** |
+| **Mot de passe de chaque dépôt** | Affiché **une seule fois** à la création du premier job d'un agent sur une destination. Ensuite, page Destinations, ligne du dépôt de la machine, bouton « Révéler le mot de passe » (administrateurs, code du second facteur exigé, action auditée). **Sans lui, les sauvegardes sont illisibles, sans recours.** |
 | **Client OAuth Google** (ID et secret) | La console Google où vous l'avez créé. BackupHub ne le réaffiche jamais. |
 | **Accès au compte Google** du Drive | Mot de passe et second facteur du compte. |
 | Nom de la machine pour chaque identifiant d'agent | Page Agents. Facultatif : l'étape 3 retrouve l'information dans le dépôt. |

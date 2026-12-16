@@ -42,8 +42,10 @@ function Where() {
   return <div data-testid="where">{location.pathname + location.search}</div>
 }
 
-export function renderApp(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+const newClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+/** `client`: given by a test that looks at what the cache holds. */
+export function renderApp(path: string, client = newClient()) {
   return render(
     <AppProviders client={client}>
       <MemoryRouter initialEntries={[path]}>

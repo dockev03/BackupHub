@@ -881,6 +881,15 @@
         "no_job": "No job uses this repository.",
         "unknown": "The measure could not be requested."
       }
+    },
+    "reveal": {
+      "open": "Reveal the password",
+      "openFor": "Reveal the password of the repository of {{agent}}",
+      "title": "Reveal the password of the repository of {{agent}}",
+      "body": "This password encrypts the backups of this repository: without it they cannot be restored. The request is recorded in the audit log.",
+      "submit": "Reveal",
+      "unreadable": "The server can no longer decrypt this password: its encryption keys were lost.",
+      "failed": "The password could not be revealed. Try again in a moment."
     }
   },
   "jobs": {

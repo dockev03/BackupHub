@@ -233,5 +233,20 @@ export function useRefreshStorage() {
   })
 }
 
+/**
+ * Reveals the password of a repository (administrators, TOTP code asked again, audited). Never a query: `gcTime: 0`
+ * keeps the password and the code out of any cache as soon as the dialog lets go of the call.
+ */
+export function useRevealRepositoryPassword() {
+  return useMutation({
+    gcTime: 0,
+    mutationFn: ({ repositoryId, code }: { repositoryId: string; code: string }) =>
+      apiRequest<{ password: string }>(`/api/v1/repositories/${encodeURIComponent(repositoryId)}/reveal`, {
+        method: 'POST',
+        json: { code },
+      }),
+  })
+}
+
 /** How long after an accepted refresh the overview is read again. */
 export const refreshDelayMs = 15_000

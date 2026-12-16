@@ -163,7 +163,7 @@ Rendre la plateforme distribuable en marque blanche : administrable, à jour, du
 - Exercice de perte du serveur : sauvegarde, `docker compose down -v`, reconstruction ; empreinte de CA et certificat de l'interface inchangés, connexion avec le second facteur, agent reconnecté sans ré-enrôlement.
 - Exercice de rotation : certificat du trousseau remplacé (clés rechiffrées, ancien certificat retiré, CA inchangée) ; CA régénérée, agent refusé puis ré-enrôlé sous un nouvel identifiant.
 - Marque de démonstration : archives `linux-x64`, `linux-arm64` et `win-x64`, signature par une clé `minisign` jetable, serveur à la marque par dossier monté, agent Linux x64 installé (`--no-service`), enrôlé et en ligne. MSI non construit.
-- Constat : le mot de passe d'un dépôt ne peut être révélé que par l'API ou l'export de configuration avec secrets, aucun bouton n'existe dans l'interface.
+- Constat : le mot de passe d'un dépôt ne peut être révélé que par l'API ou l'export de configuration avec secrets, aucun bouton n'existe dans l'interface. **Corrigé depuis** : bouton « Révéler le mot de passe » sur la ligne de chaque dépôt de la page Destinations (administrateurs, code TOTP redemandé ; le mot de passe ne vit que dans le dialogue ouvert, hors de tout cache ; tests dans `DestinationsPage.test.tsx`).
 - Reste pour cocher les trois derniers critères et poser `v1.0.0` :
   1. fusion et CI verte, puis tag `v1.0.0-rc.1` ; contrôle du brouillon et installation en suivant `DEPLOYMENT.md` seul (serveur, agent Linux sous systemd, MSI sur Windows 11) ;
   2. workflow Release lancé à la main avec la marque `demo`, MSI installé ;
