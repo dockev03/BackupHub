@@ -131,7 +131,7 @@ jobs:
           E2E_NO_BUILD: '1'
       - name: Keep the failure screenshots
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-test-results
           path: src/web/test-results
@@ -180,7 +180,7 @@ jobs:
       - name: Checksums
         working-directory: artifacts/agent
         run: sha256sum -- * | tee SHA256SUMS
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: agent-${{ matrix.rid }}
           path: artifacts/agent
@@ -375,12 +375,12 @@ jobs:
           if (Test-Path 'C:/Program Files/BackupHub Agent') { throw 'The test brand installed files under the default brand.' }
       - name: Logs of the installations
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: msi-logs
           path: artifacts/msi-logs
           retention-days: 7
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: agent-msi
           path: artifacts/msi/*.msi
