@@ -32,7 +32,7 @@
     <!-- SMTP client for the e-mail alerts (F36). MIT; brings MimeKit (MIT) and BouncyCastle.Cryptography. -->
     <PackageVersion Include="MailKit" Version="4.18.2" />
     <!-- Liquid templates of the e-mails, rendered without code execution (W03). MIT. -->
-    <PackageVersion Include="Fluid.Core" Version="2.41.2" />
+    <PackageVersion Include="Fluid.Core" Version="3.0.1" />
   </ItemGroup>
   <ItemGroup Label="Cryptography">
     <!-- Argon2id of the encrypted configuration export (F45, ADR-0017), Ed25519 and BLAKE2b of the signed agent updates in the agent (F41, ADR-0011). MIT. -->
