@@ -2,9 +2,9 @@
 
 Arbitrage du 2026-12-07. Les identifiants sont repris dans les spécifications de phase et les commits (`feat(F01): ...`).
 
-Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne doit pas l'empêcher.
+Statut : **Retenu** = phases 00 à 10 dans la v1.0, phases 11 à 13 (macOS, Android, iOS) après la v1.0 et pas encore développées. **Plus tard** = non planifié, mais l'architecture ne doit pas l'empêcher.
 
-## Retenues pour la v1
+## Retenues
 
 | ID | Fonctionnalité | Phase |
 |---|---|---|
@@ -37,9 +37,9 @@ Statut : **Retenu** = dans la v1, **Plus tard** = hors v1 mais l'architecture ne
 | F35 | Détection d'anomalies | 08 |
 | W03 | Modèles d'e-mails et notifications personnalisables | 08 |
 | WIN | Client Windows (barre des tâches) + installeur MSI | 09 |
-| MAC | Agent macOS + client de barre de menus + `.pkg` | 11 |
-| AND | Application Android (APK hors store) | 12 |
-| IOS | Application iOS (hors App Store) | 13 |
+| MAC | Agent macOS + client de barre de menus + `.pkg` | 11 (après la v1.0) |
+| AND | Application Android (APK hors store) | 12 (après la v1.0) |
+| IOS | Application iOS (hors App Store) | 13 (après la v1.0) |
 | F40 | Modèles de jobs réutilisables | 10 |
 | F41 | Mise à jour des agents depuis l'UI | 10 |
 | F45 | Export/import de la configuration | 10 |

@@ -39,7 +39,7 @@ Dans `.env`, renseigner au minimum :
 
 ```ini
 DB_PASSWORD=<mot-de-passe-long>
-BACKUPHUB_VERSION=<version, par exemple 0.9.0>
+BACKUPHUB_VERSION=<version, par exemple 1.0.0>
 # Adresse que les agents utiliseront (IP et/ou nom DNS), séparées par des virgules
 BACKUPHUB_AGENTS_NAMES=<IP-du-serveur>,<nom-dns-éventuel>
 # Noms du certificat HTTPS de l'interface

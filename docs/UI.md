@@ -14,7 +14,7 @@ Style **bento clair et chaleureux** : grandes cartes blanches très arrondies su
 ## Structure
 
 - **Barre supérieure** (pas de barre latérale) : logo de marque dans une pastille à gauche, **navigation en pilule centrée** (élément actif en pilule sombre), à droite bascule clair/sombre, notifications, paramètres, avatar.
-- Sous la barre : à gauche le champ **« Rechercher... » en grand** (ouvre aussi la palette de commandes Ctrl+K), à droite les **KPI** en gros chiffres avec badge d'évolution.
+- Sous la barre : à gauche le champ **« Rechercher... » en grand** (décoratif en v1 : ni recherche ni palette de commandes Ctrl+K ne sont encore réalisées), à droite les **KPI** en gros chiffres avec badge d'évolution.
 - Contenu en **grille bento** de cartes.
 - Sur mobile : navigation dans un menu déroulant depuis le logo, KPI sur deux lignes.
 
@@ -38,28 +38,28 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Réalisation 05c : une seule réponse `GET /api/v1/dashboard` plus la liste des runs. Réalisation 06e : la pastille Bases (instances en ligne sur total, lien vers la page Bases) ; la légende Fichiers / Bases des prochaines exécutions reste à faire.
 
 ### Agents
-- Tableau : nom (et nom d'hôte s'il diffère), statut (en ligne / hors ligne / révoqué, temps réel par SSE), système, version agent, dernière activité relative, groupes et étiquettes. Nombre de jobs et dernier run arrivent avec les phases 05 et suivantes. Filtres (recherche, statut, groupe, étiquette) conservés dans l'URL.
-- Bouton « Ajouter un agent » (administrateurs) : assistant en deux temps. Formulaire (libellé du jeton, adresse du serveur préremplie depuis l'URL publique, dossiers à sauvegarder), puis jeton affiché **une seule fois** avec la commande de la plateforme (onglets Linux et Windows) et un bouton de copie. Linux : archive extraite, jeton sur l'entrée standard de `install.sh --token-stdin` (`printf` est un builtin, le jeton n'apparaît pas dans la liste des processus). Windows : jeton dans `AGENT_ENROLL_TOKEN` de la session PowerShell. `<archive>` désigne le nom de l'archive sans extension (il dépend de la marque et de la version). L'assistant attend l'enrôlement (jeton consommé) puis affiche l'agent en ligne.
+- Tableau : nom (et nom d'hôte s'il diffère), statut (en ligne / hors ligne / révoqué, temps réel par SSE), système, version agent, dernière activité relative, groupes et étiquettes. Le nombre de jobs et le dernier run n'y figurent pas en v1. Filtres (recherche, statut, groupe, étiquette) conservés dans l'URL.
+- Bouton « Ajouter un agent » (administrateurs) : assistant en deux temps. Formulaire (libellé du jeton, adresse du serveur préremplie depuis l'URL publique, dossiers à sauvegarder), puis jeton affiché **une seule fois** avec la commande de la plateforme (onglets Linux et Windows) et un bouton de copie. Linux : archive extraite, jeton sur l'entrée standard de `install.sh --token-stdin` (`printf` est un builtin, le jeton n'apparaît pas dans la liste des processus). Windows : commande `msiexec` silencieuse avec `SERVER_URL`, `CA_FINGERPRINT`, `ALLOWED_ROOTS` et `ENROLL_TOKEN` (propriété cachée), à lancer dans une invite de commandes administrateur (09c). `<archive>` désigne le nom de l'archive sans extension (il dépend de la marque et de la version). L'assistant attend l'enrôlement (jeton consommé) puis affiche l'agent en ligne.
 - Bouton « Groupes et étiquettes » (administrateurs) : création, renommage, couleur, suppression avec confirmation.
-- Détail d'un agent (`/agents/:id`) : informations système, versions restic et rclone, certificat (expiration, série, empreinte), racines autorisées et hooks disponibles (lecture seule, définis localement), groupes et étiquettes (cases à cocher pour les administrateurs), actions (renommer, révoquer avec confirmation). Les disques ne sont pas affichés (le heartbeat n'est pas stocké) ; jobs et historique arrivent avec leurs phases.
+- Détail d'un agent (`/agents/:id`) : informations système, versions restic et rclone, certificat (expiration, série, empreinte), racines autorisées et hooks disponibles (lecture seule, définis localement), groupes et étiquettes (cases à cocher pour les administrateurs), actions (renommer, révoquer avec confirmation). Les disques ne sont pas affichés (le heartbeat n'est pas stocké) ; les jobs et l'historique de l'agent se consultent dans les pages Jobs et Exécutions.
 
 ### Navigateur de fichiers (onglet du détail agent)
 - Arborescence à gauche (chargement paresseux par niveau), contenu du dossier à droite : nom, type, taille, date.
 - Fil d'Ariane depuis les racines, chargement de la page suivante au défilement (liste fenêtrée : seules les lignes visibles sont dessinées, un dossier de plus de 10 000 entrées reste fluide), message « hors des racines autorisées » (avec retour aux racines) quand l'agent refuse un chemin. États vide, chargement, erreur, hors ligne, délai dépassé et occupé selon le champ `code` des réponses ; entrées illisibles affichées, grisées et non sélectionnables.
-- Sélection multiple de dossiers/fichiers, conservée entre dossiers et entre onglets, dans le panneau « Sélection » (composant isolé, réutilisé par l'éditeur de jobs). Un dossier sélectionné comprend tout son contenu. Les actions « Créer un job avec cette sélection » et « Ajouter à un job existant » arrivent avec les jobs (phases 04 et 05).
+- Sélection multiple de dossiers/fichiers, conservée entre dossiers et entre onglets, dans le panneau « Sélection » (composant isolé, réutilisé par l'éditeur de jobs). Un dossier sélectionné comprend tout son contenu. Action « Créer un job avec cette sélection ». « Ajouter à un job existant » n'est pas réalisé en v1.
 - Rappel visible : métadonnées uniquement, aucun contenu de fichier n'est lu.
 
 ### Jobs
-- Liste (04e) : nom, agent, destination, sources, limite d'envoi en clair (« 2 Mio/s de 08:00 à 19:00 (Jours ouvrés) »), dernier statut, progression en direct d'un run en cours, activé. Planification en clair et prochaine exécution : phase 05.
+- Liste (04e) : nom, agent, destination, sources, limite d'envoi en clair (« 2 Mio/s de 08:00 à 19:00 (Jours ouvrés) »), dernier statut, progression en direct d'un run en cours, activé. Planification en clair et prochaine exécution (05a-1).
 - Éditeur (04e) : nom, agent et destination (choisis à la création, ensuite fixes), sources (un chemin absolu par ligne, ou « Créer un job avec cette sélection » depuis l'onglet Fichiers de l'agent), exclusions, activation, **limite d'envoi** (limite par défaut, plages horaires avec jours « Jours ouvrés », « Week-end », « Tous les jours » ou jour par jour, fuseau). Phase 05 : planification (préréglages + cron avancé avec aperçu des 5 prochaines exécutions), rétention, hooks (liste déroulante limitée aux hooks de l'agent).
 - Création : le mot de passe du dépôt est affiché une seule fois quand le job crée le dépôt.
 - Alertes e-mail (05c) : échec, succès, retard (cases), destinataires (un par ligne, 10 au plus), délai de retard en heures (vide : deux fois la période).
-- Actions : exécuter maintenant, modifier, supprimer (04e) ; activer/désactiver depuis la liste et dupliquer : phase 05.
+- Actions : exécuter maintenant, modifier, supprimer (04e). Activer ou désactiver un job se fait dans l'éditeur ; la duplication n'est pas réalisée en v1 (voir les modèles de jobs, F40).
 
 ### Exécutions
 - Historique (04e) du plus récent au plus ancien, filtrable par agent et par job (dans l'adresse), « Charger plus ». Filtre par statut et période : à venir avec l'API.
 - Progression en temps réel des runs en cours (barre, octets, fichiers, temps restant) par l'événement SSE `run` ; bouton « Annuler » (administrateurs).
-- Détail : chronologie, statistiques Restic, snapshot, message de l'agent (avertissement ou erreur) ; extrait de log : phase 05.
+- Détail : chronologie, statistiques Restic, snapshot, message de l'agent (avertissement ou erreur). Aucun extrait de log n'est stocké en v1.
 
 ### Destinations
 - Liste de cartes (nom, statut, dossier racine, client OAuth) et création guidée d'une destination Google Drive en deux étapes : client OAuth et dossier racine, puis autorisation. Actions (administrateurs) : tester (choix d'un agent en ligne, résultat selon les codes stables de l'API), autoriser ou ré-autoriser, renommer, supprimer avec confirmation. Le flux intégré n'est proposé que si `GET /api/v1/destinations/oauth/availability` répond `available` ; sinon (`public_url_missing`, `not_https`, `host_is_ip`) l'interface guide le repli `rclone authorize` (client OAuth « Application de bureau »). Après le flux, le navigateur revient sur `/destinations?oauth=ok|<code>&id=<destination>`.
@@ -71,7 +71,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 - Onglet « Docker » du détail agent : conteneurs de bases et projets Compose découverts, « Sauvegarder cette base » et « Sauvegarder ce projet ».
 
 ### Audit
-- Journal filtrable, export CSV.
+- Journal filtrable. L'export CSV n'est pas réalisé en v1.
 
 ### Paramètres
 - Profil, mot de passe, 2FA (TOTP, passkeys, codes de récupération). Carte « Passkeys » (10c-1) : liste, ajout (nom + code TOTP), renommage, suppression (code TOTP) ; message explicatif quand l'adresse ne permet pas les passkeys (IP, HTTP).
@@ -85,10 +85,10 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 
 - **Assistant de premier démarrage** (W06) : parcours en étapes, voir `WHITE-LABEL.md`.
 - **Agents** : groupes et étiquettes (F44), filtres par groupe ; onglet « Docker » listant conteneurs de bases et projets Compose découverts (F02), avec « Sauvegarder cette base ».
-- **Éditeur de job, section « Alertes e-mail »** (F36) : cases « En cas d'échec » (cochée par défaut), « En cas de succès » (décochée), « En cas de retard » (cochée : aucune sauvegarde réussie dans le délai attendu), destinataires (défaut : e-mail de l'administrateur), bouton « Envoyer un e-mail de test ». Si le SMTP n'est pas configuré, lien direct vers Administration > E-mail.
+- **Éditeur de job, section « Alertes e-mail »** (F36) : cases « En cas d'échec » (cochée par défaut), « En cas de succès » (décochée), « En cas de retard » (cochée : aucune sauvegarde réussie dans le délai attendu), destinataires (défaut : e-mail de l'administrateur). L'e-mail de test s'envoie depuis Administration > E-mail.
 - **Administration > E-mail** : serveur SMTP, port, chiffrement, identifiants, expéditeur, test d'envoi.
-- **Assistant « Ajouter un agent »** : choix de la plateforme (Linux, Windows, macOS, Android, iOS) ; commande d'installation prête à copier pour les postes, **QR code** pour les mobiles (URL, jeton, empreinte CA), lien de téléchargement de l'APK.
-- **Agents** : icône de plateforme ; pour les mobiles, dernière synchronisation, batterie et réseau, préférences locales affichées en lecture seule, pas d'onglet Fichiers.
+- **Assistant « Ajouter un agent »** : choix de la plateforme (Linux ou Windows en v1.0) ; commande d'installation prête à copier. Prévu ensuite : macOS (phase 11), **QR code** pour les mobiles (URL, jeton, empreinte CA) et lien de téléchargement de l'APK (phases 12 et 13).
+- **Agents** : icône de plateforme. Prévu (phases 12 et 13) pour les mobiles : dernière synchronisation, batterie et réseau, préférences locales affichées en lecture seule, pas d'onglet Fichiers.
 - Bandeau d'avertissement permanent si l'interface est servie en HTTP pur.
 - **Éditeur de job** : sources typées (Fichiers, Base de données, Projet Compose, 06e), option de cohérence Docker (F04, 06e), limite de bande passante avec plages horaires (F12), création depuis un modèle (F40).
 - **Snapshots** (détail d'un job) : liste chronologique, navigation dans un snapshot, comparaison de deux snapshots avec vue ajouts / modifications / suppressions (F24), restauration de fichiers vers le même agent ou un autre (F21, F25), restauration de base vers une cible (F22). Réalisation 07a-3 : page `/jobs/:id` (nom du job dans la liste des jobs) avec deux onglets. « Snapshots » : liste du plus récent au plus ancien, filtrée par contenu (tous, fichiers, bases, projets Compose), deux cases à cocher pour comparer (statistiques puis chemins groupés par type de changement), « Parcourir » (même liste fenêtrée et même panneau « Sélection » que le navigateur de fichiers, arbre toujours écrit en `/`) et, pour les administrateurs, « Tout restaurer » ou « Restaurer la sélection ». Le dialogue de restauration ne demande aucun dossier (l'agent crée un sous-dossier daté de son `restoreDirectory`) ; « Un autre agent » propose les agents actifs du tenant hors celui du job, avec avertissement et code TOTP (effacé après un refus). Suivi du statut, du dossier écrit et des compteurs, annulation tant que la restauration tourne. « Restaurations » : historique des restaurations de fichiers du job, annulation pour les administrateurs. Les messages d'erreur suivent le `code` de l'API (agent hors ligne, occupé, délai, agent trop ancien, restauration désactivée, code incorrect, compte verrouillé...), avec le message de l'agent pour `agent_error`. Le dialogue de restauration de base choisit son snapshot dans une liste (snapshots de la base dans le dépôt du job, le plus récent par défaut) au lieu d'un identifiant saisi.
@@ -109,7 +109,7 @@ Disposition de référence : `docs/design/dashboard-reference.html`.
 ## Règles d'implémentation
 
 - Toutes les données serveur via TanStack Query (cache, invalidation, états de chargement/erreur homogènes).
-- Formulaires : react-hook-form + zod, mêmes règles de validation que le serveur.
+- Formulaires : état local React, sans bibliothèque de formulaires ; mêmes bornes de validation que le serveur.
 - Formatage des tailles (Kio/Mio/Gio), durées et dates relatives centralisé dans un module utilitaire.
 - Aucun secret affiché par défaut ; tout affichage de secret est une action explicite, temporaire, auditée.
 - Aucun texte en dur : clés i18n uniquement. Aucun nom de marque en dur : `useBrand()`. Aucune couleur en dur : variables CSS des tokens.

@@ -50,18 +50,18 @@
 
 ### Moteur : Restic + rclone
 
-- Un **dépôt Restic par agent** sur Google Drive : `rclone:<remote>:<dossierRacine>/<agentId>`. La déduplication joue entre tous les jobs d'une même machine.
-- Restic gère chiffrement (AES-256), déduplication, intégrité (`restic check`), rétention (`restic forget --prune`).
+- Un **dépôt Restic par couple (agent, destination)** sur Google Drive : `rclone:<remote>:<dossierRacine>/<agentId>`. La déduplication joue entre tous les jobs d'une même machine vers une même destination.
+- Restic gère chiffrement (AES-256), déduplication, intégrité (`restic check`), rétention (`restic forget`, avec `--prune` une fois par semaine par défaut ou à chaque run selon le job).
 - rclone fournit le backend Google Drive ; sa configuration est injectée par variables d'environnement `RCLONE_CONFIG_<NOM>_*` à chaque exécution, sans fichier de config persistant contenant le token.
 - Un dépôt reste **restaurable sans BackupHub** avec `restic` + `rclone` + le mot de passe du dépôt.
 
 ### Clients de bureau (BackupHub.Tray)
 
-Application Avalonia de barre des tâches (Windows) et de barre de menus (macOS), dans la session utilisateur, qui dialogue uniquement avec l'agent local (named pipe ou socket Unix). Voir `WINDOWS-CLIENT.md` et `MACOS-CLIENT.md`.
+Application Avalonia de barre des tâches Windows, dans la session utilisateur, qui dialogue uniquement avec l'agent local par named pipe. Voir `WINDOWS-CLIENT.md`. La barre de menus macOS (socket Unix) est prévue en phase 11, voir `MACOS-CLIENT.md`.
 
-### Agents mobiles (BackupHub.Mobile)
+### Agents mobiles (BackupHub.Mobile) : prévus, phases 12 et 13
 
-Applications .NET MAUI Android et iOS. Pas de connexion permanente : à chaque réveil (tâche de fond ou ouverture), l'app appelle `MobileGateway.CheckIn` (mTLS), sauvegarde si les conditions locales le permettent (Wi-Fi ou 4G/5G autorisée, en charge, batterie), puis rapporte. Pas de navigation distante dans leurs fichiers. Voir `MOBILE-CLIENTS.md`.
+Pas encore développés ; conception retenue : applications .NET MAUI Android et iOS. Pas de connexion permanente : à chaque réveil (tâche de fond ou ouverture), l'app appelle `MobileGateway.CheckIn` (mTLS), sauvegarde si les conditions locales le permettent (Wi-Fi ou 4G/5G autorisée, en charge, batterie), puis rapporte. Pas de navigation distante dans leurs fichiers. Voir `MOBILE-CLIENTS.md`.
 
 ### Accès à l'interface
 
@@ -98,7 +98,7 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 
 1. Déclenchement : planning local de l'agent ou commande `RunJobNow` depuis l'UI.
 2. L'agent demande les secrets du job (`GetJobSecrets`) si connecté, sinon utilise son cache local chiffré (ADR-0005).
-3. Hook pré-sauvegarde (si défini localement), puis `restic backup --json`, puis `restic forget --prune` selon la rétention, puis hook post-sauvegarde.
+3. Hook pré-sauvegarde (si défini localement), puis `restic backup --json`, puis `restic forget` selon la rétention (`--prune` quand il est dû), puis hook post-sauvegarde.
 4. Événements de progression et résultat final remontés au serveur, stockés dans `JobRun`.
 
 ### Navigation dans l'arborescence
@@ -124,9 +124,11 @@ Toute la présentation (nom, logos, couleurs, textes, e-mails) provient d'un `IB
 | Client Windows | Tray + named pipe vers le service local | ADR-0010 |
 | Mise à jour des agents | Paquets signés, vérifiés par l'agent | ADR-0011 |
 | Accès à l'interface | Direct sur IP:port en HTTPS (auto-signé) ou HTTP, reverse proxy optionnel | ADR-0012 |
-| Clients mobiles | .NET MAUI, synchronisation par réveils, hors store | ADR-0013 |
+| Clients mobiles (phases 12 et 13) | .NET MAUI, synchronisation par réveils, hors store | ADR-0013 (proposé) |
 | Multi-tenant | `TenantId` et filtres globaux dès la v1, un seul tenant exposé | ADR-0014 |
 | Temps réel navigateur | Server-Sent Events, notifications filtrées par tenant, flux à durée de vie bornée | ADR-0015 |
+| Retour OAuth de Google | Anonyme, authentifié par le `state` à usage unique | ADR-0016 |
+| Export et import de la configuration | Fichier `.bhcfg` chiffré par phrase de passe (Argon2id, AES-256-GCM) | ADR-0017 |
 
 ## Hors périmètre (v1)
 

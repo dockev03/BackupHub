@@ -1,0 +1,14 @@
+{
+  "serviceName": "exemple-sauvegarde-agent",
+  "displayName": "Exemple Sauvegarde Agent",
+  "binaryName": "exemple-sauvegarde",
+  "linuxInstallDir": "/opt/exemple-sauvegarde",
+  "linuxConfigDir": "/etc/exemple-sauvegarde",
+  "linuxDataDir": "/var/lib/exemple-sauvegarde",
+  "windowsCompany": "Exemple",
+  "windowsProductName": "Exemple Sauvegarde Agent",
+  "trayName": "Exemple Sauvegarde",
+  "trayIcon": "tray.ico",
+  "trayAccent": "#0F766E",
+  "msiUpgradeCode": "B0CE7572-7AD4-4490-8A06-D8B16F44645B"
+}

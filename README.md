@@ -8,18 +8,17 @@ Plateforme de sauvegarde auto-hébergée, centralisée, multi-machines et **en m
 
 - Un **serveur central** (image Docker amd64/arm64) : interface web avec double authentification, API, planification, historique, notifications.
 - Une interface accessible directement sur `https://<IP>:<port>`, reverse proxy optionnel.
-- Des **agents** Linux, Windows 11 et macOS qui se connectent au serveur, exposent leur arborescence en lecture et exécutent les sauvegardes, avec un client dans la barre des tâches (Windows) ou de menus (macOS).
-- Des **applications Android et iOS** (hors stores) pour sauvegarder photos, vidéos et dossiers du téléphone, en Wi-Fi ou en 4G/5G selon votre choix, uniquement en charge si souhaité.
+- Des **agents** Linux et Windows 11 qui se connectent au serveur, exposent leur arborescence en lecture et exécutent les sauvegardes, avec un client dans la barre des tâches sous Windows.
 - Des sauvegardes **chiffrées, dédupliquées et versionnées** de fichiers **et de bases de données** vers **Google Drive**, grâce à Restic et rclone.
 - **Votre marque** : nom, logos, couleurs, textes, e-mails, nom de l'agent et installeur personnalisables.
 
-> Statut : conception. Le développement se fait phase par phase avec Claude Code, voir `docs/ROADMAP.md`.
+> Statut : les phases 00 à 10 (serveur, agents Linux et Windows, client Windows) forment la version 1.0. L'agent macOS et les applications Android et iOS (phases 11 à 13) sont prévus mais **pas encore disponibles**, voir `docs/ROADMAP.md`.
 
 ## Fonctionnalités de la v1
 
 **Sauvegarde**
 - Fichiers et dossiers, avec exclusions, planification cron, rétention, hooks locaux.
-- Bases MariaDB, MySQL, PostgreSQL, MongoDB, Redis, SQLite, SQL Server, en flux, sans fichier temporaire.
+- Bases MariaDB, MySQL, PostgreSQL, MongoDB et Redis en flux, sans fichier temporaire ; SQLite par une copie cohérente temporaire. SQL Server est reporté après la v1.
 - Découverte automatique des conteneurs de bases et projets Docker Compose ; arrêt temporaire d'une stack pour une sauvegarde cohérente.
 - Limitation de bande passante par plages horaires ; fonctionnement hors ligne si le serveur est indisponible.
 
@@ -61,7 +60,7 @@ npm ci
 npm run dev
 ```
 
-Le front de la phase 00 affiche la page de démonstration du design system. La marque est lue dans `branding/default/` (ou dans le dossier indiqué par la variable `BRAND_DIR`).
+`npm run dev` sert l'interface complète ; la page de démonstration du design system est sur `/design`, en développement seulement. La marque du serveur de développement est lue dans `branding/default/` (ou dans le dossier indiqué par la variable `BRAND_DIR`).
 
 Contrôles exécutés par la CI : `npm run lint`, `npm run format:check`, `npm test`, `npm run build`, `npm run licenses`, `dotnet nuget-license` (outil local, `dotnet tool restore`) et un scan Trivy.
 
@@ -84,11 +83,16 @@ Contrôles exécutés par la CI : `npm run lint`, `npm run format:check`, `npm t
 | [docs/DATABASES.md](docs/DATABASES.md) | Sauvegarde des bases de données |
 | [docs/WHITE-LABEL.md](docs/WHITE-LABEL.md) | Marque blanche |
 | [docs/WINDOWS-CLIENT.md](docs/WINDOWS-CLIENT.md) | Client Windows et MSI |
-| [docs/MACOS-CLIENT.md](docs/MACOS-CLIENT.md) | Agent et client macOS |
-| [docs/MOBILE-CLIENTS.md](docs/MOBILE-CLIENTS.md) | Applications Android et iOS |
+| [docs/MACOS-CLIENT.md](docs/MACOS-CLIENT.md) | Agent et client macOS (prévu) |
+| [docs/MOBILE-CLIENTS.md](docs/MOBILE-CLIENTS.md) | Applications Android et iOS (prévu) |
 | [docs/UI.md](docs/UI.md) | Interface et direction visuelle |
 | [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md) | Design system et maquette de référence |
-| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Déploiement |
+| [docs/INSTALLATION.md](docs/INSTALLATION.md) | Installation rapide |
+| [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Déploiement (référence) |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Exploitation : mises à jour, sauvegarde du serveur, rotations, pannes |
+| [docs/RESTORE-MANUAL.md](docs/RESTORE-MANUAL.md) | Restaurer sans BackupHub |
+| [docs/BRANDING-GUIDE.md](docs/BRANDING-GUIDE.md) | Produire sa propre marque |
+| [docs/NOTIFICATIONS.md](docs/NOTIFICATIONS.md) | Notifications |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Phases de développement |
 | [docs/adr/](docs/adr/) | Décisions d'architecture |
 

@@ -32,10 +32,10 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - **Second facteur obligatoire** pour tous les comptes : TOTP (RFC 6238) au minimum, passkeys/WebAuthn en option. Un compte sans 2FA configurée ne peut accéder qu'à la page d'enrôlement 2FA.
 - Passkeys (10c-1, ADR-0018) : second facteur seulement, après le mot de passe et à la place du code TOTP, jamais sans mot de passe. Ajout et suppression avec le code TOTP du moment (un faux code compte pour le verrouillage), puis fermeture des autres sessions ; état de cérémonie à usage unique, lié à l'utilisateur, 5 min ; une clé d'un autre compte, une signature ou une origine fausse est refusée et compte pour le verrouillage ; disponibles seulement en HTTPS (ou `localhost`) sur un nom d'hôte, jamais sur une adresse IP. Audit `PasskeyAdded`, `PasskeyRemoved`, `LoginSucceeded`/`LoginFailed` avec la méthode `passkey`.
 - Codes de récupération à usage unique, générés à l'activation, stockés hachés.
-- Verrouillage progressif après échecs (Identity lockout) et limitation de débit sur `/api/v1/auth/*`.
+- Verrouillage temporaire du compte après des échecs répétés (Identity lockout : 5 échecs, 15 minutes par défaut, configurables) et limitation de débit sur `/api/v1/auth/*`.
 - Cookie de session : `HttpOnly`, `Secure`, `SameSite=Strict`, durée glissante courte (ex. 8 h), invalidation à la déconnexion et au changement de mot de passe/2FA. Le flag `Secure` n'est retiré **que** si le mode HTTP pur est explicitement activé (S18).
 - Protection CSRF sur toutes les requêtes mutantes (anti-forgery token).
-- Pas d'inscription publique : premier compte créé par commande CLI ou assistant de première installation protégé par un jeton d'initialisation affiché dans les logs au premier démarrage.
+- Pas d'inscription publique : premier compte créé par l'assistant de première installation, protégé par un jeton d'initialisation affiché dans les logs au premier démarrage.
 - Rôles v1 : `Admin` (tout) et `Viewer` (lecture seule). Contrôle d'autorisation côté serveur sur chaque endpoint.
 - Gestion des comptes (10c-2) : un administrateur crée un compte par un **lien d'activation** (32 octets aléatoires, seule leur empreinte SHA-256 est stockée, affiché une fois, à usage unique, 48 h par défaut) ; la personne choisit elle-même son mot de passe puis enrôle sa 2FA, l'administrateur ne le connaît jamais. Le jeton voyage dans le fragment de l'adresse (`/activate#...`), jamais envoyé au serveur par le navigateur ni dans un `Referer`. Un lien inconnu, utilisé, expiré ou d'un compte désactivé reçoit la même réponse 404. Changer un rôle ferme les sessions du compte. **Désactiver** un compte ferme ses sessions et refuse toute étape de connexion (mot de passe, TOTP, code de récupération, passkey), y compris une étape en cours ; seul le bon mot de passe apprend que le compte est désactivé. **Réinitialiser la 2FA** supprime la clé TOTP, les codes de récupération, les passkeys **et le mot de passe**, ferme les sessions et produit un nouveau lien d'activation : qui ne connaît que l'ancien mot de passe ne peut pas enrôler son propre authentificateur entre-temps. Un administrateur n'agit jamais sur son propre compte par ces écrans (`409 self`), si bien que le tenant garde toujours l'administrateur actif qui agit.
 - **Ré-authentification 2FA des actions critiques** (10c-2) : un seul service serveur (`SecondFactorVerifier`) et un seul champ côté interface. Le code TOTP du moment est redemandé pour révéler le mot de passe d'un dépôt, révoquer un agent, supprimer une destination, demander la suppression de snapshots ou changer la protection, restaurer une base en écrasement, restaurer vers un autre agent, mettre à jour des agents, exporter avec les secrets, importer, ajouter ou supprimer une passkey, et pour toute action sur les comptes. Un code faux compte pour le verrouillage et chaque refus est audité (`reason` = `invalid_code` ou `locked_out`, jamais le code). Pas de fenêtre de grâce : chaque action redemande le code.
@@ -103,12 +103,12 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 - Versions de `restic` et `rclone` **épinglées** avec vérification de somme SHA-256 au téléchargement/packaging.
 - Images Docker basées sur des images officielles Microsoft, utilisateur non root pour le serveur.
-- Scan Trivy en CI, échec sur vulnérabilités critiques corrigeables.
+- Scan Trivy en CI, échec sur vulnérabilités hautes ou critiques corrigeables.
 - Dependabot (ou Renovate) activé.
 
 ### S9. Bases de données
 
-- Le serveur transmet des **paramètres**, jamais une commande : moteur (énumération), mode, hôte, port, utilisateur, noms de bases validés par expression régulière stricte (`^[A-Za-z0-9_$-]{1,64}$`, à ajuster par moteur).
+- Le serveur transmet des **paramètres**, jamais une commande : moteur (énumération), mode, hôte, port, utilisateur, noms de bases validés par expression régulière stricte (`^[A-Za-z0-9$][A-Za-z0-9_$-]{0,63}$`, avec des règles supplémentaires par moteur).
 - L'agent construit la commande depuis des modèles internes et la lance **sans shell** (`ProcessStartInfo.ArgumentList`), pour empêcher toute injection.
 - Mots de passe par variable d'environnement du sous-processus (`MYSQL_PWD`, `PGPASSWORD`, `REDISCLI_AUTH`), sur l'entrée standard de l'outil (MongoDB, 06d : ses outils ne lisent aucune variable) ou fichier temporaire `0600` supprimé dans un `finally`, jamais en argument.
 - Mode « identifiants du conteneur » : l'agent lit lui-même les variables du conteneur ; la valeur ne quitte jamais la machine et n'est jamais remontée.
@@ -170,6 +170,8 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 ### S16. Clients mobiles
 
+> Exigences cibles des phases 12 et 13 : rien n'est encore développé.
+
 - Clé privée générée dans le **Keystore Android** (StrongBox/TEE si disponible) ou la **Keychain iOS** (`kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly`), non exportable quand la plateforme le permet.
 - Mot de passe du dépôt et tokens stockés dans le même coffre, jamais dans les préférences ni en clair.
 - Le QR code d'enrôlement contient URL, jeton à usage unique et empreinte CA ; il expire avec le jeton et s'affiche une seule fois.
@@ -177,6 +179,8 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - APK signé par la clé de la marque ; mise à jour proposée uniquement si la signature correspond.
 
 ### S17. macOS
+
+> Exigences cibles de la phase 11 : rien n'est encore développé.
 
 - LaunchDaemon root ; socket IPC `0660` root:staff, identité de l'appelant vérifiée par `getpeereid`.
 - L'« Accès complet au disque » est accordé par l'utilisateur ; l'agent ne tente aucun contournement de TCC.

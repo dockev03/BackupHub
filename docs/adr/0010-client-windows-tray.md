@@ -13,7 +13,7 @@ Sous Windows, l'utilisateur veut voir l'état des sauvegardes de sa machine depu
 - Le client ne contacte **jamais** le serveur central : il interroge le service via un **named pipe** à ACL restreinte et protocole fermé.
 - Interface en **Avalonia** (MIT), une seule base de code pour la barre des tâches Windows et la barre de menus macOS (révision du 2026-12-07, ajout de macOS).
 - Transport IPC abstrait : named pipe sous Windows, socket Unix sous macOS.
-- Distribution par **MSI** WiX (Windows) et **`.pkg`** (macOS) contenant agent, client, restic et rclone.
+- Distribution par **MSI** WiX (Windows) et **`.pkg`** (macOS) contenant agent, client, restic et rclone. État à la v1.0 : seule la partie Windows est livrée, macOS est prévu en phase 11.
 
 ## Conséquences
 

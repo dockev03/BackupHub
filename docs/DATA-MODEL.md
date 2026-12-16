@@ -2,7 +2,7 @@
 
 PostgreSQL via EF Core. Identifiants en UUID v7 (triables chronologiquement). Horodatages en UTC (`timestamptz`).
 
-**Multi-tenant (ADR-0014)** : toutes les entités décrites ici appartiennent à un tenant et portent une colonne `TenantId` (uuid, non nul, indexée), y compris les entités filles, sauf mention contraire. Elle n'est pas répétée dans les tableaux. Les index uniques sont préfixés par `TenantId`. Exceptions : `Tenant` lui-même, `AuditEntry` (`TenantId` nullable pour les événements de plateforme) et les réglages d'instance (`BrandSettings`, `SmtpSettings`) qui restent globaux en v1. Deux index uniques sont globaux par nature : `EnrollmentToken.TokenHash` et `AgentCertificate.Thumbprint`, consultés avant que le tenant soit connu (le jeton ou le certificat le désignent).
+**Multi-tenant (ADR-0014)** : toutes les entités décrites ici appartiennent à un tenant et portent une colonne `TenantId` (uuid, non nul, indexée), y compris les entités filles, sauf mention contraire. Elle n'est pas répétée dans les tableaux. Les index uniques sont préfixés par `TenantId`. Exceptions : `Tenant` lui-même, `AuditEntry` (`TenantId` nullable pour les événements de plateforme) et les réglages de marque (`BrandSettings`, `BrandAsset`) qui restent globaux en v1. Trois index uniques sont globaux par nature : `EnrollmentToken.TokenHash`, `AgentCertificate.Thumbprint` et `User.ActivationTokenHash`, consultés avant que le tenant soit connu (le jeton, le certificat ou le lien le désignent).
 
 ## Diagramme
 
@@ -39,6 +39,8 @@ En v1, il n'existe que le tenant par défaut et aucune interface ne permet d'en 
 Champs Identity standards + `TenantId`, `DisplayName`, `CreatedAt`, `LastLoginAt`. E-mail et nom d'utilisateur restent uniques sur toute l'instance : un compte appartient à un seul tenant. `TwoFactorEnabled` doit être vrai pour tout accès hors enrôlement 2FA. Rôles : `Admin`, `Viewer`.
 
 Gestion des comptes (10c-2) : `DisabledAt` (compte désactivé par un administrateur, aucune connexion possible), `ActivationTokenHash` (empreinte SHA-256 hexadécimale du lien d'activation en attente, index unique, effacée à l'usage) et `ActivationExpiresAt`. Un compte sans mot de passe est « en attente d'activation » (création ou réinitialisation de la 2FA). Un seul lien actif par compte : en produire un nouveau remplace le précédent.
+
+Passkeys (10c-1, ADR-0018) : table Identity `AspNetUserPasskeys` (schéma Identity version 3). Second facteur possible à la connexion ; le TOTP reste obligatoire.
 
 ### EnrollmentToken
 
@@ -143,7 +145,7 @@ Un import de configuration (F45, ADR-0017) peut aussi le créer : il garde alors
 | Id | uuid | `run_id` généré par l'agent |
 | TenantId | uuid | filtre global (S19) |
 | JobId / AgentId | uuid | pas de clé étrangère vers le job : un job supprimé garde son historique |
-| Trigger | enum | `Scheduled`, `Manual` |
+| Trigger | enum | `Scheduled`, `Manual`, `LocalTray` (lancé depuis le client de la machine, 09a) |
 | Status | enum | `Running`, `Succeeded`, `Failed`, `Cancelled`, `Lost` |
 | StartedAt / FinishedAt | timestamptz | heure de l'agent (heure du serveur si absente ou trop en avance) |
 | LastSeenAt | timestamptz | heure serveur de la dernière nouvelle (événement, heartbeat qui nomme le run) |
@@ -152,7 +154,6 @@ Un import de configuration (F45, ADR-0017) peut aussi le créer : il garde alors
 | DataAddedBytes / TotalBytesProcessed | bigint? | run réussi |
 | DurationMs | bigint? | résumé restic, sinon écart entre début et fin |
 | ErrorMessage | text? | message de l'agent, sans secret : erreur, ou avertissement d'un run réussi ; 1 024 caractères au plus |
-| LogExcerpt | text? | dernières lignes, tronqué ; phase 05 (pas encore stocké) |
 
 Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cancelled` une seule fois ; un événement final sans début crée le run terminé. Statut `Lost` : run `Running` sans nouvelles depuis `BackupHub:Runs:LostAfter` (10 min par défaut) ; une nouvelle tardive le remet en `Running` ou le termine.
 
@@ -197,13 +198,14 @@ Transitions (04d-1, idempotentes) : `Running` -> `Succeeded`, `Failed` ou `Cance
 | `AgentUpdate` | 10 | Fait en 10b-2 (F41) : `AgentId` (clé restreinte), `PackageId` (sans clé : l'historique reste après suppression du paquet), `FromVersion`, `ToVersion`, `Status` (texte : `Pending`, `Downloading`, `Installing`, `Succeeded`, `RolledBack`, `Rejected`, `Failed`), `Reason?` (code stable, 64), `RequestedBy`, `RequestedAt`, `LastSeenAt`, `FinishedAt?`. Identifiant choisi par le serveur, repris par l'agent. Un état ne recule jamais, un état final ne change plus ; `Failed` (`timed_out`) sans nouvelles depuis `BackupHub:Updates:StaleAfter`. Filtre de tenant (S19). Le déploiement par groupe est décrit ci-dessous (10b-3) |
 | `AgentUpdateRollout` | 10 | Fait en 10b-3 (F41) : `PackageId`, `Status` (`Running`, `Completed`, `Halted`, `Cancelled`), `WaveSize` (1 à 50), `PilotFirst`, `HaltOnFailure`, `RequestedBy`, `RequestedAt`, `FinishedAt?`, `Reason?`. Filtre de tenant (S19) |
 | `AgentUpdateRolloutTarget` | 10 | Fait en 10b-3 : clé `RolloutId` + `AgentId`, `Wave` (0 = pilote), `State` (`Waiting`, `Started`, `Skipped`), `UpdateId?` (l'`AgentUpdate` créé au départ de la vague), `SkipReason?`. Une cible ignorée n'est pas un échec |
+| `EmailSettings` | 05 | Serveur SMTP, une ligne par tenant (`TenantId` est la clé) : `Host`, `Port` (587 par défaut), `Security` (`None`, `StartTls`, `SslOnConnect`), `Username?`, `PasswordProtected?` (chiffré), `FromAddress`, `FromName?`, `UpdatedAt`. Filtre de tenant (S19) |
+| `AlertThresholds` | 05 | Seuils d'alerte, une ligne par tenant (`TenantId` est la clé) : `QuotaWarningPercent?`, `LateFactor?`, `UpdatedAt` ; null = défaut du serveur. Filtre de tenant (S19) |
+| `JobEmailAlert` | 05 | Remplacée en 08a par trois `NotificationRule` du job (`OwnerJobId`) : `RunFailed` (défaut actif), `RunSucceeded` (défaut inactif), `JobLate` (défaut actif), avec les destinataires du job. `BackupJob` garde `AlertLateAfterHours?` et `LateNotifiedAt?` |
 
 L'export de configuration (F45, 10a-2) n'ajoute aucune entité : le fichier `.bhcfg` (format décrit par ADR-0017) n'est jamais conservé par le serveur. Il contient les entités de configuration ci-dessus (marque, destinations, dépôts, instances de bases, jobs, modèles, canaux, règles hors règles de job, modèles de messages, paramètres de notification, SMTP, seuils, groupes et étiquettes), jamais la CA, les comptes, les agents ni l'historique.
 
-| `SmtpSettings` | 05 | Hôte, port, mode TLS (aucun, STARTTLS, TLS implicite), utilisateur, mot de passe chiffré, expéditeur, nom affiché (marque) |
-| `JobEmailAlert` | 05 | Remplacée en 08a par trois `NotificationRule` du job (`OwnerJobId`) : `RunFailed` (défaut actif), `RunSucceeded` (défaut inactif), `JobLate` (défaut actif), avec les destinataires du job. `BackupJob` garde `AlertLateAfterHours?` et `LateNotifiedAt?` |
-| `MobileState` | 12 | Dernier état remonté par un mobile : batterie, charge, réseau, préférences locales |
+### Prévu après la v1.0 (phases 11 à 13, rien n'existe dans le code)
 
-`Agent` gagne `Platform` (`Linux`, `Windows`, `MacOS`, `Android`, `IOS`) et `Kind` (`Connected` pour les agents à flux permanent, `Mobile` pour les agents à synchronisation par réveils).
-
-`JobRun.Trigger` : ajouter `LocalTray`, `RestoreTest`, `IntegrityCheck`, `MobileOpportunistic`.
+- `MobileState` (phase 12) : dernier état remonté par un mobile (batterie, charge, réseau, préférences locales).
+- `Agent` gagnera `Platform` (`Linux`, `Windows`, `MacOS`, `Android`, `IOS`) et `Kind` (`Connected` pour les agents à flux permanent, `Mobile` pour les agents à synchronisation par réveils).
+- `JobRun.Trigger` gagnera `MobileOpportunistic`. Les vérifications d'intégrité et les tests de restauration ont leurs propres entités et n'y figurent pas.

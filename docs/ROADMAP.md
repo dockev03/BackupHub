@@ -4,8 +4,8 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 
 | Phase | Objectif | Fonctionnalités | Spécification | Statut |
 |---|---|---|---|---|
-| 00 | Fondations : solution, CI, spike gRPC mTLS, socle marque et i18n | W01, W02, F46 | [PHASE-00](phases/PHASE-00-FONDATIONS.md) | Terminée (PR de test à ouvrir) |
-| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | Terminée (tag `v0.1.0` à poser après fusion et CI verte) |
+| 00 | Fondations : solution, CI, spike gRPC mTLS, socle marque et i18n | W01, W02, F46 | [PHASE-00](phases/PHASE-00-FONDATIONS.md) | Terminée |
+| 01 | Authentification 2FA, accès direct IP:port, assistant de premier démarrage, squelette UI | W01, W06, NET1 | [PHASE-01](phases/PHASE-01-AUTH-UI.md) | Terminée |
 | 02 | Agents : enrôlement, mTLS, connexion, groupes, agent rebrandable multi-arch | W04, W05, F44 | [PHASE-02](phases/PHASE-02-AGENTS.md) | Terminée (`v0.2.0`) |
 | 03 | Navigateur de fichiers distant | | [PHASE-03](phases/PHASE-03-NAVIGATEUR.md) | Terminée (`v0.3.0`) |
 | 04 | Destination Google Drive, sauvegarde manuelle de fichiers, bande passante | F12 | [PHASE-04](phases/PHASE-04-SAUVEGARDE.md) | Terminée (`v0.4.0`) |
@@ -13,8 +13,8 @@ Chaque phase est livrable, testable et se termine par un build vert. Ne pas comm
 | 06 | Bases de données et intégration Docker | F01, F02, F22, F03, F04, F05 | [PHASE-06](phases/PHASE-06-BASES-DE-DONNEES.md) | Terminée (`v0.6.0`) |
 | 07 | Restauration, snapshots, intégrité, protection | F20, F21, F24, F25, F26, F23 | [PHASE-07](phases/PHASE-07-RESTAURATION-INTEGRITE.md) | Terminée (`v0.7.0`) |
 | 08 | Notifications, rapports, anomalies | F30, F31, F33, F35, W03 | [PHASE-08](phases/PHASE-08-NOTIFICATIONS.md) | Terminée (`v0.8.0`) |
-| 09 | Client Windows de barre des tâches et MSI | WIN | [PHASE-09](phases/PHASE-09-CLIENT-WINDOWS.md) | À faire |
-| 10 | Administration avancée, mises à jour signées, durcissement, release | F40, F41, F45 | [PHASE-10](phases/PHASE-10-ADMIN-RELEASE.md) | À faire |
+| 09 | Client Windows de barre des tâches et MSI | WIN | [PHASE-09](phases/PHASE-09-CLIENT-WINDOWS.md) | Terminée (`v0.9.0`) ; vérifications manuelles sur Windows 11 à faire |
+| 10 | Administration avancée, mises à jour signées, durcissement, release | F40, F41, F45 | [PHASE-10](phases/PHASE-10-ADMIN-RELEASE.md) | En cours (10d-2 : vérifications réelles, puis `v1.0.0`) |
 | 11 | Agent macOS et client de barre de menus | MAC | [PHASE-11](phases/PHASE-11-MACOS.md) | À faire |
 | 12 | Application Android | AND | [PHASE-12](phases/PHASE-12-ANDROID.md) | À faire |
 | 13 | Application iOS | IOS | [PHASE-13](phases/PHASE-13-IOS.md) | À faire |
@@ -82,15 +82,15 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 09c | Installeur WiX, signature Authenticode, commande `msiexec` dans l'assistant | M | Fait |
 | 10a-1 | Modèles de jobs (F40) : `JobTemplate`, 4 modèles fournis, API, application à des agents ou à un groupe (tout ou rien) | M | Fait |
 | 10a-2 | Export/import chiffré de la configuration (F45) : Argon2id + AES-GCM, aperçu des différences, fusion ou remplacement | M | Fait |
-| 10a-3 | Front : modèles, page Administration > Configuration ; E2E | M | Fait (E2E écrit, à exécuter en CI) |
+| 10a-3 | Front : modèles, page Administration > Configuration ; E2E | M | Fait |
 | 10b-1 | Signature des paquets d'agent (Ed25519), clé publique à la construction, vérificateur dans l'agent | M | Fait |
 | 10b-2 | Commande `UpdateAgent` : téléchargement, vérification, remplacement, redémarrage, retour arrière | L | Fait |
 | 10b-3 | Déploiement par agent ou par groupe, progressif, avec état ; front ; E2E | M | Fait |
 | 10c-1 | Passkeys (WebAuthn) comme second facteur | M | Fait |
 | 10c-2 | Gestion des utilisateurs (rôles, désactivation, réinitialisation 2FA) et ré-authentification 2FA regroupée | M | Fait |
 | 10c-3 | Durcissement : tests d'autorisation de tous les endpoints, `/security-review`, Trivy, dépendances | M | Fait |
-| 10d-1 | Release : image multi-arch, binaires signés, sommes SHA-256, notes de version, workflow par marque | M | Fait (répétition `v1.0.0-rc.1` à valider) |
-| 10d-2 | Documentation (`OPERATIONS.md`, `RESTORE-MANUAL.md`, `BRANDING-GUIDE.md`), exercices de reprise, `v1.0.0` | M | À faire |
+| 10d-1 | Release : image multi-arch, binaires signés, sommes SHA-256, notes de version, workflow par marque | M | Fait (préversion `v1.0.0-rc.1` à publier, voir 10d-2) |
+| 10d-2 | Documentation (`OPERATIONS.md`, `RESTORE-MANUAL.md`, `BRANDING-GUIDE.md`), exercices de reprise, `v1.0.0` | M | Guides, marque de démonstration et exercices locaux faits ; reste la préversion, les vérifications réelles (Google Drive, Windows 11, Raspberry Pi) et `v1.0.0` |
 
 Les phases 11 à 13 seront découpées de la même façon au moment de les aborder.
 

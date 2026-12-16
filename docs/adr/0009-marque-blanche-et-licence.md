@@ -16,7 +16,7 @@ L'outil doit pouvoir être installé n'importe où, sous la marque de celui qui 
 
 ## Conséquences
 
-- Modèle de données sans notion d'organisation : plus simple, mais l'ajout du multi-tenant plus tard demandera une migration (ajout d'un `TenantId` sur les entités racines).
+- Modèle de données sans notion d'organisation : plus simple, mais l'ajout du multi-tenant plus tard demandera une migration (ajout d'un `TenantId` sur les entités racines). **Amendé par ADR-0014** : `TenantId` est présent dès la v1, seule la gestion des tenants reste à exposer.
 - Pour garder cette porte ouverte : pas d'état global implicite, accès aux données centralisé via les repositories de la couche Infrastructure.
 - MIT permet à un tiers d'en faire un produit fermé ; choix assumé.
 - Restic (BSD-2) et rclone (MIT) sont redistribuables avec les binaires.
