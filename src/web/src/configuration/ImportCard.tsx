@@ -6,8 +6,8 @@ import { useAgents } from '@/agents/agentsApi'
 import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
 import { Card, CardHeader } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { codeOf, isCodeComplete } from '@/maintenance/totpCode'
-import { TotpField } from '@/maintenance/TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Field, FormMessage, inputClass } from '@/pages/auth/fields'
 import {
   configurationErrorKey,
@@ -383,7 +383,7 @@ export function ImportCard() {
               )}
             </div>
           )}
-          <TotpField
+          <ReauthCodeField
             value={code}
             onChange={setCode}
             invalid={submitted && codeMissing}

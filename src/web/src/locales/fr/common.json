@@ -227,7 +227,8 @@
     },
     "email": "E-mail (alertes)",
     "notifications": "Notifications",
-    "updates": "Mises à jour des agents"
+    "updates": "Mises à jour des agents",
+    "users": "Utilisateurs et rôles"
   },
   "auth": {
     "loading": "Chargement…",
@@ -275,7 +276,8 @@
       "invalidCode": "Code incorrect, ou la connexion a expiré. Revenez à la connexion si le problème persiste.",
       "locked": "Compte temporairement verrouillé. Réessayez plus tard.",
       "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
-      "generic": "Une erreur est survenue. Réessayez."
+      "generic": "Une erreur est survenue. Réessayez.",
+      "disabled": "Ce compte est désactivé. Adressez-vous à un administrateur."
     },
     "codes": {
       "help": "Voici vos codes de récupération. Chacun remplace le code de l’application, une seule fois, si vous perdez votre appareil.",
@@ -488,7 +490,14 @@
       "AgentUpdateRolloutFinished": "Déploiement de mise à jour terminé",
       "AgentUpdateRolloutCancelled": "Déploiement de mise à jour annulé",
       "PasskeyAdded": "Passkey ajoutée",
-      "PasskeyRemoved": "Passkey supprimée"
+      "PasskeyRemoved": "Passkey supprimée",
+      "UserInvited": "Compte invité",
+      "UserActivated": "Compte activé",
+      "UserActivationRenewed": "Nouveau lien d’activation",
+      "UserRoleChanged": "Rôle modifié",
+      "UserDisabled": "Compte désactivé",
+      "UserEnabled": "Compte réactivé",
+      "UserTwoFactorReset": "Double authentification réinitialisée"
     },
     "total_one": "{{count}} événement"
   },
@@ -1843,9 +1852,7 @@
       "Lost": "Perdue"
     },
     "code": {
-      "label": "Code de l’application d’authentification",
-      "help": "Code à 6 chiffres actuel : il est redemandé pour chaque suppression et chaque changement de protection.",
-      "required": "Saisissez le code à 6 chiffres de votre application d’authentification."
+      "help": "Code à 6 chiffres actuel : il est redemandé pour chaque suppression et chaque changement de protection."
     },
     "errors": {
       "repository_not_initialized": "Le dépôt n’existe pas encore : lancez d’abord une sauvegarde.",
@@ -2733,6 +2740,113 @@
       "rejected": "La passkey n’a pas pu être vérifiée, ou la connexion a expiré. Revenez à la connexion si le problème persiste.",
       "tooMany": "Trop de tentatives. Patientez un instant avant de réessayer.",
       "generic": "Une erreur est survenue. Réessayez."
+    }
+  },
+  "reauth": {
+    "label": "Code de l’application d’authentification",
+    "help": "Code à 6 chiffres actuel : il est redemandé pour chaque action critique.",
+    "required": "Saisissez le code à 6 chiffres de votre application d’authentification.",
+    "errors": {
+      "invalid_code": "Code incorrect. Après plusieurs erreurs, le compte est verrouillé quelques minutes.",
+      "locked_out": "Trop de codes incorrects : le compte est verrouillé. Réessayez plus tard."
+    }
+  },
+  "activation": {
+    "title": "Activer votre compte",
+    "loading": "Vérification du lien…",
+    "intro": "Bienvenue {{name}}. Choisissez votre mot de passe ; vous configurerez ensuite votre application d’authentification.",
+    "password": "Mot de passe",
+    "confirm": "Confirmer le mot de passe",
+    "help": "Au moins 12 caractères. Une phrase de plusieurs mots est plus sûre et plus facile à retenir.",
+    "mismatch": "Les deux mots de passe ne correspondent pas.",
+    "submit": "Choisir ce mot de passe",
+    "invalid": "Ce lien d’activation est invalide, déjà utilisé ou expiré. Demandez-en un nouveau à un administrateur.",
+    "toLogin": "Aller à la connexion"
+  },
+  "users": {
+    "title": "Utilisateurs",
+    "intro": "Comptes de cette instance. Un administrateur invite un compte par un lien d’activation : la personne choisit son mot de passe puis configure sa double authentification. Chaque changement redemande votre code et est journalisé.",
+    "loading": "Chargement des comptes…",
+    "loadError": "Impossible de charger les comptes.",
+    "list": "Comptes",
+    "self": "(vous)",
+    "lastLogin": "Dernière connexion : {{date}}",
+    "neverSignedIn": "Jamais connecté",
+    "linkExpires": "Lien d’activation valable jusqu’au {{date}}",
+    "noSecondFactor": "double authentification à configurer",
+    "actionsOf": "Actions sur {{name}}",
+    "cancel": "Annuler",
+    "roles": {
+      "Admin": "Administrateur",
+      "Viewer": "Lecteur"
+    },
+    "roleHelp": {
+      "Admin": "Tous les droits : agents, jobs, restaurations, comptes et configuration.",
+      "Viewer": "Lecture seule : consulte tout, ne modifie rien."
+    },
+    "status": {
+      "active": "Actif",
+      "pending": "En attente d’activation",
+      "disabled": "Désactivé"
+    },
+    "fields": {
+      "userName": "Identifiant de connexion",
+      "displayName": "Nom affiché (facultatif)",
+      "role": "Rôle"
+    },
+    "invite": {
+      "open": "Inviter un utilisateur",
+      "title": "Inviter un utilisateur",
+      "help": "Un lien d’activation vous sera affiché une seule fois. Transmettez-le à la personne par le moyen de votre choix.",
+      "submit": "Créer le lien d’activation"
+    },
+    "actions": {
+      "role": "Changer le rôle",
+      "activation": "Nouveau lien",
+      "reset-2fa": "Réinitialiser la 2FA",
+      "disable": "Désactiver",
+      "enable": "Réactiver"
+    },
+    "dialogs": {
+      "role": {
+        "title": "Rôle de {{name}}",
+        "body": "Le nouveau rôle s’applique à la prochaine connexion : les sessions ouvertes de {{name}} sont fermées.",
+        "confirm": "Changer le rôle"
+      },
+      "disable": {
+        "title": "Désactiver {{name}}",
+        "body": "{{name}} ne pourra plus se connecter et ses sessions ouvertes sont fermées immédiatement. Le compte et son historique sont conservés.",
+        "confirm": "Désactiver le compte"
+      },
+      "enable": {
+        "title": "Réactiver {{name}}",
+        "body": "{{name}} pourra de nouveau se connecter avec son mot de passe et sa double authentification.",
+        "confirm": "Réactiver le compte"
+      },
+      "reset-2fa": {
+        "title": "Réinitialiser la double authentification de {{name}}",
+        "body": "L’application d’authentification, les codes de récupération, les passkeys et le mot de passe de {{name}} sont supprimés, ses sessions fermées. Un nouveau lien d’activation lui permettra de tout configurer à nouveau.",
+        "confirm": "Réinitialiser"
+      },
+      "activation": {
+        "title": "Nouveau lien pour {{name}}",
+        "body": "Le lien précédent ne fonctionnera plus.",
+        "confirm": "Créer un nouveau lien"
+      }
+    },
+    "link": {
+      "title": "Lien d’activation de {{name}}",
+      "help": "Ce lien n’est affiché qu’une fois. Transmettez-le à la personne : il lui permet de choisir son mot de passe.",
+      "expires": "Valable jusqu’au {{date}}, utilisable une seule fois.",
+      "copy": "Copier le lien",
+      "copied": "Lien copié",
+      "copyFailed": "Copie impossible : sélectionnez le lien et copiez-le à la main.",
+      "done": "Terminé"
+    },
+    "errors": {
+      "userName": "Saisissez un identifiant.",
+      "self": "Vous ne pouvez pas modifier votre propre compte ici.",
+      "generic": "L’opération a échoué. Réessayez."
     }
   }
 }

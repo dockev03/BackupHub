@@ -2,7 +2,9 @@ import { useId, useState, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
 import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Dialog } from '@/components/ui/dialog'
+import { codeOf, isCodeComplete, reauthFailureOf } from '@/lib/totpCode'
 import { Field, FormMessage } from '@/pages/auth/fields'
 import { limits } from './destinationRules'
 import { useDeleteDestination, useUpdateDestination, type Destination } from './destinationsApi'
@@ -84,30 +86,49 @@ export function RenameDialog({ destination, onClose }: { destination: Destinatio
 }
 
 /**
- * Confirms the deletion. The server does not yet refuse a destination that a job uses (jobs arrive in 04b), so the
- * warning is the only guard for now.
+ * Confirms the deletion. The server refuses a destination that a job uses; losing a destination loses the server's
+ * access to its backups, so the administrator gives their current TOTP code again (10c-2).
  */
 export function DeleteDialog({ destination, onClose }: { destination: Destination; onClose: () => void }) {
   const { t } = useTranslation()
   const remove = useDeleteDestination()
+  const [code, setCode] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const failure = reauthFailureOf(remove.error)
+
+  function onSubmit(event: SyntheticEvent) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (!isCodeComplete(code)) return
+    remove.mutate(
+      { id: destination.id, code: codeOf(code) },
+      {
+        onSuccess: onClose,
+        // A code is never kept for another try.
+        onSettled: () => {
+          setCode('')
+          setSubmitted(false)
+        },
+      },
+    )
+  }
+
   return (
     <Dialog
       title={t('destinations.delete.title', { name: destination.name })}
       onClose={onClose}
       busy={remove.isPending}
     >
-      <div className="flex flex-col gap-4">
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <p className="text-sm">{t('destinations.delete.body')}</p>
-        {remove.isError && <FormMessage tone="error">{t('destinations.errors.generic')}</FormMessage>}
+        <ReauthCodeField value={code} onChange={setCode} invalid={submitted && !isCodeComplete(code)} />
+        {remove.isError && (
+          <FormMessage tone="error">
+            {failure === null ? t('destinations.errors.generic') : t(`reauth.errors.${failure}`)}
+          </FormMessage>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={dangerButtonClass}
-            disabled={remove.isPending}
-            onClick={() => {
-              remove.mutate(destination.id, { onSuccess: onClose })
-            }}
-          >
+          <button type="submit" className={dangerButtonClass} disabled={remove.isPending}>
             {t('destinations.delete.confirm')}
           </button>
           <button
@@ -119,7 +140,7 @@ export function DeleteDialog({ destination, onClose }: { destination: Destinatio
             {t('destinations.cancel')}
           </button>
         </div>
-      </div>
+      </form>
     </Dialog>
   )
 }

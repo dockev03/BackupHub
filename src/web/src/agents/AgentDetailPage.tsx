@@ -1,9 +1,10 @@
 import { ArrowLeft, Pencil } from 'lucide-react'
-import { useId, useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { ApiError } from '@/api/client'
 import { useMe } from '@/auth/session'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Dialog } from '@/components/ui/dialog'
 import { Tabs } from '@/components/ui/tabs'
 import { DockerTab } from '@/docker/DockerTab'
@@ -11,6 +12,7 @@ import { FilesTab, pathParam } from '@/files/FilesTab'
 import { pathStyle } from '@/files/paths'
 import { useSelection } from '@/files/selection/useSelection'
 import { formatRelative } from '@/lib/relativeTime'
+import { codeOf, isCodeComplete, reauthFailureOf } from '@/lib/totpCode'
 import {
   useAgent,
   useAgentLabels,
@@ -316,32 +318,52 @@ function RenameForm({ agentId, current, onDone }: { agentId: string; current: st
   )
 }
 
+/** Revocation is final for the machine: the administrator gives their current TOTP code again (10c-2). */
 function RevokeDialog({ agentId, name, onClose }: { agentId: string; name: string; onClose: () => void }) {
   const { t } = useTranslation()
   const revoke = useRevokeAgent(agentId)
+  const [code, setCode] = useState('')
+  const [submitted, setSubmitted] = useState(false)
+  const failure = reauthFailureOf(revoke.error)
+
+  function onSubmit(event: SyntheticEvent) {
+    event.preventDefault()
+    setSubmitted(true)
+    if (!isCodeComplete(code)) return
+    revoke.mutate(codeOf(code), {
+      onSuccess: onClose,
+      // A code is never kept for another try.
+      onSettled: () => {
+        setCode('')
+        setSubmitted(false)
+      },
+    })
+  }
+
   return (
     <Dialog title={t('agents.detail.revokeTitle')} onClose={onClose} busy={revoke.isPending}>
-      <p className="text-sm">{t('agents.detail.revokeWarning', { name })}</p>
-      {revoke.isError && (
-        <p role="alert" className="text-danger mt-3 text-sm">
-          {t('agents.detail.revokeFailed')}
-        </p>
-      )}
-      <div className="mt-5 flex justify-end gap-2">
-        <button type="button" className={secondaryButtonClass} onClick={onClose} disabled={revoke.isPending}>
-          {t('agents.detail.cancel')}
-        </button>
-        <button
-          type="button"
-          className={dangerButtonClass}
-          disabled={revoke.isPending}
-          onClick={() => {
-            revoke.mutate(undefined, { onSuccess: onClose })
-          }}
-        >
-          {t('agents.detail.revokeConfirm')}
-        </button>
-      </div>
+      <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
+        <p className="text-sm">{t('agents.detail.revokeWarning', { name })}</p>
+        <ReauthCodeField value={code} onChange={setCode} invalid={submitted && !isCodeComplete(code)} />
+        {revoke.isError && (
+          <p role="alert" className="text-danger text-sm">
+            {failure === null ? t('agents.detail.revokeFailed') : t(`reauth.errors.${failure}`)}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            className={secondaryButtonClass}
+            onClick={onClose}
+            disabled={revoke.isPending}
+          >
+            {t('agents.detail.cancel')}
+          </button>
+          <button type="submit" className={dangerButtonClass} disabled={revoke.isPending}>
+            {t('agents.detail.revokeConfirm')}
+          </button>
+        </div>
+      </form>
     </Dialog>
   )
 }

@@ -91,6 +91,7 @@ Le flux OAuth intégré de Google exige que `BACKUPHUB_PUBLIC_URL` soit en **HTT
 | | `BackupHub__Auth__RateLimitWindow` | `00:01:00` | Fenêtre du rate limiting |
 | | `BackupHub__Auth__Passkeys__ServerDomain` | (vide) | Domaine auquel les passkeys sont liées (ex. `backup.example.com`) ; vide : le nom d'hôte de chaque requête. Jamais une IP : les navigateurs refusent les passkeys sur une adresse IP (ADR-0018) |
 | | `BackupHub__Auth__PasswordMinLength` | `12` | Longueur minimale des mots de passe (aucune règle de composition, NIST SP 800-63B) |
+| | `BackupHub__Auth__ActivationLinkLifetime` | `2.00:00:00` | Validité d'un lien d'activation (création d'un compte, réinitialisation de la 2FA), de 1 h à 14 jours |
 
 Le conteneur n'a ni shell ni `curl` : son healthcheck lance le serveur en mode `--health-probe`, qui appelle `/health/live` en épinglant le certificat du serveur. `/health/ready` vérifie en plus la base.
 

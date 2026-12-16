@@ -362,8 +362,11 @@ internal static class PasskeyEndpoints
         ITenantScope tenantScope,
         CancellationToken cancellationToken) =>
         await AuthEndpoints.EnterTwoFactorTenantAsync(context, directory, tenantScope, cancellationToken)
-            ? await signInManager.GetTwoFactorAuthenticationUserAsync()
-            : null;
+            && await signInManager.GetTwoFactorAuthenticationUserAsync() is { } user
+            // An account disabled since its password step goes no further (10c-2).
+            && await signInManager.CanSignInAsync(user)
+                ? user
+                : null;
 
     /// <summary>The current TOTP code; a wrong code counts towards the lockout (S1). Null when accepted.</summary>
     private static async Task<(IResult Result, string Reason)?> CheckCodeAsync(UserManager<ApplicationUser> userManager, ApplicationUser user, string? code)
@@ -373,21 +376,9 @@ internal static class PasskeyEndpoints
             return (Problem(StatusCodes.Status400BadRequest, "code_required", "The current authenticator code is required."), "code_required");
         }
 
-        if (await userManager.IsLockedOutAsync(user))
-        {
-            return (Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later."), "locked_out");
-        }
-
-        var valid = user.TwoFactorEnabled
-            && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, AuthEndpoints.NormalizeTotp(code));
-        if (!valid)
-        {
-            await userManager.AccessFailedAsync(user);
-            return (Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code."), "invalid_code");
-        }
-
-        await userManager.ResetAccessFailedCountAsync(user);
-        return null;
+        return await new SecondFactorVerifier(userManager).CheckAsync(user, AuthEndpoints.NormalizeTotp(code)) is { } reason
+            ? (SecondFactorVerifier.Rejection(reason), reason)
+            : null;
     }
 
     /// <summary>A second-factor change ends every other session of the account (S1); this one is kept.</summary>

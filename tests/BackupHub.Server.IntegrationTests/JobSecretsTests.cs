@@ -118,7 +118,7 @@ public sealed class JobSecretsTests(PostgresFixture postgres)
         using var agent = await AgentAsync(factory);
         var destination = await DestinationAsync(admin);
         var jobId = (await JobAsync(admin, agent.AgentId, destination)).GetProperty("job").GetProperty("id").GetGuid();
-        (await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke")).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
+        (await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() })).StatusCode.Should().Be(System.Net.HttpStatusCode.NoContent);
         using var client = agent.Connect(factory);
 
         (await RefusalAsync(() => SecretsAsync(client, jobId))).Should().Be(StatusCode.Unauthenticated);

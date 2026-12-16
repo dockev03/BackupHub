@@ -182,7 +182,7 @@ public sealed class FileRestoreTests(PostgresFixture postgres)
         }
 
         // The machine of the job is lost: its agent is revoked, its repository stays readable from another agent.
-        using (var revoke = await setup.Admin.PostAsync($"/api/v1/agents/{setup.Agent.AgentId}/revoke"))
+        using (var revoke = await setup.Admin.PostAsync($"/api/v1/agents/{setup.Agent.AgentId}/revoke", new { code = setup.Admin.Code() }))
         {
             revoke.IsSuccessStatusCode.Should().BeTrue();
         }
@@ -230,7 +230,7 @@ public sealed class FileRestoreTests(PostgresFixture postgres)
         await using var setup = await ArrangeAsync(postgres);
         await using var agent = await FakeAgent.ConnectAsync(setup.Factory, setup.Agent);
         using var revoked = await AgentAsync(setup.Factory, hostname: "ancien");
-        (await setup.Admin.PostAsync($"/api/v1/agents/{revoked.AgentId}/revoke")).IsSuccessStatusCode.Should().BeTrue();
+        (await setup.Admin.PostAsync($"/api/v1/agents/{revoked.AgentId}/revoke", new { code = setup.Admin.Code() })).IsSuccessStatusCode.Should().BeTrue();
         var code = Totp.Code(setup.User.AuthenticatorKey!);
 
         async Task Expect(string url, object body, HttpStatusCode status, string? errorCode)

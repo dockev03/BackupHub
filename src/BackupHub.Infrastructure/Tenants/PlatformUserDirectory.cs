@@ -27,6 +27,15 @@ internal sealed class PlatformUserDirectory(BackupHubDbContext db, ILookupNormal
             .Select(u => (Guid?)u.TenantId)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<Guid?> ResolveTenantByActivationTokenHashAsync(string tokenHash, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(tokenHash);
+        return await db.Users.IgnoreQueryFilters().AsNoTracking()
+            .Where(u => u.ActivationTokenHash == tokenHash)
+            .Select(u => (Guid?)u.TenantId)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     public Task<bool> AnyUserAsync(CancellationToken cancellationToken) =>
         db.Users.IgnoreQueryFilters().AsNoTracking().AnyAsync(cancellationToken);
 }

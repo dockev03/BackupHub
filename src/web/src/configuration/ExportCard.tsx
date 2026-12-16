@@ -3,8 +3,8 @@ import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { primaryButtonClass } from '@/agents/controls'
 import { Card, CardHeader } from '@/components/ui/card'
-import { codeOf, isCodeComplete } from '@/maintenance/totpCode'
-import { TotpField } from '@/maintenance/TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Field, FormMessage } from '@/pages/auth/fields'
 import {
   configurationErrorKey,
@@ -127,7 +127,7 @@ export function ExportCard() {
               <TriangleAlert aria-hidden className="text-warning mt-0.5 size-4 shrink-0" />
               {t('configuration.export.secretsWarning')}
             </p>
-            <TotpField
+            <ReauthCodeField
               value={code}
               onChange={setCode}
               invalid={submitted && codeMissing}

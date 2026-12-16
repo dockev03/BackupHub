@@ -154,6 +154,8 @@ public sealed class BackupHubDbContext(DbContextOptions<BackupHubDbContext> opti
             // User names and e-mails stay unique across the instance (ADR-0014): Identity's own indexes are kept.
             user.HasOne<Tenant>().WithMany().HasForeignKey(u => u.TenantId).OnDelete(DeleteBehavior.Restrict);
             user.HasIndex(u => u.TenantId);
+            user.Property(u => u.ActivationTokenHash).HasMaxLength(ApplicationUser.ActivationTokenHashLength).IsFixedLength();
+            user.HasIndex(u => u.ActivationTokenHash).IsUnique();
             user.HasQueryFilter(u => u.TenantId == CurrentTenantId);
         });
 

@@ -55,6 +55,7 @@ internal static class DatabaseRestoreEndpoints
         RestoreDatabaseApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         IDatabaseRestores restores,
         IAgentCommands commands,
         ITenantContext tenant,
@@ -83,8 +84,8 @@ internal static class DatabaseRestoreEndpoints
                 errors["confirmDatabase"] = ["Type the name of the database to overwrite."];
             }
 
-            var code = request?.Code?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
-            if (string.IsNullOrEmpty(code) || code.Length > 16)
+            var code = SecondFactorVerifier.Normalize(request?.Code);
+            if (code is null)
             {
                 errors["code"] = ["The authenticator code is required to overwrite a database."];
             }
@@ -94,23 +95,11 @@ internal static class DatabaseRestoreEndpoints
                 return Results.ValidationProblem(errors);
             }
 
-            if (await userManager.IsLockedOutAsync(user))
+            if (await verifier.CheckAsync(user, code!) is { } reason)
             {
-                await AuditRefusalAsync(audit, user.Id, id, input, "locked_out");
-                return Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later.");
+                await AuditRefusalAsync(audit, user.Id, id, input, reason);
+                return SecondFactorVerifier.Rejection(reason);
             }
-
-            var valid = user.TwoFactorEnabled
-                && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, code!);
-            if (!valid)
-            {
-                // Counted like a failed sign-in: guessing codes here locks the account as the login page would (S1).
-                await userManager.AccessFailedAsync(user);
-                await AuditRefusalAsync(audit, user.Id, id, input, "invalid_code");
-                return Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code.");
-            }
-
-            await userManager.ResetAccessFailedCountAsync(user);
         }
 
         var prepared = await restores.PrepareAsync(id, input, user.Id, cancellationToken);

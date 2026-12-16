@@ -31,6 +31,9 @@ public interface IPlatformUserDirectory
     /// <summary>Tenant of the account with this id, or null.</summary>
     Task<Guid?> ResolveTenantByUserIdAsync(Guid userId, CancellationToken cancellationToken);
 
+    /// <summary>Tenant of the account whose pending activation link has this hash, or null (10c-2).</summary>
+    Task<Guid?> ResolveTenantByActivationTokenHashAsync(string tokenHash, CancellationToken cancellationToken);
+
     /// <summary>True once any account exists, in any tenant.</summary>
     Task<bool> AnyUserAsync(CancellationToken cancellationToken);
 }

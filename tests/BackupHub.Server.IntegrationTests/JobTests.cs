@@ -219,7 +219,7 @@ public sealed class JobTests(PostgresFixture postgres)
             (await CodeOf(notConnected)).Should().Be("destination_not_connected");
         }
 
-        (await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() })).StatusCode.Should().Be(HttpStatusCode.NoContent);
         using var revoked = await PostJobAsync(admin, agent.AgentId, connected);
         revoked.StatusCode.Should().Be(HttpStatusCode.Conflict);
         (await CodeOf(revoked)).Should().Be("agent_revoked");
@@ -323,14 +323,14 @@ public sealed class JobTests(PostgresFixture postgres)
         var id = (await JobAsync(admin, agent.AgentId, destination)).GetProperty("job").GetProperty("id").GetGuid();
         var path = $"/api/v1/destinations/{destination}";
 
-        using (var inUse = await admin.SendAsync(HttpMethod.Delete, path))
+        using (var inUse = await admin.PostAsync($"{path}/delete", new { code = admin.Code() }))
         {
             inUse.StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await CodeOf(inUse)).Should().Be("destination_in_use");
         }
 
         (await admin.SendAsync(HttpMethod.Delete, $"/api/v1/jobs/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
-        using (var holding = await admin.SendAsync(HttpMethod.Delete, path))
+        using (var holding = await admin.PostAsync($"{path}/delete", new { code = admin.Code() }))
         {
             holding.StatusCode.Should().Be(HttpStatusCode.Conflict);
             (await CodeOf(holding)).Should().Be("destination_has_repositories");
@@ -349,7 +349,7 @@ public sealed class JobTests(PostgresFixture postgres)
 
         // An unused destination is still deleted.
         var unused = await DestinationAsync(admin, name: "Libre");
-        (await admin.SendAsync(HttpMethod.Delete, $"/api/v1/destinations/{unused}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await admin.PostAsync($"/api/v1/destinations/{unused}/delete", new { code = admin.Code() })).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
     [Fact]

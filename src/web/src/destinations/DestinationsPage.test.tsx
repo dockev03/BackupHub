@@ -350,23 +350,36 @@ describe('Destinations page', () => {
       expect(screen.getByRole('dialog')).toBeInTheDocument()
     })
 
-    it('deletes only after a confirmation', async () => {
+    it('deletes only after a confirmation and the current code', async () => {
       const calls = installAgentsApi(seeded())
       const user = userEvent.setup()
       renderApp('/destinations')
+      const deletions = () => callsTo(calls, 'POST', '/api/v1/destinations/d2/delete')
       await user.click(await screen.findByRole('button', { name: 'Supprimer la destination Drive secours' }))
       const dialog = await screen.findByRole('dialog')
-      expect(callsTo(calls, 'DELETE', '/api/v1/destinations/d2')).toHaveLength(0)
+      expect(deletions()).toHaveLength(0)
 
       await user.click(within(dialog).getByRole('button', { name: 'Annuler' }))
-      expect(callsTo(calls, 'DELETE', '/api/v1/destinations/d2')).toHaveLength(0)
+      expect(deletions()).toHaveLength(0)
 
       await user.click(screen.getByRole('button', { name: 'Supprimer la destination Drive secours' }))
-      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Supprimer' }))
+      const confirm = within(await screen.findByRole('dialog'))
+      // No code: nothing is sent.
+      await user.click(confirm.getByRole('button', { name: 'Supprimer' }))
+      expect(confirm.getByText(/Saisissez le code à 6 chiffres/)).toBeInTheDocument()
+      expect(deletions()).toHaveLength(0)
+
+      // A wrong code is refused by the server and said so.
+      await user.type(confirm.getByLabelText('Code de l’application d’authentification'), '000000')
+      await user.click(confirm.getByRole('button', { name: 'Supprimer' }))
+      expect(await confirm.findByText(/Code incorrect/)).toBeInTheDocument()
+
+      await user.type(confirm.getByLabelText('Code de l’application d’authentification'), '123 456')
+      await user.click(confirm.getByRole('button', { name: 'Supprimer' }))
       await waitFor(() => {
         expect(screen.queryByRole('heading', { name: 'Drive secours' })).not.toBeInTheDocument()
       })
-      expect(callsTo(calls, 'DELETE', '/api/v1/destinations/d2')).toHaveLength(1)
+      expect(deletions().at(-1)?.body).toEqual({ code: '123456' })
     })
   })
 

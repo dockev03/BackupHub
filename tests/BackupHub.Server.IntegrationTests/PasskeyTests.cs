@@ -68,6 +68,29 @@ public sealed class PasskeyTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task AnAccountDisabledAfterItsPasswordStep_CannotFinishWithAPasskey()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres);
+        var user = await TestUsers.CreateAsync(factory, Roles.Viewer);
+        using var authenticator = await WithPasskeyAsync(factory, user);
+        using var client = NewClient(factory);
+        (await client.LoginAsync(user.UserName, user.Password)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        // 10c-2: an administrator disables the account between the two steps.
+        await using (var scope = TestTenants.Scope(factory))
+        {
+            var userManager = scope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+            var stored = await userManager.FindByIdAsync(user.Id.ToString());
+            stored!.DisabledAt = DateTimeOffset.UtcNow;
+            await userManager.UpdateAsync(stored);
+        }
+
+        using var signIn = await PasskeySignInAsync(client, user, authenticator);
+        signIn.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await client.GetAsync("/api/v1/auth/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
     public async Task WithoutPasskey_TheLoginSaysSo_AndTheOptionsAreRefused()
     {
         await using var factory = await ServerFactory.CreateAsync(postgres);

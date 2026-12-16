@@ -295,6 +295,10 @@ export function installAgentsApi(server: FakeAgentsServer): RecordedCall[] {
         return respond(undefined, 204)
       }
       if (method === 'POST' && action === 'revoke') {
+        // 10c-2: the current TOTP code is asked again; 000000 stands for a wrong one.
+        if ((body as { code?: string } | undefined)?.code === '000000') {
+          return respond({ title: 'Invalid code.', code: 'invalid_code' }, 400)
+        }
         agent.summary.presence = 'Revoked'
         agent.certificate = null
         return respond(undefined, 204)
@@ -361,7 +365,7 @@ function handleDestinations(
     if (code === 'not_found') return respond({ title: 'Not Found' }, 404)
     return code === undefined ? respond(undefined, 202) : respond({ title: code, code }, 409)
   }
-  const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start))?)?$/.exec(path)
+  const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start|delete))?)?$/.exec(path)
   if (match === null) return undefined
   const list = server.destinations
   const id = match[1]
@@ -420,7 +424,10 @@ function handleDestinations(
     found.rootFolder = rootFolder === '' ? 'BackupHub' : rootFolder
     return respond(found)
   }
-  if (action === undefined && method === 'DELETE') {
+  if (action === 'delete' && method === 'POST') {
+    // 10c-2: the current TOTP code is asked again; 000000 stands for a wrong one.
+    const { code } = body as { code?: string }
+    if (code === '000000') return respond({ title: 'Invalid code.', code: 'invalid_code' }, 400)
     list.splice(list.indexOf(found), 1)
     return respond(undefined, 204)
   }

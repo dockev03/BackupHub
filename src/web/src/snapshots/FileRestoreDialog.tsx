@@ -3,8 +3,10 @@ import { useId, useState, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAgents } from '@/agents/agentsApi'
 import { primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
+import { codeOf } from '@/lib/totpCode'
 import { Dialog } from '@/components/ui/dialog'
-import { Field, FormMessage, inputClass } from '@/pages/auth/fields'
+import { FormMessage, inputClass } from '@/pages/auth/fields'
 import type { BackupJob } from '@/jobs/jobsApi'
 import { FileRestoreProgress } from './FileRestoreProgress'
 import {
@@ -16,7 +18,6 @@ import {
 } from './snapshotsApi'
 
 /** What the TOTP field accepts: six digits, spaces and dashes ignored (the server strips them too). */
-const codeOf = (typed: string) => typed.replaceAll(/[\s-]/g, '')
 
 /**
  * Restores a whole snapshot or a selection of it (F21), into a new dated folder that the agent names under its own
@@ -193,22 +194,15 @@ export function FileRestoreDialog({
                 )}
                 {shown('target')}
               </div>
-              <div>
-                <Field
-                  id={ids.code}
-                  label={t('snapshots.restore.code')}
-                  value={code}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  maxLength={16}
-                  aria-invalid={submitted && issues.code}
-                  onChange={(event) => {
-                    setCode(event.target.value)
-                  }}
-                />
-                <p className="text-muted-foreground mt-1 text-xs">{t('snapshots.restore.codeHelp')}</p>
-                {shown('code')}
-              </div>
+              <ReauthCodeField
+                id={ids.code}
+                value={code}
+                onChange={setCode}
+                invalid={submitted && issues.code}
+                label={t('snapshots.restore.code')}
+                help={t('snapshots.restore.codeHelp')}
+                error={t('snapshots.restore.errors.code')}
+              />
             </div>
           )}
           {failure !== null && (

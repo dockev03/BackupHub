@@ -11,8 +11,8 @@ import {
   type Passkey,
 } from '@/auth/passkeysApi'
 import { isWebAuthnSupported } from '@/auth/webauthn'
-import { codeOf, isCodeComplete } from '@/maintenance/totpCode'
-import { TotpField } from '@/maintenance/TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Field, FormMessage } from '@/pages/auth/fields'
 
 const nameMaxLength = 64
@@ -118,7 +118,7 @@ function AddPasskeyForm() {
           </p>
         )}
       </div>
-      <TotpField
+      <ReauthCodeField
         value={code}
         onChange={setCode}
         invalid={submitted && issues.code}
@@ -239,7 +239,7 @@ function PasskeyRow({ passkey }: { passkey: Passkey }) {
       {mode === 'remove' && (
         <form noValidate onSubmit={onRemove} className="flex flex-col gap-3">
           <p className="text-sm">{t('passkeys.removeConfirm', { name: passkey.name })}</p>
-          <TotpField
+          <ReauthCodeField
             value={code}
             onChange={setCode}
             invalid={submitted && !isCodeComplete(code)}

@@ -121,9 +121,16 @@ public sealed class ApiClient : IDisposable
 
     public Task<HttpResponseMessage> RecoveryAsync(string code) => PostAsync("/api/v1/auth/login/recovery", new { code });
 
+    /// <summary>The account signed in by <see cref="SignInAsync"/>, if any.</summary>
+    public TestUser? User { get; private set; }
+
+    /// <summary>The current TOTP code of the signed-in account, for the actions that ask it again (10c-2).</summary>
+    public string Code() => Totp.Code(User?.AuthenticatorKey ?? throw new InvalidOperationException("No enrolled account is signed in."));
+
     /// <summary>Password + TOTP; fails the test if any step is refused.</summary>
     public async Task SignInAsync(TestUser user)
     {
+        User = user;
         using (var login = await LoginAsync(user.UserName, user.Password))
         {
             login.StatusCode.Should().Be(HttpStatusCode.OK);

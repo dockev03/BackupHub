@@ -67,12 +67,23 @@ describe('Agent detail page', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Révoquer cet agent ?' }))
     expect(dialog.getByText(/irréversible/)).toBeInTheDocument()
     expect(calls.some((c) => c.url.endsWith('/revoke'))).toBe(false)
+    // 10c-2: the current TOTP code is asked again; nothing is sent without it.
     await user.click(dialog.getByRole('button', { name: 'Révoquer définitivement' }))
+    expect(dialog.getByText(/Saisissez le code à 6 chiffres/)).toBeInTheDocument()
+    expect(calls.some((c) => c.url.endsWith('/revoke'))).toBe(false)
 
+    await user.type(dialog.getByLabelText('Code de l’application d’authentification'), '000000')
+    await user.click(dialog.getByRole('button', { name: 'Révoquer définitivement' }))
+    expect(await dialog.findByText(/Code incorrect/)).toBeInTheDocument()
+
+    await user.type(dialog.getByLabelText('Code de l’application d’authentification'), '123456')
+    await user.click(dialog.getByRole('button', { name: 'Révoquer définitivement' }))
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     })
-    expect(calls.find((c) => c.url.endsWith('/revoke'))?.method).toBe('POST')
+    const revoke = calls.filter((c) => c.url.endsWith('/revoke')).at(-1)
+    expect(revoke?.method).toBe('POST')
+    expect(revoke?.body).toEqual({ code: '123456' })
     expect(await screen.findByText('Révoqué')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Révoquer' })).not.toBeInTheDocument()
     expect(screen.getByText('Aucun certificat actif.')).toBeInTheDocument()
