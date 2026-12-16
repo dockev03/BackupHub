@@ -7,11 +7,25 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 export DB_PASSWORD="${DB_PASSWORD:-$(openssl rand -hex 24)}"
+
+# Key ring certificate (S5), made as docs/DEPLOYMENT.md says; world-readable here so that uid 1654 can read the
+# bind-mounted secrets without sudo (a real install gives them to uid 1654 instead).
+secrets=$(mktemp -d)
+openssl rand -base64 32 | tr -d '\n' >"$secrets/dataprotection.password"
+openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes -subj "/CN=smoke key ring" \
+  -keyout "$secrets/key.pem" -out "$secrets/cert.pem" 2>/dev/null
+openssl pkcs12 -export -inkey "$secrets/key.pem" -in "$secrets/cert.pem" \
+  -passout "file:$secrets/dataprotection.password" -out "$secrets/dataprotection.pfx"
+chmod 644 "$secrets/dataprotection.pfx" "$secrets/dataprotection.password"
+export BACKUPHUB_DATAPROTECTION_CERTIFICATE_FILE="$secrets/dataprotection.pfx"
+export BACKUPHUB_DATAPROTECTION_PASSWORD_FILE="$secrets/dataprotection.password"
+
 compose() { docker compose --project-name backuphub-smoke --env-file /dev/null "$@"; }
 cleanup() {
   local status=$?
   if [ "$status" -ne 0 ]; then compose logs server || true; fi
   compose down --volumes >/dev/null 2>&1 || true
+  rm -rf "$secrets"
   exit "$status"
 }
 trap cleanup EXIT
@@ -35,6 +49,9 @@ before=$(fingerprint)
 # Logs read first: under pipefail, `grep -q` stops at the first match and the writer killed by SIGPIPE fails the pipe.
 logs=$(compose logs server)
 grep -q "TLS fingerprint.*$before" <<<"$logs" || { echo "fingerprint $before not found in logs"; exit 1; }
+
+echo "-> Key ring encrypted with the certificate"
+if grep -q "No XML encryptor configured\|stored unencrypted" <<<"$logs"; then echo "the key ring is not encrypted"; exit 1; fi
 
 echo "-> Certificate kept across a restart"
 compose restart server >/dev/null

@@ -99,6 +99,44 @@ export default async function globalSetup(): Promise<() => void> {
       60_000,
     )
 
+    // Key ring certificate (S5): the server refuses to start without one.
+    const certificate = join(dataDirectory, 'dataprotection.pfx')
+    const certificatePassword = 'e2e-key-ring'
+    const keyPem = join(dataDirectory, 'dataprotection-key.pem')
+    const certPem = join(dataDirectory, 'dataprotection-cert.pem')
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'rsa:2048',
+        '-sha256',
+        '-days',
+        '30',
+        '-nodes',
+        '-subj',
+        '/CN=e2e key ring',
+        '-keyout',
+        keyPem,
+        '-out',
+        certPem,
+      ],
+      { stdio: 'ignore' },
+    )
+    execFileSync('openssl', [
+      'pkcs12',
+      '-export',
+      '-inkey',
+      keyPem,
+      '-in',
+      certPem,
+      '-passout',
+      `pass:${certificatePassword}`,
+      '-out',
+      certificate,
+    ])
+
     const args = [
       'run',
       '--project',
@@ -119,6 +157,8 @@ export default async function globalSetup(): Promise<() => void> {
         BackupHub__Ui__HttpPort: httpPort,
         // Many sign-ins in a short time: the rate limit is covered by the server's own tests.
         BackupHub__Auth__RateLimitPermitLimit: '1000',
+        BackupHub__DataProtection__CertificatePath: certificate,
+        BackupHub__DataProtection__CertificatePassword: certificatePassword,
         ASPNETCORE_WEBROOT: distDirectory,
       },
       stdio: ['ignore', 'pipe', 'inherit'],

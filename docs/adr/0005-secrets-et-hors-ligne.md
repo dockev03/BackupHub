@@ -9,7 +9,7 @@ Les sauvegardes doivent continuer si le serveur central est indisponible. Or ell
 
 ## Décision
 
-- Côté serveur : secrets chiffrés au repos via ASP.NET Core Data Protection (trousseau sur volume dédié, protégé par certificat).
+- Côté serveur : secrets chiffrés au repos via ASP.NET Core Data Protection (trousseau sur volume dédié, protégé par certificat). Précision du 2026-12-16 : le certificat (PKCS#12, clé RSA) et son mot de passe sont fournis par secret Docker hors du volume et sont **obligatoires** ; le trousseau en clair n'est possible qu'avec `AllowUnprotectedKeys`, réservé au développement. Les clés en clair d'une installation antérieure sont chiffrées sur place au démarrage (`SECURITY.md` S5).
 - Transmission à l'agent uniquement via `GetJobSecrets` (mTLS), injection par variables d'environnement du sous-processus.
 - **Cache local chiffré** des secrets des jobs de l'agent, pour l'exécution hors ligne : DPAPI machine sous Windows ; fichier `0600` root chiffré par une clé locale sous Linux.
 

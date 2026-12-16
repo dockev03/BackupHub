@@ -46,6 +46,22 @@ BACKUPHUB_AGENTS_NAMES=<IP-du-serveur>,<nom-dns-éventuel>
 BACKUPHUB_TLS_NAMES=<IP-du-serveur>,<nom-dns-éventuel>
 ```
 
+Créer ensuite le certificat qui chiffre les clés du serveur (obligatoire, le serveur refuse de démarrer sans lui) :
+
+```bash
+mkdir -p secrets
+openssl rand -base64 32 | tr -d '\n' > secrets/dataprotection.password
+openssl req -x509 -newkey rsa:3072 -sha256 -days 3650 -nodes -subj "/CN=key ring" \
+  -keyout secrets/dataprotection.key -out secrets/dataprotection.crt
+openssl pkcs12 -export -inkey secrets/dataprotection.key -in secrets/dataprotection.crt \
+  -passout file:secrets/dataprotection.password -out secrets/dataprotection.pfx
+rm secrets/dataprotection.key secrets/dataprotection.crt
+sudo chown 1654:1654 secrets/dataprotection.pfx secrets/dataprotection.password
+sudo chmod 400 secrets/dataprotection.pfx secrets/dataprotection.password
+```
+
+Copier `secrets/dataprotection.pfx` et `secrets/dataprotection.password` **hors du serveur** (coffre, gestionnaire de mots de passe) : les perdre rend illisibles tous les secrets enregistrés (`DEPLOYMENT.md`, « Certificat du trousseau »).
+
 ```bash
 docker compose pull && docker compose up -d
 docker compose logs server | grep -E "setup token|TLS fingerprint"
@@ -55,7 +71,7 @@ Si le paquet GHCR est privé, faire d'abord `docker login ghcr.io` avec un jeton
 
 Puis ouvrir `https://<IP-du-serveur>:8443`, vérifier que l'empreinte affichée par le navigateur correspond à `TLS fingerprint`, et suivre l'assistant avec le `setup token` : langue, compte administrateur, TOTP, URL publiques, marque, première destination Google Drive.
 
-**À sauvegarder hors de BackupHub** : le volume `backuphub_server-data` (CA des agents, clés de chiffrement), la base PostgreSQL et les mots de passe des dépôts Restic (voir `DEPLOYMENT.md`, « Ce qu'il faut sauvegarder du serveur lui-même »).
+**À sauvegarder hors de BackupHub** : le volume `backuphub_server-data` (CA des agents, clés de chiffrement), le certificat du trousseau et son mot de passe (à part du volume), la base PostgreSQL et les mots de passe des dépôts Restic (voir `DEPLOYMENT.md`, « Ce qu'il faut sauvegarder du serveur lui-même »).
 
 ## 2. Postes et serveurs Linux
 
