@@ -38,7 +38,7 @@ describe('webauthn', () => {
       attestation: 'none',
     })
     expect(text(options.challenge)).toEqual([1, 2, 3])
-    expect(new TextDecoder().decode(options.user.id as ArrayBuffer)).toBe('user')
+    expect(new TextDecoder().decode(options.user.id)).toBe('user')
     expect(text(options.excludeCredentials?.[0]?.id)).toEqual([4, 5])
     expect(options.rp.id).toBe('backup.example.com')
   })
