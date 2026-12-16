@@ -1,4 +1,5 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { QueryClient } from '@tanstack/react-query'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n, { changeLocale } from '@/i18n'
@@ -626,6 +627,138 @@ describe('Destinations page', () => {
 
       await screen.findByTestId('destination-storage')
       expect(screen.queryByRole('button', { name: /Mesurer/ })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('repository password', () => {
+    const password = 'S3cret-repository-password'
+    const openName = 'Révéler le mot de passe du dépôt de web-01'
+    const revealable = (overrides: Partial<FakeAgentsServer> = {}) =>
+      seeded({ storage: storageOf([measured()]), repositoryPasswords: { r1: password }, ...overrides })
+    const revealUrl = '/api/v1/repositories/r1/reveal'
+    const stored = (storage: Storage) =>
+      Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i) ?? ''))
+
+    async function submitCode(user: ReturnType<typeof userEvent.setup>, code: string) {
+      await user.click(await screen.findByRole('button', { name: openName }))
+      const dialog = within(screen.getByRole('dialog', { name: openName }))
+      if (code !== '')
+        await user.type(dialog.getByLabelText('Code de l’application d’authentification'), code)
+      await user.click(dialog.getByRole('button', { name: 'Révéler' }))
+    }
+
+    it('reveals it to an administrator against a code, and asks for a new code the next time', async () => {
+      const calls = installAgentsApi(revealable())
+      const user = userEvent.setup()
+      renderApp('/destinations')
+
+      await submitCode(user, '123 456')
+      expect(await screen.findByTestId('repository-password')).toHaveTextContent(password)
+      const shown = within(screen.getByRole('dialog', { name: 'Mot de passe du dépôt' }))
+      expect(shown.getByText('BackupHub/a1')).toBeInTheDocument()
+      expect(callsTo(calls, 'POST', revealUrl).map((c) => c.body)).toEqual([{ code: '123456' }])
+
+      await user.click(shown.getByRole('button', { name: 'Je l’ai noté' }))
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      expect(document.body).not.toHaveTextContent(password)
+      const opener = screen.getByRole('button', { name: openName })
+      expect(opener).toHaveFocus()
+
+      await user.click(opener)
+      expect(screen.queryByTestId('repository-password')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Code de l’application d’authentification')).toHaveValue('')
+      expect(callsTo(calls, 'POST', revealUrl)).toHaveLength(1)
+    })
+
+    it('keeps it out of the caches, the browser storage, the address and the console', async () => {
+      const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+        vi.spyOn(console, level).mockImplementation(() => undefined),
+      )
+      try {
+        installAgentsApi(revealable())
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        const user = userEvent.setup()
+        renderApp('/destinations', client)
+        await submitCode(user, '123456')
+        expect(await screen.findByTestId('repository-password')).toHaveTextContent(password)
+
+        // Already forgotten while the dialog still shows it.
+        await waitFor(() => {
+          expect(client.getMutationCache().getAll()).toHaveLength(0)
+        })
+        const queries = client.getQueryCache().getAll()
+        expect(queries.length).toBeGreaterThan(0)
+        expect(JSON.stringify(queries.map((q) => q.state))).not.toContain(password)
+        expect(JSON.stringify([localStorage, sessionStorage].map(stored))).not.toContain(password)
+        expect(where()).toBe('/destinations')
+        expect(JSON.stringify(consoles.map((spy) => spy.mock.calls))).not.toContain(password)
+      } finally {
+        for (const spy of consoles) spy.mockRestore()
+      }
+    })
+
+    it('sends nothing while the code is incomplete', async () => {
+      const calls = installAgentsApi(revealable())
+      const user = userEvent.setup()
+      renderApp('/destinations')
+
+      await submitCode(user, '123')
+      expect(
+        screen.getByText('Saisissez le code à 6 chiffres de votre application d’authentification.'),
+      ).toBeInTheDocument()
+      expect(callsTo(calls, 'POST', revealUrl)).toHaveLength(0)
+    })
+
+    it('refuses a wrong code, empties the field and accepts another try', async () => {
+      installAgentsApi(revealable())
+      const user = userEvent.setup()
+      renderApp('/destinations')
+
+      await submitCode(user, '000000')
+      expect(await screen.findByText(/^Code incorrect/)).toBeInTheDocument()
+      expect(screen.queryByTestId('repository-password')).not.toBeInTheDocument()
+      const field = screen.getByLabelText('Code de l’application d’authentification')
+      expect(field).toHaveValue('')
+
+      await user.type(field, '123456')
+      await user.click(screen.getByRole('button', { name: 'Révéler' }))
+      expect(await screen.findByTestId('repository-password')).toHaveTextContent(password)
+    })
+
+    it.each([
+      ['locked_out', 403, /le compte est verrouillé/],
+      ['password_unreadable', 409, /ses clés de chiffrement ont été perdues/],
+      ['something_else', 500, /n’a pas pu être révélé/],
+    ])('explains the refusal %s in its own words', async (code, status, text) => {
+      installAgentsApi(revealable({ revealError: { status, code } }))
+      const user = userEvent.setup()
+      renderApp('/destinations')
+
+      await submitCode(user, '123456')
+      const dialog = screen.getByRole('dialog', { name: openName })
+      expect(await within(dialog).findByText(text)).toBeInTheDocument()
+      expect(dialog).not.toHaveTextContent('English title')
+    })
+
+    it('is offered in English too', async () => {
+      installAgentsApi(revealable())
+      renderApp('/destinations')
+      await screen.findByRole('button', { name: openName })
+      act(() => {
+        changeLocale('en')
+      })
+
+      expect(
+        await screen.findByRole('button', { name: 'Reveal the password of the repository of web-01' }),
+      ).toHaveTextContent('Reveal the password')
+    })
+
+    it('is not offered to a viewer', async () => {
+      installAgentsApi(revealable({ role: 'Viewer' }))
+      renderApp('/destinations')
+
+      await screen.findByTestId('storage-repository')
+      expect(screen.queryByRole('button', { name: /Révéler/ })).not.toBeInTheDocument()
     })
   })
 })

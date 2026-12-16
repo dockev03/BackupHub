@@ -881,6 +881,15 @@
         "no_job": "Aucun job n’utilise ce dépôt.",
         "unknown": "La mesure n’a pas pu être demandée."
       }
+    },
+    "reveal": {
+      "open": "Révéler le mot de passe",
+      "openFor": "Révéler le mot de passe du dépôt de {{agent}}",
+      "title": "Révéler le mot de passe du dépôt de {{agent}}",
+      "body": "Ce mot de passe chiffre les sauvegardes de ce dépôt : sans lui, elles ne peuvent pas être restaurées. La demande est inscrite au journal d’audit.",
+      "submit": "Révéler",
+      "unreadable": "Le serveur ne peut plus déchiffrer ce mot de passe : ses clés de chiffrement ont été perdues.",
+      "failed": "Le mot de passe n’a pas pu être révélé. Réessayez dans un instant."
     }
   },
   "jobs": {

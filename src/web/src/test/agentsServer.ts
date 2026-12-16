@@ -70,6 +70,10 @@ export interface FakeAgentsServer
   storage: StorageOverview
   /** Problem codes answered by POST /repositories/{id}/stats/refresh, per repository (absent = 202). */
   refreshErrors: Record<string, string>
+  /** Passwords answered by POST /repositories/{id}/reveal, per repository. */
+  repositoryPasswords: Record<string, string>
+  /** A refusal of POST /repositories/{id}/reveal whatever the code (locked account, lost keys). */
+  revealError?: { status: number; code: string }
 }
 
 /** A destination for the fake server. */
@@ -183,6 +187,7 @@ export function newServer(overrides: Partial<FakeAgentsServer> = {}): FakeAgents
     authorizationUrl: 'https://accounts.google.test/o/oauth2/v2/auth?state=abc',
     storage: { warningPercent: 85, trendDays: 30, destinations: [] },
     refreshErrors: {},
+    repositoryPasswords: {},
     ...emptyDatabasesState(),
     ...emptySnapshotsState(),
     ...emptyMaintenanceState(),
@@ -364,6 +369,19 @@ function handleDestinations(
     const code = server.refreshErrors[refresh[1] ?? '']
     if (code === 'not_found') return respond({ title: 'Not Found' }, 404)
     return code === undefined ? respond(undefined, 202) : respond({ title: code, code }, 409)
+  }
+  const reveal = /^\/api\/v1\/repositories\/([^/]+)\/reveal$/.exec(path)
+  if (reveal !== null && method === 'POST') {
+    if (server.revealError !== undefined) {
+      const { status, code } = server.revealError
+      return respond({ title: `English title of ${code}`, code }, status)
+    }
+    // 000000 stands for a wrong code, as everywhere in this fake.
+    if ((body as { code?: string } | undefined)?.code === '000000') {
+      return respond({ title: 'Invalid code.', code: 'invalid_code' }, 400)
+    }
+    const password = server.repositoryPasswords[reveal[1] ?? '']
+    return password === undefined ? respond({ title: 'Not Found' }, 404) : respond({ password })
   }
   const match = /^\/api\/v1\/destinations(?:\/([^/]+)(?:\/(token|test|oauth\/start|delete))?)?$/.exec(path)
   if (match === null) return undefined

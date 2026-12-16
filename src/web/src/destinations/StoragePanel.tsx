@@ -1,5 +1,5 @@
 import { useReducedMotion } from 'framer-motion'
-import { AlertTriangle, RefreshCw } from 'lucide-react'
+import { AlertTriangle, Eye, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
@@ -15,10 +15,12 @@ import {
   type RepositoryStorage,
   type StoragePoint,
 } from './destinationsApi'
+import { RevealPasswordDialog } from './RevealPasswordDialog'
 
 /**
  * Space of a destination (F13, docs/UI.md): what the backups take (restic), the account's use and quota (rclone
- * about, the figures of the Google console), the 30-day trend and, per repository, the last measure.
+ * about, the figures of the Google console), the 30-day trend and, per repository, the last measure and, for an
+ * administrator, its password.
  */
 export function StoragePanel({
   storage,
@@ -183,6 +185,9 @@ function TrendChart({ points }: { points: StoragePoint[] }) {
   )
 }
 
+const lineButtonClass =
+  'rounded-pill hover:bg-surface inline-flex items-center gap-1 px-2 py-1 font-semibold disabled:opacity-50'
+
 function RepositoryLine({
   repository,
   agentName,
@@ -197,6 +202,7 @@ function RepositoryLine({
   const { integer } = useFormatters()
   const refresh = useRefreshStorage()
   const [asked, setAsked] = useState(false)
+  const [revealing, setRevealing] = useState(false)
   const error = refresh.error
   const code =
     error instanceof ApiError
@@ -209,25 +215,38 @@ function RepositoryLine({
       className="bg-surface-2 flex flex-col gap-1 rounded-xl px-3 py-2 text-xs"
       data-testid="storage-repository"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 truncate font-semibold">{agentName}</span>
         {isAdmin && (
-          <button
-            type="button"
-            className="rounded-pill hover:bg-surface inline-flex items-center gap-1 px-2 py-1 font-semibold disabled:opacity-50"
-            disabled={refresh.isPending || asked}
-            aria-label={t('destinations.storage.refreshFor', { agent: agentName })}
-            onClick={() => {
-              refresh.mutate(repository.repositoryId, {
-                onSuccess: () => {
-                  setAsked(true)
-                },
-              })
-            }}
-          >
-            <RefreshCw aria-hidden className={cn('size-3.5', refresh.isPending && 'animate-spin')} />
-            {t('destinations.storage.refresh')}
-          </button>
+          <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              className={lineButtonClass}
+              aria-label={t('destinations.reveal.openFor', { agent: agentName })}
+              onClick={() => {
+                setRevealing(true)
+              }}
+            >
+              <Eye aria-hidden className="size-3.5" />
+              {t('destinations.reveal.open')}
+            </button>
+            <button
+              type="button"
+              className={lineButtonClass}
+              disabled={refresh.isPending || asked}
+              aria-label={t('destinations.storage.refreshFor', { agent: agentName })}
+              onClick={() => {
+                refresh.mutate(repository.repositoryId, {
+                  onSuccess: () => {
+                    setAsked(true)
+                  },
+                })
+              }}
+            >
+              <RefreshCw aria-hidden className={cn('size-3.5', refresh.isPending && 'animate-spin')} />
+              {t('destinations.storage.refresh')}
+            </button>
+          </div>
         )}
       </div>
       <span className="text-muted-foreground font-mono break-all">{repository.path}</span>
@@ -252,6 +271,15 @@ function RepositoryLine({
         <span role="alert" className="text-danger">
           {t(`destinations.storage.errors.${code}`)}
         </span>
+      )}
+      {revealing && (
+        <RevealPasswordDialog
+          repository={repository}
+          agentName={agentName}
+          onClose={() => {
+            setRevealing(false)
+          }}
+        />
       )}
     </li>
   )
