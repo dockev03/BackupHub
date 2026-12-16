@@ -279,7 +279,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0 # the release notes read the commits since the previous tag
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-agent-*
           path: dist
