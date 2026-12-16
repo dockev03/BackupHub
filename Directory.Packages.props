@@ -19,9 +19,9 @@
   </ItemGroup>
   <ItemGroup Label="Hosting">
     <PackageVersion Include="Microsoft.AspNetCore.Authentication.Certificate" Version="10.0.16" />
-    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <!-- Agent service integration: systemd notify/journald (Linux) and the Windows service control manager. MIT. -->
-    <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="10.0.16" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Systemd" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.16" />
   </ItemGroup>
   <ItemGroup Label="Scheduling">
