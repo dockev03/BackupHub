@@ -4,8 +4,8 @@ import { ApiError } from '@/api/client'
 import { useAgentLabels, useAgents } from '@/agents/agentsApi'
 import { primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
 import { Dialog } from '@/components/ui/dialog'
-import { codeOf, isCodeComplete } from '@/maintenance/totpCode'
-import { TotpField } from '@/maintenance/TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { FormMessage, inputClass } from '@/pages/auth/fields'
 import { updateErrorKey, useCreateRollout, useUpdatePackages, type Rollout } from './updatesApi'
 
@@ -250,7 +250,7 @@ export function RolloutDialog({
           </label>
         </fieldset>
 
-        <TotpField
+        <ReauthCodeField
           value={code}
           onChange={setCode}
           invalid={submitted && !isCodeComplete(code)}

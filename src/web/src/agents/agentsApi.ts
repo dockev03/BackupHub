@@ -184,7 +184,8 @@ export function useRenameAgent(agentId: string) {
 export function useRevokeAgent(agentId: string) {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: () => apiRequest<undefined>(`/api/v1/agents/${agentId}/revoke`, { method: 'POST' }),
+    mutationFn: (code: string) =>
+      apiRequest<undefined>(`/api/v1/agents/${agentId}/revoke`, { method: 'POST', json: { code } }),
     onSuccess: () => client.invalidateQueries({ queryKey: agentsQueryKey }),
   })
 }

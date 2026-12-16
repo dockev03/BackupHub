@@ -9,8 +9,8 @@ import {
   useSaveProtection,
   type ProtectionSettings,
 } from '@/maintenance/maintenanceApi'
-import { codeOf, isCodeComplete } from '@/maintenance/totpCode'
-import { TotpField } from '@/maintenance/TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { Field, FormMessage } from '@/pages/auth/fields'
 
 const inRange = (value: string, min: number, max: number) => {
@@ -148,7 +148,12 @@ function ProtectionForm({ settings, canEdit }: { settings: ProtectionSettings; c
               {t('protection.unlockWarning')}
             </p>
           )}
-          <TotpField value={code} onChange={setCode} invalid={submitted && issues.code} />
+          <ReauthCodeField
+            value={code}
+            onChange={setCode}
+            invalid={submitted && issues.code}
+            help={t('maintenance.code.help')}
+          />
           <MaintenanceError error={save.error} />
           <div className="flex flex-wrap items-center gap-3">
             <button type="submit" className={primaryButtonClass} disabled={save.isPending}>

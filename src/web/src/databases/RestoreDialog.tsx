@@ -3,6 +3,8 @@ import { useId, useMemo, useState, type SyntheticEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '@/api/client'
 import { dangerButtonClass, primaryButtonClass, secondaryButtonClass } from '@/agents/controls'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
+import { codeOf } from '@/lib/totpCode'
 import { Dialog } from '@/components/ui/dialog'
 import { useFormatBytes } from '@/lib/format'
 import { formatDuration } from '@/runs/duration'
@@ -52,7 +54,6 @@ function failureOf(error: unknown): Failure | null {
 const snapshotPattern = /^[0-9a-f]{8,64}$/
 
 /** What the TOTP field accepts: six digits, spaces and dashes ignored (the server strips them too). */
-const codeOf = (typed: string) => typed.replaceAll(/[\s-]/g, '')
 
 /**
  * Restores a database from a snapshot (F22). By default into a NEW database (`<base>_restore_<date>`) of the same
@@ -428,22 +429,15 @@ export function RestoreDialog({
                   />
                   {shown('confirm')}
                 </div>
-                <div>
-                  <Field
-                    id={ids.code}
-                    label={t('databases.restore.code')}
-                    value={code}
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={16}
-                    aria-invalid={submitted && issues.code}
-                    onChange={(event) => {
-                      setCode(event.target.value)
-                    }}
-                  />
-                  <p className="text-muted-foreground mt-1 text-xs">{t('databases.restore.codeHelp')}</p>
-                  {shown('code')}
-                </div>
+                <ReauthCodeField
+                  id={ids.code}
+                  value={code}
+                  onChange={setCode}
+                  invalid={submitted && issues.code}
+                  label={t('databases.restore.code')}
+                  help={t('databases.restore.codeHelp')}
+                  error={t('databases.restore.errors.code')}
+                />
               </div>
             )}
             <div>

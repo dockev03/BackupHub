@@ -18,9 +18,11 @@ import { DashboardPage } from '@/dashboard/DashboardPage'
 import { BrandAdminPage } from '@/pages/admin/BrandAdminPage'
 import { EmailAdminPage } from '@/pages/admin/EmailAdminPage'
 import { UpdatesPage } from '@/updates/UpdatesPage'
+import { UsersPage } from '@/users/UsersPage'
 import { ConfigurationPage } from '@/configuration/ConfigurationPage'
 import { TemplatesPage } from '@/templates/TemplatesPage'
 import { NotificationsPage } from '@/notifications/NotificationsPage'
+import { ActivationPage } from '@/pages/auth/ActivationPage'
 import { EnrollmentPage } from '@/pages/auth/EnrollmentPage'
 import { LoginPage } from '@/pages/auth/LoginPage'
 import { SecondFactorPage } from '@/pages/auth/SecondFactorPage'
@@ -78,6 +80,7 @@ export function AppRoutes() {
           }
         />
         <Route path="/setup" element={<SetupPage />} />
+        <Route path="/activate" element={<ActivationPage />} />
         <Route
           path="/enroll"
           element={
@@ -106,6 +109,7 @@ export function AppRoutes() {
             <Route path="admin/templates" element={<TemplatesPage />} />
             <Route path="admin/configuration" element={<ConfigurationPage />} />
             <Route path="admin/updates" element={<UpdatesPage />} />
+            <Route path="admin/users" element={<UsersPage />} />
             {import.meta.env.DEV && <Route path="design" element={<DesignSystemDemoPage />} />}
             <Route path="*" element={<NotFoundPage />} />
           </Route>

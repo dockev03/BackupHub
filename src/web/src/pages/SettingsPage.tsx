@@ -20,6 +20,12 @@ export function SettingsPage() {
         <nav aria-label={t('settings.administration')} className="flex flex-col gap-2">
           <h2 className="text-muted-foreground text-sm font-semibold">{t('settings.administration')}</h2>
           <Link
+            to="/admin/users"
+            className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
+          >
+            {t('settings.users')}
+          </Link>
+          <Link
             to="/admin/brand"
             className="bg-card rounded-card shadow-card max-w-sm px-[22px] py-4 text-sm font-medium"
           >

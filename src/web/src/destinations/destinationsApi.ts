@@ -91,7 +91,8 @@ export function useUpdateDestination() {
 export function useDeleteDestination() {
   const refresh = useRefresh()
   return useMutation({
-    mutationFn: (id: string) => apiRequest<undefined>(`${base}/${id}`, { method: 'DELETE' }),
+    mutationFn: ({ id, code }: { id: string; code: string }) =>
+      apiRequest<undefined>(`${base}/${id}/delete`, { method: 'POST', json: { code } }),
     onSuccess: refresh,
   })
 }

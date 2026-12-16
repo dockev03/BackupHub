@@ -608,9 +608,11 @@ test('destinations: creation by pasting the rclone token, rename, test through a
     agent.cleanup()
   }
 
-  // Delete, after the confirmation.
+  // Delete, after the confirmation and the current code (10c-2).
   await page.getByRole('button', { name: 'Supprimer la destination Drive E2E renommé' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer' }).click()
+  const deletion = page.getByRole('dialog')
+  await deletion.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+  await deletion.getByRole('button', { name: 'Supprimer' }).click()
   await expect(page.getByText('Aucune destination pour l’instant')).toBeVisible()
 
   // Every step was audited, none with a secret.
@@ -2184,4 +2186,111 @@ test('agent updates: a package uploaded, a rollout to a real agent that refuses 
   } finally {
     agent?.cleanup()
   }
+})
+
+test('users: a viewer invited by link chooses a password and enrols TOTP, reads without changing, then is disabled and loses the session', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const shot = async (target: Page, name: string) => {
+    if (process.env.E2E_SHOTS) await target.screenshot({ path: join(process.env.E2E_SHOTS, `${name}.png`) })
+  }
+  const viewerName = 'e2e-lecteur'
+  const viewerPassword = 'E2e lecteur phrase longue'
+
+  await signIn(page)
+  await page.goto('/settings')
+  await page.getByRole('link', { name: 'Utilisateurs et rôles' }).click()
+  await expect(page.getByRole('heading', { name: 'Utilisateurs' })).toBeVisible()
+  const self = page.getByRole('list', { name: 'Comptes' }).getByRole('listitem').filter({ hasText: userName })
+  await expect(self.getByText('(vous)')).toBeVisible()
+  await expect(self.getByRole('button')).toHaveCount(0)
+
+  // Invitation: a wrong code is refused, the right one gives the link, shown once.
+  await page.getByRole('button', { name: 'Inviter un utilisateur' }).click()
+  const invite = page.getByRole('dialog', { name: 'Inviter un utilisateur' })
+  await invite.getByLabel('Identifiant de connexion').fill(viewerName)
+  await invite.getByLabel('Nom affiché (facultatif)').fill('Camille Lecteur')
+  await invite.getByLabel(/Code de l’application/).fill('000000')
+  await invite.getByRole('button', { name: 'Créer le lien d’activation' }).click()
+  await expect(invite.getByText(/Code incorrect/)).toBeVisible()
+  await invite.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+  await shot(page, 'users-1-invitation')
+  await invite.getByRole('button', { name: 'Créer le lien d’activation' }).click()
+  const linkDialog = page.getByRole('dialog', { name: /Lien d’activation de Camille Lecteur/ })
+  const link = await linkDialog.getByTestId('activation-link').innerText()
+  expect(link).toMatch(/\/activate#[A-Za-z0-9_-]{40,}$/)
+  await shot(page, 'users-2-lien')
+  await linkDialog.getByRole('button', { name: 'Terminé' }).click()
+  const row = page
+    .getByRole('list', { name: 'Comptes' })
+    .getByRole('listitem')
+    .filter({ hasText: viewerName })
+  await expect(row.getByText('En attente d’activation')).toBeVisible()
+  await shot(page, 'users-3-liste')
+
+  // The invited person, in another browser: the link, a password, then the mandatory TOTP enrolment.
+  const context = await browser.newContext({
+    baseURL: baseURL ?? '',
+    ignoreHTTPSErrors: true,
+    locale: 'fr-FR',
+  })
+  const viewer = await context.newPage()
+  try {
+    await viewer.goto(link.replace(/^https?:\/\/[^/]+/, ''))
+    await expect(viewer.getByText(/Bienvenue Camille Lecteur/)).toBeVisible()
+    await viewer.getByLabel('Mot de passe', { exact: true }).fill(viewerPassword)
+    await viewer.getByLabel('Confirmer le mot de passe').fill(viewerPassword)
+    await shot(viewer, 'users-4-activation')
+    await viewer.getByRole('button', { name: 'Choisir ce mot de passe' }).click()
+    await expect(viewer).toHaveURL(/\/enroll$/)
+    const viewerKey = (await viewer.getByTestId('shared-key').innerText()).replace(/\s+/g, '')
+    await viewer.getByLabel('Code à 6 chiffres').fill(await freshTotpCode(viewerKey))
+    await viewer.getByRole('button', { name: 'Activer' }).click()
+    await viewer.getByRole('checkbox').check()
+    await viewer.getByRole('button', { name: 'Continuer' }).click()
+
+    // Read only: the pages open, no administration and no change.
+    await viewer.goto('/agents')
+    await expect(viewer.getByRole('heading', { name: 'Agents', exact: true })).toBeVisible()
+    await expect(viewer.getByRole('button', { name: 'Ajouter un agent' })).toHaveCount(0)
+    await viewer.goto('/settings')
+    await expect(viewer.getByRole('link', { name: 'Utilisateurs et rôles' })).toHaveCount(0)
+
+    // The link is spent.
+    const spent = await context.newPage()
+    await spent.goto(link.replace(/^https?:\/\/[^/]+/, ''))
+    await expect(spent.getByText(/invalide, déjà utilisé ou expiré/)).toBeVisible()
+    await spent.close()
+
+    // The administrator disables the account: the open session falls at its next request.
+    await page.reload()
+    await expect(row.getByText('Actif')).toBeVisible()
+    await row.getByRole('button', { name: 'Désactiver' }).click()
+    const disable = page.getByRole('dialog', { name: 'Désactiver Camille Lecteur' })
+    await disable.getByLabel(/Code de l’application/).fill(await freshTotpCode(account.sharedKey))
+    await shot(page, 'users-5-desactivation')
+    await disable.getByRole('button', { name: 'Désactiver le compte' }).click()
+    await expect(row.getByText('Désactivé')).toBeVisible()
+    await shot(page, 'users-6-desactive')
+
+    await viewer.goto('/agents')
+    await expect(viewer).toHaveURL(/\/login/)
+    await viewer.getByLabel('Identifiant').fill(viewerName)
+    await viewer.getByLabel('Mot de passe').fill(viewerPassword)
+    await viewer.getByRole('button', { name: 'Se connecter' }).click()
+    await expect(viewer.getByRole('alert')).toContainText('Ce compte est désactivé.')
+    await shot(viewer, 'users-7-connexion-refusee')
+  } finally {
+    await context.close()
+  }
+
+  // Everything was audited, never the link.
+  await page.getByRole('link', { name: 'Audit' }).click()
+  const table = page.getByRole('table')
+  await expect(table).toContainText('Compte invité')
+  await expect(table).toContainText('Compte activé')
+  await expect(table).toContainText('Compte désactivé')
+  await expect(page.locator('body')).not.toContainText(link.split('#')[1] ?? 'unreachable')
 })

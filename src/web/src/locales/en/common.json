@@ -227,7 +227,8 @@
     },
     "email": "E-mail (alerts)",
     "notifications": "Notifications",
-    "updates": "Agent updates"
+    "updates": "Agent updates",
+    "users": "Users and roles"
   },
   "auth": {
     "loading": "Loading…",
@@ -275,7 +276,8 @@
       "invalidCode": "Wrong code, or the sign-in expired. Go back to sign in if this persists.",
       "locked": "Account temporarily locked. Try again later.",
       "tooMany": "Too many attempts. Wait a moment before trying again.",
-      "generic": "Something went wrong. Try again."
+      "generic": "Something went wrong. Try again.",
+      "disabled": "This account is disabled. Contact an administrator."
     },
     "codes": {
       "help": "Here are your recovery codes. Each one replaces the app code, once, if you lose your device.",
@@ -488,7 +490,14 @@
       "AgentUpdateRolloutFinished": "Update rollout finished",
       "AgentUpdateRolloutCancelled": "Update rollout cancelled",
       "PasskeyAdded": "Passkey added",
-      "PasskeyRemoved": "Passkey removed"
+      "PasskeyRemoved": "Passkey removed",
+      "UserInvited": "Account invited",
+      "UserActivated": "Account activated",
+      "UserActivationRenewed": "New activation link",
+      "UserRoleChanged": "Role changed",
+      "UserDisabled": "Account disabled",
+      "UserEnabled": "Account enabled",
+      "UserTwoFactorReset": "Two-factor authentication reset"
     },
     "total_one": "{{count}} event"
   },
@@ -1843,9 +1852,7 @@
       "Lost": "Lost"
     },
     "code": {
-      "label": "Authenticator app code",
-      "help": "The current 6-digit code: it is asked again for every deletion and every change of protection.",
-      "required": "Enter the 6-digit code of your authenticator app."
+      "help": "The current 6-digit code: it is asked again for every deletion and every change of protection."
     },
     "errors": {
       "repository_not_initialized": "The repository does not exist yet: run a backup first.",
@@ -2733,6 +2740,113 @@
       "rejected": "The passkey could not be verified, or the sign-in expired. Go back to sign-in if this persists.",
       "tooMany": "Too many attempts. Wait a moment before trying again.",
       "generic": "Something went wrong. Try again."
+    }
+  },
+  "reauth": {
+    "label": "Authenticator app code",
+    "help": "The current 6-digit code: it is asked again for every critical action.",
+    "required": "Enter the 6-digit code of your authenticator app.",
+    "errors": {
+      "invalid_code": "Wrong code. After several mistakes, the account is locked for a few minutes.",
+      "locked_out": "Too many wrong codes: the account is locked. Try again later."
+    }
+  },
+  "activation": {
+    "title": "Activate your account",
+    "loading": "Checking the link…",
+    "intro": "Welcome {{name}}. Choose your password; you will then set up your authenticator app.",
+    "password": "Password",
+    "confirm": "Confirm the password",
+    "help": "At least 12 characters. A phrase of several words is safer and easier to remember.",
+    "mismatch": "The two passwords do not match.",
+    "submit": "Choose this password",
+    "invalid": "This activation link is invalid, already used or expired. Ask an administrator for a new one.",
+    "toLogin": "Go to sign in"
+  },
+  "users": {
+    "title": "Users",
+    "intro": "Accounts of this instance. An administrator invites an account by an activation link: the person chooses their password, then sets up two-factor authentication. Every change asks your code again and is audited.",
+    "loading": "Loading the accounts…",
+    "loadError": "Unable to load the accounts.",
+    "list": "Accounts",
+    "self": "(you)",
+    "lastLogin": "Last sign-in: {{date}}",
+    "neverSignedIn": "Never signed in",
+    "linkExpires": "Activation link valid until {{date}}",
+    "noSecondFactor": "two-factor authentication to set up",
+    "actionsOf": "Actions on {{name}}",
+    "cancel": "Cancel",
+    "roles": {
+      "Admin": "Administrator",
+      "Viewer": "Viewer"
+    },
+    "roleHelp": {
+      "Admin": "Every right: agents, jobs, restores, accounts and configuration.",
+      "Viewer": "Read only: sees everything, changes nothing."
+    },
+    "status": {
+      "active": "Active",
+      "pending": "Waiting for activation",
+      "disabled": "Disabled"
+    },
+    "fields": {
+      "userName": "Sign-in name",
+      "displayName": "Display name (optional)",
+      "role": "Role"
+    },
+    "invite": {
+      "open": "Invite a user",
+      "title": "Invite a user",
+      "help": "An activation link will be shown to you once. Pass it on to the person by the means of your choice.",
+      "submit": "Create the activation link"
+    },
+    "actions": {
+      "role": "Change role",
+      "activation": "New link",
+      "reset-2fa": "Reset 2FA",
+      "disable": "Disable",
+      "enable": "Enable"
+    },
+    "dialogs": {
+      "role": {
+        "title": "Role of {{name}}",
+        "body": "The new role applies at the next sign-in: the open sessions of {{name}} are closed.",
+        "confirm": "Change the role"
+      },
+      "disable": {
+        "title": "Disable {{name}}",
+        "body": "{{name}} can no longer sign in and their open sessions are closed at once. The account and its history are kept.",
+        "confirm": "Disable the account"
+      },
+      "enable": {
+        "title": "Enable {{name}}",
+        "body": "{{name}} can sign in again with their password and second factor.",
+        "confirm": "Enable the account"
+      },
+      "reset-2fa": {
+        "title": "Reset the two-factor authentication of {{name}}",
+        "body": "The authenticator app, recovery codes, passkeys and password of {{name}} are removed and their sessions closed. A new activation link lets them set everything up again.",
+        "confirm": "Reset"
+      },
+      "activation": {
+        "title": "New link for {{name}}",
+        "body": "The previous link will no longer work.",
+        "confirm": "Create a new link"
+      }
+    },
+    "link": {
+      "title": "Activation link of {{name}}",
+      "help": "This link is shown only once. Pass it on to the person: it lets them choose their password.",
+      "expires": "Valid until {{date}}, usable once.",
+      "copy": "Copy the link",
+      "copied": "Link copied",
+      "copyFailed": "Copy failed: select the link and copy it by hand.",
+      "done": "Done"
+    },
+    "errors": {
+      "userName": "Enter a sign-in name.",
+      "self": "You cannot change your own account here.",
+      "generic": "The operation failed. Try again."
     }
   }
 }

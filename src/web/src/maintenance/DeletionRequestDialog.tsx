@@ -8,8 +8,8 @@ import { SnapshotError } from '@/snapshots/SnapshotError'
 import { snapshotKindOf, useSnapshots } from '@/snapshots/snapshotsApi'
 import { MaintenanceError } from './MaintenanceError'
 import { useScheduleDeletion } from './maintenanceApi'
-import { codeOf, isCodeComplete } from './totpCode'
-import { TotpField } from './TotpField'
+import { codeOf, isCodeComplete } from '@/lib/totpCode'
+import { ReauthCodeField } from '@/components/ReauthCodeField'
 import { useDateTime } from './useDateTime'
 
 const dayMs = 86_400_000
@@ -148,7 +148,12 @@ export function DeletionRequestDialog({
         <p className="text-muted-foreground text-xs">
           {t('maintenance.deletions.chosen', { count: chosen.length })}
         </p>
-        <TotpField value={code} onChange={setCode} invalid={submitted && issues.code} />
+        <ReauthCodeField
+          value={code}
+          onChange={setCode}
+          invalid={submitted && issues.code}
+          help={t('maintenance.code.help')}
+        />
         <MaintenanceError error={schedule.error} />
         <div className="flex flex-wrap gap-2">
           <button type="submit" className={dangerButtonClass} disabled={schedule.isPending}>
