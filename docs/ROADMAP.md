@@ -89,7 +89,7 @@ Une sous-étape = une session de travail = une PR, 3 fonctionnalités au plus. L
 | 10c-1 | Passkeys (WebAuthn) comme second facteur | M | Fait |
 | 10c-2 | Gestion des utilisateurs (rôles, désactivation, réinitialisation 2FA) et ré-authentification 2FA regroupée | M | Fait |
 | 10c-3 | Durcissement : tests d'autorisation de tous les endpoints, `/security-review`, Trivy, dépendances | M | Fait |
-| 10d-1 | Release : image multi-arch, binaires signés, sommes SHA-256, notes de version, workflow par marque | M | À faire |
+| 10d-1 | Release : image multi-arch, binaires signés, sommes SHA-256, notes de version, workflow par marque | M | Fait (répétition `v1.0.0-rc.1` à valider) |
 | 10d-2 | Documentation (`OPERATIONS.md`, `RESTORE-MANUAL.md`, `BRANDING-GUIDE.md`), exercices de reprise, `v1.0.0` | M | À faire |
 
 Les phases 11 à 13 seront découpées de la même façon au moment de les aborder.

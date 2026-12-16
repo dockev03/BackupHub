@@ -14,23 +14,25 @@ Les noms utilisés ici (`backuphub-agent`, dossiers, service) sont ceux de la ma
 | 8080 | Redirection vers 8443 (désactivable) | Les navigateurs |
 | 9443 | Canal des agents (gRPC mTLS) | **Toutes les machines à sauvegarder** |
 
-**Où trouver les paquets** tant que la publication des releases (sous-étape 10d-1) n'existe pas :
+**Où trouver les paquets** : sur la page de chaque release GitHub (`https://github.com/dockev03/backuphub/releases`), avec `SHA256SUMS` pour les vérifier (`sha256sum --check --ignore-missing SHA256SUMS`).
 
-| Paquet | Source |
+| Paquet | Fichier de la release |
 |---|---|
-| Image serveur | `ghcr.io/dockev03/backuphub/server:<version>` (tag Git, par exemple `0.9.0`) |
-| Agent Linux / Windows sans MSI | Construit avec `deploy/agent/package.sh <linux-x64\|linux-arm64\|win-x64> <dossier> --version <x.y.z>` (SDK .NET requis), ou artefacts `agent-<rid>` d'un run CI de `main` (conservés 7 jours, version `0.0.0-ci`) |
-| MSI Windows | Construit sous Windows avec `installer\windows\build-msi.ps1 -Version <x.y.z> -OutputDir <dossier>`, ou artefact `agent-msi` d'un run CI (signé par un certificat éphémère : SmartScreen avertit) |
+| Serveur | `docker-compose.yml` et `env.example` ; l'image `ghcr.io/dockev03/backuphub/server:<version>` est tirée par Docker |
+| Agent Linux | `<binaire>-<version>-linux-x64.tar.gz` ou `-linux-arm64.tar.gz` |
+| Agent Windows | `<binaire>-<version>-win-x64-fr-FR.msi` (ou `en-US`) ; `<binaire>-<version>-win-x64.zip` pour une installation scriptée sans MSI |
 
-Les artefacts CI se téléchargent depuis GitHub : onglet **Actions**, run **CI** de `main`, section **Artifacts**.
+Sans release (version de développement), les mêmes fichiers se construisent avec `deploy/agent/package.sh <rid> <dossier> --version <x.y.z>` et, sous Windows, `installer\windows\build-msi.ps1 -Version <x.y.z> -OutputDir <dossier>`.
 
 ## 1. Serveur central (hôte Docker)
 
 Prérequis : Docker avec le plugin Compose, les ports 8443 et 9443 ouverts sur le pare-feu.
 
+Dans un dossier dédié (par exemple `/opt/backuphub`), avec `docker-compose.yml`, `env.example` et `SHA256SUMS` de la release :
+
 ```bash
-git clone https://github.com/dockev03/backuphub.git && cd backuphub/deploy
-cp .env.example .env
+sha256sum --check --ignore-missing SHA256SUMS
+cp env.example .env && chmod 600 .env
 ```
 
 Dans `.env`, renseigner au minimum :
@@ -45,7 +47,7 @@ BACKUPHUB_TLS_NAMES=<IP-du-serveur>,<nom-dns-éventuel>
 ```
 
 ```bash
-docker compose up -d
+docker compose pull && docker compose up -d
 docker compose logs server | grep -E "setup token|TLS fingerprint"
 ```
 
