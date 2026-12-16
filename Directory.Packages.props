@@ -30,7 +30,7 @@
   </ItemGroup>
   <ItemGroup Label="Alerts">
     <!-- SMTP client for the e-mail alerts (F36). MIT; brings MimeKit (MIT) and BouncyCastle.Cryptography. -->
-    <PackageVersion Include="MailKit" Version="4.18.2" />
+    <PackageVersion Include="MailKit" Version="5.1.0" />
     <!-- Liquid templates of the e-mails, rendered without code execution (W03). MIT. -->
     <PackageVersion Include="Fluid.Core" Version="2.41.2" />
   </ItemGroup>
