@@ -44,6 +44,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 
 - CSP stricte (`default-src 'self'`, pas de `unsafe-inline` pour les scripts), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `frame-ancestors 'none'`, HSTS dans les conditions de S18.
 - Le front n'utilise jamais `dangerouslySetInnerHTML`.
+- Toute réponse de l'API porte `Cache-Control: no-store` par défaut (10c-3) : secrets montrés une fois (clé TOTP, codes de récupération, liens, mots de passe) jamais gardés par un cache ; seul un endpoint qui le décide explicitement s'en écarte (marque publique : `no-cache`).
 - `ForwardedHeaders` configuré uniquement pour le proxy de confiance (liste explicite, pas `KnownProxies` vide avec acceptation globale).
 
 ### S3. Canal agents
@@ -196,7 +197,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 - Les secrets sont chiffrés avec une sous-clé Data Protection propre au tenant (purpose incluant le `TenantId`).
 - Un jeton d'enrôlement appartient à un tenant ; l'agent enrôlé en hérite et ne peut jamais en changer.
 - Tests d'isolation obligatoires : un utilisateur ou un agent d'un tenant ne lit, ne modifie ni ne référence aucune donnée d'un autre tenant.
-- **Services de plateforme autorisés à ignorer les filtres** (liste exhaustive, à tenir à jour) : `PlatformUserDirectory` (`ResolveTenantByUserNameAsync`, `ResolveTenantByUserIdAsync`, `AnyUserAsync`). Il ne renvoie que des identifiants de tenant ou un booléen, jamais une entité. Usages : recherche du tenant du compte à la connexion (avant toute session), recherche du tenant du compte nommé par le cookie de l'étape mot de passe pour le second facteur, et test « un compte existe » du jeton de setup. Toute autre requête s'exécute dans un tenant résolu. Couvert par `TenantIsolationTests` et `LoginTests`.
+- **Services de plateforme autorisés à ignorer les filtres** (liste exhaustive, à tenir à jour, revue en 10c-3) : `PlatformUserDirectory` (`ResolveTenantByUserNameAsync`, `ResolveTenantByUserIdAsync`, `ResolveTenantByActivationTokenHashAsync`, `AnyUserAsync`) et `PlatformAgentDirectory` (`ResolveTenantByEnrollmentTokenHashAsync`, `ResolveActiveAgentByCertificateAsync`). Ils ne renvoient que des identifiants (tenant, agent) ou un booléen, jamais une entité. Usages : recherche du tenant du compte à la connexion (avant toute session), recherche du tenant du compte nommé par le cookie de l'étape mot de passe pour le second facteur, recherche du tenant d'un lien d'activation (10c-2) et d'un jeton d'enrôlement, identification de l'agent actif par l'empreinte de son certificat sur le canal mTLS, et test « un compte existe » du jeton de setup. Toute autre requête s'exécute dans un tenant résolu. Couvert par `TenantIsolationTests` et `LoginTests`.
 - **Exception du callback OAuth** : `GET /api/v1/destinations/oauth/callback` n'a pas de session ; le tenant vient du `state`, un jeton signé par le serveur à partir de la session au démarrage du flux (ADR-0016). Le scope n'entre dans ce tenant qu'après validation du `state` ; un `state` forgé, expiré, rejoué ou visant la destination d'un autre tenant ne donne accès à rien (test d'intégration).
 - **Sources du tenant en v1** : claim `tenant_id` du cookie de session, posée par `TenantClaimsPrincipalFactory` et conservée par la revalidation du security stamp ; compte trouvé à la connexion ; tenant par défaut pour l'assistant de premier démarrage. Une session sans claim est refusée. Le tenant d'un scope ne peut pas changer une fois posé.
 ### S20. Export et import de la configuration (F45, ADR-0017)
@@ -210,7 +211,7 @@ BackupHub donne au serveur central un pouvoir important sur chaque machine : lir
 ## Checklist de revue sécurité (à appliquer à chaque phase)
 
 - [ ] Aucun nouveau chemin d'exécution de commande déclenchable par le serveur.
-- [ ] Tout nouvel endpoint REST a une politique d'autorisation explicite et un test qui vérifie le refus en anonyme et en `Viewer` si mutant.
+- [ ] Tout nouvel endpoint REST a une politique d'autorisation explicite et un test qui vérifie le refus en anonyme et en `Viewer` si mutant (automatique depuis 10c-3 : `AuthorizationPolicyTests` couvre chaque endpoint ; une lecture réservée aux administrateurs s'ajoute à `AdminOnlyReads`).
 - [ ] Toute nouvelle commande agent valide ses entrées et est couverte par un test de rejet.
 - [ ] Aucun secret dans les logs, les exceptions, les réponses API ou le dépôt.
 - [ ] Les actions sensibles ajoutées sont auditées.
