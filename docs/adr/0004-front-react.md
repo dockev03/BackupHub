@@ -9,7 +9,7 @@ Exigence d'une interface soignée et moderne, sans préférence de framework.
 
 ## Décision
 
-SPA **React + TypeScript + Vite**, **Tailwind CSS**, composants **shadcn/ui**, icônes lucide-react, graphiques Recharts, animations framer-motion, données via TanStack Query, formulaires react-hook-form + zod. Servie en statique par le serveur ASP.NET Core (même origine, cookies `SameSite=Strict`).
+SPA **React + TypeScript + Vite**, **Tailwind CSS**, composants **shadcn/ui**, icônes lucide-react, graphiques Recharts, animations framer-motion, données via TanStack Query, routage react-router, traductions react-i18next ; formulaires gérés par l'état React (react-hook-form et zod, envisagés au départ, n'ont pas été utilisés). Servie en statique par le serveur ASP.NET Core (même origine, cookies `SameSite=Strict`).
 
 ## Direction visuelle
 

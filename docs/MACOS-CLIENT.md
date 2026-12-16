@@ -1,5 +1,7 @@
 # Client macOS
 
+> **Prévu (phase 11), pas encore développé.** Ce document est une spécification : aucune version de BackupHub ne fournit d'agent macOS à ce jour.
+
 Même agent que Linux et Windows (.NET 10, `osx-arm64` et `osx-x64`), avec un client de barre de menus partagé avec Windows.
 
 ## Composants
@@ -25,7 +27,9 @@ Le client de barre de menus est le **même projet Avalonia que le client Windows
 
 ```bash
 sudo installer -pkg BackupHub-Agent.pkg -target /
-sudo /usr/local/<marque>/bin/<binaire> enroll --server https://<ip-ou-domaine>:9443 --token <jeton> --ca-fingerprint <empreinte-CA>
+sudo /usr/local/<marque>/bin/<binaire> init --config <agent.json> --server https://<ip-ou-domaine>:9443 --ca-fingerprint <empreinte-CA>
+# Le jeton n'est jamais un argument : il est lu sur l'entrée standard
+printf '%s\n' '<jeton>' | sudo /usr/local/<marque>/bin/<binaire> enroll --config <agent.json> --token-stdin
 ```
 
 - **Signature Developer ID et notarisation** Apple fortement recommandées : sans elles, Gatekeeper bloque l'installation et l'utilisateur doit l'autoriser manuellement dans Réglages Système. Le pipeline prévoit l'étape, activée si la marque fournit ses identifiants Apple.

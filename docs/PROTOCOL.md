@@ -123,11 +123,13 @@ message JobEvent {
   string job_id = 2;
   JobEventType type = 3;                   // STARTED | PROGRESS | SUCCEEDED | FAILED | CANCELLED
   int64 timestamp_unix_ms = 4;
-  RunTrigger trigger = 5;                  // SCHEDULED | MANUAL | DATABASE_RESTORE (06b) | FILE_RESTORE (07a-2) | LOCAL_TRAY = 8 (09a) ; restaurations : run_id = restore_id
+  RunTrigger trigger = 5;                  // SCHEDULED = 1 | MANUAL = 2 | DATABASE_RESTORE = 3 (06b) | FILE_RESTORE = 4 (07a-2) | INTEGRITY_CHECK = 5, RESTORE_TEST = 6, SNAPSHOT_DELETION = 7 (07b) | LOCAL_TRAY = 8 (09a) ; hors sauvegardes, run_id = identifiant de l'opération
   ProgressInfo progress = 6;               // si PROGRESS, 1 par seconde au plus
   RunSummary summary = 7;                  // si SUCCEEDED
   string error_message = 8;                // si FAILED, ou avertissement d'un SUCCEEDED ; sans secret
   string restore_directory = 9;            // FILE_RESTORE : dossier choisi par l'agent, sur chaque événement (07a-2)
+  IntegrityResult integrity = 10;          // INTEGRITY_CHECK, sur SUCCEEDED (07b)
+  RestoreTestReport restore_test = 11;     // RESTORE_TEST, sur SUCCEEDED (07b)
 }
 
 message ProgressInfo {                     // compteurs seulement, jamais un nom de fichier
@@ -177,7 +179,7 @@ message ServerMessage {
     RunJobNow         run_job_now = 5;      // phase 04 : réponse RunAccepted, puis JobEvent
     CancelRun         cancel_run = 6;       // phase 04 : réponse Ack, puis JobEvent CANCELLED
     RestoreFiles      restore_files = 7;    // 07a-2 : restic restore vers un sous-dossier de restoreDirectory (F21, F25) ; RunAccepted, puis JobEvent
-    Ping              ping = 8;
+
     TestDestination   test_destination = 9; // phase 04 : rclone lsd sur une destination
     GetRepositoryStats get_repository_stats = 10; // 05b : restic stats + rclone about (F13)
     DiscoverDocker    discover_docker = 11; // 06a-2 : conteneurs de bases et projets Compose (F02)
@@ -188,7 +190,8 @@ message ServerMessage {
     CheckRepository   check_repository = 16; // 07b : restic check (F20) ; RunAccepted, puis JobEvent
     VerifyRestore     verify_restore = 17;  // 07b : test de restauration (F23) ; RunAccepted, puis JobEvent
     ForgetSnapshots   forget_snapshots = 18; // 07b : suppression de snapshots après délai de grâce (F26) ; RunAccepted, puis JobEvent
-  }
+    UpdateAgent       update_agent = 19;    // 10b-2 : installer un paquet signé (F41) ; Ack, puis UpdateEvent
+  }                                         // le numéro 8 n'est pas utilisé
 }
 
 message GetRepositoryStats {
@@ -238,7 +241,7 @@ message JobDefinition {                 // 04c-2 : champs 1 à 5 et 11 ; 04d-2 :
   string pre_hook = 9;                  // 05b : NOM d'un hook local, ou vide
   string post_hook = 10;                // 05b : NOM d'un hook local, ou vide
   string destination_id = 11;
-  repeated string tags = 12;            // réservé
+                                        // le numéro 12 n'est pas utilisé
   BandwidthLimit bandwidth = 13;        // 04d-2 : limite d'envoi (F12), absente = illimité
   bool catch_up = 14;                   // 05a-1 : rattraper une exécution manquée au démarrage
   bool continue_on_pre_hook_failure = 15; // 05b : sauvegarder malgré l'échec du pré-hook (avertissement)
@@ -349,7 +352,7 @@ message BandwidthWindow {
 
 #### Envoi et stockage côté serveur (04d-1)
 
-- **`POST /api/v1/jobs/{id}/run`** (administrateurs) : le serveur envoie `RunJobNow` avec la `JobDefinition` du job (champs 1 à 8, 11, 13 et 14, **aucun secret**) à l'agent du job, dans le tenant de la session, et attend la réponse pendant `CommandTimeout`. `RunAccepted` -> **202** (`{ runId }`, en-tête `Location: /api/v1/runs/{runId}`) et le `JobRun` est créé aussitôt (`Running`, `Manual`). Refus : job inconnu ou d'un autre tenant -> 404 ; job désactivé (vérifié avant l'envoi, ou `ERROR_DISABLED`) -> 409 `job_disabled` ; `ERROR_BUSY` (un run est en cours) -> 409 `run_in_progress` ; agent hors ligne ou flux fermé -> 409 `agent_offline` ; timeout -> 504 ; file pleine -> 503 ; autre refus ou réponse illisible (`run_id` qui n'est pas un GUID, `Ack` au lieu de `RunAccepted`, `RunAccepted` joint à une erreur) -> 502 `agent_error`.
+- **`POST /api/v1/jobs/{id}/run`** (administrateurs) : le serveur envoie `RunJobNow` avec la `JobDefinition` du job (complète : planning, rétention, hooks par nom, sources typées, cohérence Docker ; **aucun secret**) à l'agent du job, dans le tenant de la session, et attend la réponse pendant `CommandTimeout`. `RunAccepted` -> **202** (`{ runId }`, en-tête `Location: /api/v1/runs/{runId}`) et le `JobRun` est créé aussitôt (`Running`, `Manual`). Refus : job inconnu ou d'un autre tenant -> 404 ; job désactivé (vérifié avant l'envoi, ou `ERROR_DISABLED`) -> 409 `job_disabled` ; `ERROR_BUSY` (un run est en cours) -> 409 `run_in_progress` ; agent hors ligne ou flux fermé -> 409 `agent_offline` ; timeout -> 504 ; file pleine -> 503 ; autre refus ou réponse illisible (`run_id` qui n'est pas un GUID, `Ack` au lieu de `RunAccepted`, `RunAccepted` joint à une erreur) -> 502 `agent_error`.
 - **`POST /api/v1/runs/{id}/cancel`** (administrateurs) : run inconnu ou d'un autre tenant -> 404 ; run qui n'est pas `Running` -> 409 `run_not_running` sans rien envoyer ; sinon `CancelRun` : `Ack` -> **202** (le run se termine par `CANCELLED`), `ERROR_NOT_FOUND` (l'agent ne fait plus tourner ce run) -> 409 `run_not_running` ; les autres échecs comme ci-dessus.
 - **Audit** : `RunStarted` et `RunCancelRequested` dès que la requête a atteint le flux de l'agent (`Success` = accepté ; `Details.jobId`, `Details.runId`, `Details.result`).
 - **Stockage idempotent** (clé `run_id` + type) : `STARTED` crée le run ou ne change rien ; `SUCCEEDED`, `FAILED` et `CANCELLED` le terminent une seule fois (un deuxième événement final est ignoré) ou le créent terminé si son début a été perdu ; `RunAccepted` et `STARTED` peuvent arriver dans les deux ordres (une création concurrente perd sur la clé primaire et s'applique au gagnant). `PROGRESS` n'est pas stocké. L'heure d'un événement est celle de l'agent, sauf si elle est absente ou à plus de 5 min dans le futur (heure du serveur). Le message (erreur, ou avertissement d'un run réussi) est borné à 1 024 caractères et n'est jamais journalisé. Un `SUCCEEDED` avec `repository_initialized` date `Repository.InitializedAt` (la première fois).
@@ -367,7 +370,7 @@ L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant
 - **Contenu** : la définition complète de **tous** les jobs de l'agent (activés ou non), jamais un secret ni une commande. Un job absent de la liste est supprimé pour l'agent. `RunJobNow` porte la même `JobDefinition`.
 - **Révision** : SHA-256 des couples (`job_id`, `Revision` du job) triés par identifiant, 32 premiers caractères hexadécimaux. Toute modification d'un job incrémente sa révision, un ajout ou une suppression change l'ensemble : rien n'est stocké pour elle. Un agent sans job a la révision `e3b0c44298fc1c149afbf4c8996fb924`.
 - **Envoi** : à la connexion, après `Welcome`, si `Hello.schedule_revision` n'est pas la révision courante ; après chaque création, modification ou suppression d'un job de l'agent (moins de 5 s s'il est connecté). En arrière-plan, une tâche par agent : les demandes arrivées pendant un envoi sont fusionnées en un passage de plus, qui relit les jobs (l'agent finit toujours avec le dernier ensemble, dans l'ordre). Agent hors ligne : rien n'est gardé, le planning part à sa connexion suivante. Échec (timeout, refus) : journalisé, repris à la connexion suivante.
-- **Agent** : vérifie la forme (révision de 32 caractères hexadécimaux minuscules, 1 000 jobs au plus, identifiants GUID uniques) puis remplace son planning et répond `Ack` ; sinon `ERROR_INVALID` et l'ancien planning reste. Depuis 05a-2, le planning accepté est écrit sur disque (`schedule.bin` dans le dossier de données, le message tel que reçu, `0600`, écriture atomique) et relu au démarrage : sa révision est annoncée dans `Hello` (une reconnexion ou un redémarrage sans changement ne renvoie rien). Un fichier illisible est ignoré : révision vide, le serveur renvoie le planning. Les sources restent contrôlées contre les racines locales au moment du run (S2).
+- **Agent** : vérifie la forme (révision de 32 caractères hexadécimaux minuscules, 1 000 jobs au plus, identifiants GUID uniques) puis remplace son planning et répond `Ack` ; sinon `ERROR_INVALID` et l'ancien planning reste. Depuis 05a-2, le planning accepté est écrit sur disque (`schedule.bin` dans le dossier de données, le message tel que reçu, `0600`, écriture atomique) et relu au démarrage : sa révision est annoncée dans `Hello` (une reconnexion ou un redémarrage sans changement ne renvoie rien). Un fichier illisible est ignoré : révision vide, le serveur renvoie le planning. Les sources restent contrôlées contre les racines locales au moment du run (S4).
 - **Fin de flux pendant un envoi** (05a-2) : quand l'agent ferme son flux, le serveur ne prend plus de requête mais laisse finir l'écriture en cours (5 s au plus) ; l'appel se termine sans erreur. Un planning non accusé parce que l'agent s'est déconnecté est repris à sa connexion suivante, comme pour un agent hors ligne.
 - **Validation côté serveur** (Cronos, le même analyseur que l'agent) : exactement 5 champs (pas de macro `@daily` ni de secondes), 128 caractères au plus, fuseau IANA connu (64 caractères au plus), au moins une exécution possible, et **au moins 5 minutes entre deux exécutions** (vérifié sur 4 000 occurrences ou 400 jours à partir d'une date fixe). Rétention : nombres de 0 à 10 000, mode `weekly` ou `eachRun`.
 - **Changement d'heure** (Cronos) : une heure sautée au printemps s'exécute une fois au moment du changement (02:30 le 29 mars 2026 à Paris -> 03:00) ; une heure répétée à l'automne s'exécute une fois ; une expression à intervalle (`*/5`) garde son intervalle en temps réel.
@@ -388,11 +391,11 @@ L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant
 - **Invalidation** : entrée supprimée quand son job quitte le planning (à la réception d'un `SyncSchedule`, et au démarrage d'après le planning stocké) ; fichier et clé supprimés quand l'agent reçoit `UNAUTHENTICATED` (révocation). Un agent coupé du réseau ne voit pas sa révocation : risque résiduel accepté (ADR-0005).
 - **File des `JobEvent`** : `job-events.bin` (propriétaire seul) garde les événements non transmis (hors `PROGRESS`), 10 000 au plus (environ une semaine de runs toutes les 5 minutes), le plus ancien abandonné au-delà. Un événement est ajouté au fichier à sa publication ; son retrait après écriture sur le flux est regroupé (1 s au plus). Au démarrage, la file est relue dans l'ordre et le fichier réécrit (un enregistrement coupé par un arrêt brutal termine le fichier, les précédents sont gardés).
 - **Livraison au moins une fois, sans doublon d'historique** : une écriture réussie sur le flux ne prouve pas la réception. Quand le flux se termine autrement que par l'arrêt de l'agent (erreur, fermeture, renouvellement du certificat), les événements écrits dans les 5 dernières minutes repassent en tête de file, dans leur ordre (décision 05a-3, option A). Le serveur les enregistre de façon idempotente (`run_id` + type) : un renvoi ne change pas l'historique.
-- **Rétention** (après un backup réussi, y compris avec fichiers illisibles, et pour un run manuel comme programmé) : si au moins un `keep_*` est supérieur à 0, `restic forget --tag bh-job:<job_id> --group-by= --keep-<n>=... --keep-within=7d`. `--group-by=` met tous les snapshots du job dans un seul groupe (un job dont les sources changent garde son compte). `--keep-within=7d` garde toujours les snapshots de moins de 7 jours (SECURITY.md S15, seuil par défaut, déverrouillage en phase 07). `--prune` est ajouté à chaque run (`EACH_RUN`) ou si le dernier prune réussi de ce job date de 7 jours ou plus (`WEEKLY`, défaut, aussi pour `UNSPECIFIED`), avec la limite d'envoi du run. Délai : 10 min pour `forget` seul, aucun avec `--prune` (annulable). Un échec, un dépassement ou une annulation de la rétention laisse le run `SUCCEEDED` avec un avertissement dans `error_message` (« Snapshot created, but the retention failed: ... ») : le snapshot existe, la réussite suivante réessaie.
+- **Rétention** (après un backup réussi, y compris avec fichiers illisibles, et pour un run manuel comme programmé) : si au moins un `keep_*` est supérieur à 0, `restic forget --tag bh-job:<job_id> --group-by=tags --keep-<n>=... --keep-within=<N>d`. `--group-by=tags` met les snapshots de chemins du job dans un groupe (un job dont les sources changent garde son compte) et chaque base ou projet Compose dans le sien. `--keep-within=<N>d` garde toujours les snapshots plus jeunes que le seuil du tenant (`RetentionPolicy.keep_within_days`, 7 jours par défaut, SECURITY.md S15). `--prune` est ajouté à chaque run (`EACH_RUN`) ou si le dernier prune réussi de ce job date de 7 jours ou plus (`WEEKLY`, défaut, aussi pour `UNSPECIFIED`), avec la limite d'envoi du run. Délai : 10 min pour `forget` seul, aucun avec `--prune` (annulable). Un échec, un dépassement ou une annulation de la rétention laisse le run `SUCCEEDED` avec un avertissement dans `error_message` (« Snapshot created, but the retention failed: ... ») : le snapshot existe, la réussite suivante réessaie.
 
 ### Hooks (05b)
 
-- **Déclaration** : seulement dans `agent.json` (`hooks` : nom -> `command`, `timeoutSeconds`), annoncés par nom dans `Hello.available_hooks` (SECURITY.md S2, S4). Nom : 1 à 64 caractères `[A-Za-z0-9._-]`, commençant par une lettre ou un chiffre.
+- **Déclaration** : seulement dans `agent.json` (`hooks` : nom -> `command`, `timeoutSeconds`), annoncés par nom dans `Hello.available_hooks` (SECURITY.md S4). Nom : 1 à 64 caractères `[A-Za-z0-9._-]`, commençant par une lettre ou un chiffre.
 - **Référence** : `JobDefinition.pre_hook` et `post_hook` portent un **nom**, jamais une commande. Le serveur refuse à l'enregistrement du job un nom mal formé (400, erreur par champ `hooks.preHook`, `hooks.postHook`) ou absent des hooks annoncés par l'agent (400, `code` `hook_unknown`, `hooks` : les noms inconnus). L'agent revérifie au moment du run : un nom qu'il ne déclare pas fait échouer le pré-hook (« Pre-hook 'x' is not declared in agent.json on this machine. »).
 - **Exécution** : la commande déclarée, sans argument ni shell ajouté par l'agent, dans un environnement construit de zéro (SECURITY.md S5) : les variables de base du système, `PATH` fixe (Linux, macOS : `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` ; Windows : dossiers système), `BACKUPHUB_JOB_ID`, `BACKUPHUB_RUN_ID` et, pour le post-hook, `BACKUPHUB_RUN_STATUS` (`succeeded`, `failed` ou `cancelled`). Aucun secret. Délai : `timeoutSeconds` du hook, puis arrêt de l'arbre de processus.
 - **Pré-hook** : avant les secrets et restic. Échec (code non nul, délai dépassé, lancement impossible, nom non déclaré) : run `FAILED` sans sauvegarde, `error_message` « Pre-hook 'x' failed with exit code N. Output: ... » ; avec `continue_on_pre_hook_failure`, la sauvegarde a lieu et le message devient un avertissement du `SUCCEEDED`. Annulation pendant le pré-hook : le hook est arrêté, le run se termine `CANCELLED`.
@@ -416,7 +419,8 @@ L'agent ne répond pas à un message sans `correlation_id` ou dont l'identifiant
 message DiscoverDocker {}
 
 enum DbEngine { DB_ENGINE_UNSPECIFIED = 0; DB_ENGINE_MARIADB = 1; DB_ENGINE_MYSQL = 2;
-                DB_ENGINE_POSTGRESQL = 3; DB_ENGINE_MONGODB = 4; DB_ENGINE_REDIS = 5; }
+                DB_ENGINE_POSTGRESQL = 3; DB_ENGINE_MONGODB = 4; DB_ENGINE_REDIS = 5;
+                DB_ENGINE_SQLITE = 6; } // 06d : jamais découvert, fichier sur l'hôte de l'agent
 
 message DockerDiscoveryResult {
   string docker_version = 1;                       // version du démon
@@ -442,7 +446,7 @@ message DockerComposeProject {
 ```
 
 - **Agent** : `ERROR_DISABLED` **avant de lancer quoi que ce soit** si `docker.enabled` est faux dans `agent.json` (S10). Sinon, CLI `docker` lancée sans shell, environnement vide, 30 s par commande, trois commandes figées seulement : `docker version --format {{.Server.Version}}`, `docker ps --quiet --no-trunc`, puis `docker inspect --type container --format <modèle figé> <id>...` (50 identifiants par appel, 500 conteneurs inspectés au plus ; seuls des identifiants complets de 64 chiffres hexadécimaux venus de `ps` sont passés). Le modèle d'`inspect` ne fait sortir que l'identifiant, le nom, l'image, les deux labels Compose, les ports exposés et les **noms** des variables d'environnement (`split` des modèles Go de Docker) : la valeur d'une variable ne quitte jamais le processus `docker` ; l'agent coupe en plus tout ce qui suit un `=`. Un conteneur dont l'identifiant, le nom, l'image ou le projet ne respecte pas les règles ci-dessous est écarté (compté dans le journal). Échecs : CLI introuvable, démon injoignable ou délai dépassé : `ERROR_INTERNAL` avec un message fixe ; une découverte déjà en cours : `ERROR_BUSY`.
-- **Registre local** : chaque découverte réussie remplace en bloc le registre des conteneurs de bases (`docker-containers.json` du dossier de données, relu au démarrage avec les mêmes contrôles). Une source `DatabaseSource` en mode conteneur (06a-3) ne pourra viser qu'un conteneur de ce registre, par son identifiant (S10).
+- **Registre local** : chaque découverte réussie remplace en bloc le registre des conteneurs de bases (`docker-containers.json` du dossier de données, relu au démarrage avec les mêmes contrôles). Une source `DatabaseSource` en mode conteneur (06a-3) ne peut viser qu'un conteneur de ce registre, par son identifiant (S10).
 - **Règles** (vérifiées par l'agent puis par le serveur) : identifiant `^[0-9a-f]{64}$` ; nom `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$` ; image `^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$` ; version (tag) `^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$` ; projet `^[a-z0-9][a-z0-9_-]{0,127}$` ; dossier de travail absolu (Unix ou `X:\`), 4 096 caractères, sans caractère de contrôle (sinon vide) ; port 1 à 65 535. Le serveur refuse une réponse entière qui en sort (502 `agent_error`).
 - **Moteurs** : dernier segment du dépôt de l'image (sans tenir compte de la casse) : `mariadb` ; `mysql`, `mysql-server` ; `postgres`, `postgresql`, `postgis` ; `mongo`, `mongodb` ; `redis`. Port : celui du moteur s'il est exposé ou si rien ne l'est, sinon le plus petit port TCP exposé. Identifiants exploitables : un jeu complet de variables présentes (une variante `_FILE` vaut la variable), voir `DATABASES.md`.
 - **Serveur** : délai `BackupHub:Agents:DockerDiscoveryTimeout` (7 min, de 1 min à 30 min). Seule une réponse valide remplace la découverte enregistrée de l'agent (`DockerDiscovery`, une ligne par agent).
@@ -750,7 +754,9 @@ message GetDestinationSecretsResponse {
 
 Accordé seulement pour un `TestDestination` en attente (voir « Test d'une destination »). Pour Google Drive, `SCOPE` est la portée sans son préfixe `https://www.googleapis.com/auth/` (rclone l'ajoute lui-même) et `TOKEN` le JSON attendu par rclone. Seul l'adaptateur `RcloneRemotes` (serveur) connaît la correspondance entre un type de destination et rclone.
 
-## Agents mobiles : `MobileGateway`
+## Agents mobiles : `MobileGateway` (prévu, phases 12 et 13)
+
+> Contrat cible : il n'existe pas encore dans `src/BackupHub.Contracts`.
 
 Les mobiles ne maintiennent pas de flux. Service unaire, mTLS obligatoire, même identité par certificat :
 
@@ -803,7 +809,7 @@ Si gRPC sur .NET MAUI pose problème lors du spike (phase 12), le même contrat 
 | Détection des versions restic/rclone | 5 s par binaire |
 | Fenêtre de renouvellement du certificat | 30 jours avant expiration (certificats de 90 jours) |
 | Nouvel essai après un renouvellement échoué | 5 min |
-| Runs simultanés par agent | 1, sans file d'attente (`ERROR_BUSY` pour un `RunJobNow` pendant un run) |
+| Runs simultanés par agent | 1. `RunJobNow` pendant un run : `ERROR_BUSY`, sans file. Les échéances planifiées attendent, une seule fois par job (05a-2) |
 | Progression d'un run (`PROGRESS`) | 1 par seconde au plus |
 | Arrêt d'un run annulé (Linux, macOS) | `SIGINT`, puis kill de l'arbre après 10 s ; Windows : kill immédiat |
 | `JobEvent` gardés hors connexion | 10 000, sur disque (hors `PROGRESS`) ; renvoi des événements écrits dans les 5 dernières minutes après une fin de flux |
@@ -878,8 +884,9 @@ message DockerConsistency { string project = 1; uint32 max_stop_seconds = 2; }
 | `ListSnapshotDirectory` | 07 | Fait en 07a-1 : voir « Snapshots » |
 | `DiffSnapshots` | 07 | Fait en 07a-1 (F24) : voir « Snapshots » |
 | `RestoreFiles` | 07 | Fait en 07a-2 : restauration vers un sous-dossier neuf de `restoreDirectory`, même agent ou autre agent (F21, F25) |
-| `CheckRepository` | 07 | `restic check --read-data-subset` (F20) |
-| `VerifyRestore` | 07 | Test de restauration automatique (F23) |
+| `CheckRepository` | 07 | Fait en 07b : `restic check --read-data-subset` (F20) |
+| `VerifyRestore` | 07 | Fait en 07b : test de restauration automatique (F23) |
+| `ForgetSnapshots` | 07 | Fait en 07b : suppression de snapshots après le délai de grâce (F26) |
 | `UpdateAgent` | 10 | Fait en 10b-2 : voir « Mise à jour de l'agent » (aucune URL, aucune commande) |
 
-`JobDefinition` gagne aussi `docker_consistency` (F04) et des `source_types` multiples. Le `RunTrigger` gagne `LOCAL_TRAY` (client Windows, 09a : une sauvegarde lancée depuis le client de la machine, signalée comme un run planifié, sans commande du serveur ; le serveur l'audite à la réception de `STARTED`), `RESTORE_TEST` et `INTEGRITY_CHECK`. Le canal local agent <-> client n'est pas du gRPC : voir `WINDOWS-CLIENT.md`.
+`JobDefinition` porte `sources` (champ 16, sources typées) et `docker_consistency` (champ 17, F04). `RunTrigger` comprend aussi `LOCAL_TRAY` (client Windows, 09a : une sauvegarde lancée depuis le client de la machine, signalée comme un run planifié, sans commande du serveur ; le serveur l'audite à la réception de `STARTED`), `INTEGRITY_CHECK`, `RESTORE_TEST` et `SNAPSHOT_DELETION` (07b). Le canal local agent <-> client n'est pas du gRPC : voir `WINDOWS-CLIENT.md`.

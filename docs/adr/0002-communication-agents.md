@@ -69,6 +69,7 @@ Les deux modes ont été vérifiés de bout en bout contre le serveur du spike (
 
 - **Retenu pour la phase 02 : self-contained single-file trimmed**. Il couvre le besoin (un seul binaire, pas de runtime à installer), se produit pour toutes les cibles depuis un seul runner Linux et reste compatible avec tout l'écosystème .NET.
 - **Native AOT : réaliste, non prérequis.** gRPC client et Protobuf fonctionnent en AOT sans avertissement, avec un gain net (taille divisée par 1,7, mémoire par 2). Contreparties : pas de compilation croisée entre OS (un runner par OS et par architecture, chaîne `clang` pour linux-arm64), et toutes les dépendances de l'agent (configuration, JSON, hôte de service) doivent être compatibles AOT (générateurs de source). L'agent sera écrit pour rester compatible AOT (`IsAotCompatible`, analyseurs de trimming actifs) ; la bascule sera réévaluée en phase 10 (release).
+- **État à la v1.0** : l'agent est publié en self-contained single-file compressé, **non élagué** (`deploy/agent/package.sh`, voir aussi ADR-0011). Ni l'élagage ni la compatibilité AOT (`IsAotCompatible`) n'ont été activés ; Native AOT n'est pas retenu pour la v1.0.
 
 ### Complément (phase 02, sous-étape 2a-1)
 

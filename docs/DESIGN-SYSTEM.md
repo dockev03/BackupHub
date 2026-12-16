@@ -12,7 +12,7 @@ Référence visuelle exécutable : **`docs/design/dashboard-reference.html`** (o
 
 ## Tokens
 
-Implémentés en variables CSS sur `:root`, redéfinis pour le sombre sous `[data-theme="dark"]` et `prefers-color-scheme`, exposés à Tailwind (`theme.extend.colors`) et à shadcn/ui. Les couleurs `accent*` viennent de la marque (`brand.json`) ; les autres sont fixes.
+Implémentés en variables CSS sur `:root`, redéfinis pour le sombre sous `[data-theme="dark"]` et `prefers-color-scheme`, exposés à Tailwind 4 par `@theme inline` (`src/web/src/index.css`). Les couleurs `accent*` viennent de la marque (`brand.json`) ; les autres sont fixes.
 
 | Token | Clair | Sombre | Usage |
 |---|---|---|---|
@@ -25,7 +25,7 @@ Implémentés en variables CSS sur `:root`, redéfinis pour le sombre sous `[dat
 | `--subtle` | `#B3B6BC` | `#5B616B` | Dénominateurs, désactivé |
 | `--accent` | `#F26A2E` | identique | Action principale, donnée du jour |
 | `--accent-2` | `#FF8A4C` | identique | Début des dégradés d'accent |
-| `--accent-soft` | `#FFE4D6` | `#3A2116` | Fonds teintés, statut « en cours » |
+| `--accent-soft` | `#FFE4D6` | mélange de 16 % d'accent et de `--surface` | Fonds teintés, statut « en cours » |
 | `--ink` / `--ink-fg` | `#16171A` / `#FFF` | `#F3F4F6` / `#111214` | Élément actif de navigation, popovers, info-bulles (s'inverse en sombre) |
 | `--success` / `-soft` | `#22C55E` / `#DCFCE7` | idem / `#12301F` | Réussi, évolution positive |
 | `--danger` / `-soft` | `#EF4444` / `#FEE2E2` | idem / `#3A1717` | Échec, évolution négative |
@@ -62,7 +62,7 @@ Les polices sont auto-hébergées dans l'application (pas d'appel à Google Font
 | `PillNav` | Conteneur pilule blanc ; élément actif en pilule `--ink` | Navigation |
 | `ThemeToggle` | Segment de deux boutons ronds soleil/lune | En-tête |
 | `IconButton` | Rond 42 px, fond surface, ombre, pastille d'alerte accent | Notifications, paramètres |
-| `HeaderSearch` | Grand champ souligné + bouton rond loupe, ouvre la palette Ctrl+K | Sous l'en-tête |
+| `HeaderSearch` | Grand champ souligné + bouton rond loupe (décoratif en v1, palette Ctrl+K non réalisée) | Sous l'en-tête |
 | `KpiStat` | Libellé gris, grand chiffre animé, `DeltaBadge` | Ligne KPI |
 | `DeltaBadge` | Pilule pleine vert/rouge, texte blanc 11 px gras | « +8% » |
 | `Card` | Surface, rayon 26 px, padding 22 px, ombre, élévation de 5 px au survol | Toutes les cartes |
@@ -83,7 +83,9 @@ Les polices sont auto-hébergées dans l'application (pas d'appel à Google Font
 | `ToastPill` | Pilule avec icône ronde teintée, titre et sous-titre | Dernier échec |
 | `DataTable` | En-têtes gris sans fond, lignes séparées par une bordure fine, survol `--surface-2` | Exécutions récentes |
 
-Tous les composants shadcn/ui utilisés (Dialog, DropdownMenu, Tabs, Input, Select, Tooltip, Toast...) sont restylés avec ces tokens : rayon pilule pour les contrôles, 26 px pour les surfaces, popovers et info-bulles en `--ink`.
+Ce tableau décrit la maquette. Les composants réalisés sont dans `src/web/src/components/ui/` ; `HatchedBarChart` est réalisé par `VolumeChart` et `DayStrip` par `UpcomingCard` (`src/web/src/dashboard/`) ; `HeatDots`, `InkPopover`, `SegmentLegend` et un `DataTable` générique ne sont pas réalisés en v1.
+
+Les composants de base (Dialog, Tabs, champs...) sont écrits dans le style de shadcn/ui avec ces tokens : rayon pilule pour les contrôles, 26 px pour les surfaces, popovers et info-bulles en `--ink`.
 
 ## Grille bento du tableau de bord
 
@@ -116,4 +118,4 @@ Les autres pages réutilisent la même grammaire : en-tête de page (titre + act
 - L'accent n'est jamais utilisé pour un état d'échec ou d'alerte (rouge et ambre réservés).
 - Pas de couleur codée en dur dans un composant : uniquement les tokens.
 - Les icônes de services tiers (Google Drive, Docker, etc.) ne reprennent pas leurs logos officiels : icônes génériques lucide-react.
-- Contraste AA vérifié pour le texte blanc sur l'accent de marque ; si une marque choisit un accent trop clair, `accentForeground` doit passer en sombre (contrôle à l'enregistrement de la marque).
+- Contraste AA vérifié pour le texte blanc sur l'accent de marque ; si une marque choisit un accent trop clair, `accentForeground` doit passer en sombre. Ce choix revient au propriétaire de la marque : aucun contrôle automatique n'est fait à l'enregistrement.

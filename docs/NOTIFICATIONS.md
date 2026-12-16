@@ -100,7 +100,7 @@ Le webhook garde son format versionné ci-dessus, Uptime Kuma et Healthchecks le
 - un modèle est vérifié avant d'être enregistré (syntaxe, puis rendu sur les données d'exemple) ; s'il échoue malgré tout à l'envoi, le modèle par défaut prend le relais et seul un avertissement est journalisé (événement, langue, type, raison ; jamais le source ni les valeurs).
 
 **API** (administrateurs) :
-- `GET /templates` : les 48 modèles (`event`, `locale`, `kind`, `customized`, `updatedAt`) ;
+- `GET /templates` : les 56 modèles, 14 événements en 2 langues et 2 types (`event`, `locale`, `kind`, `customized`, `updatedAt`) ;
 - `GET /templates/{event}/{locale}/{kind}` : source en vigueur (`source`), source par défaut (`default`) et `variables` ; `404` pour un événement, une langue ou un type inconnu ;
 - `PUT /templates/{event}/{locale}/{kind}` `{ subject?, html?, text }` : enregistre après vérification, sinon `400` avec l'erreur par champ (position comprise) ; audit `NotificationTemplateUpdated` ;
 - `DELETE /templates/{event}/{locale}/{kind}` : retour au modèle par défaut ; audit `NotificationTemplateReset` ;
@@ -126,6 +126,11 @@ Le webhook garde son format versionné ci-dessus, Uptime Kuma et Healthchecks le
 - `GET /api/v1/notifications/deliveries?limit=` : journal d'envoi (canal, événement, sujets, destinataires, statut `pending`, `sent` ou `failed`, tentatives, dernière erreur sous forme de code court).
 - Un message en attente d'un canal supprimé ou désactivé est abandonné (`channel_deleted`, `channel_disabled`).
 - Les messages envoyés ou abandonnés sont oubliés après `BackupHub:Alerts:HistoryRetention`.
+
+## SMTP et seuils d'alerte
+
+- `GET`, `PUT /api/v1/admin/email` (administrateurs) : réglages SMTP du tenant ; le mot de passe n'est jamais renvoyé. `POST /api/v1/admin/email/test` envoie un e-mail d'essai (`recipient`). `GET /api/v1/admin/email/outbox?limit=` liste les derniers e-mails (50 par défaut).
+- `GET` (tout utilisateur connecté), `PUT /api/v1/settings/alerts` (administrateurs) : seuil d'avertissement de quota en pourcentage (`quotaWarningPercent`) et facteur de retard d'une sauvegarde (`lateFactor`).
 
 ## Réglages du serveur
 

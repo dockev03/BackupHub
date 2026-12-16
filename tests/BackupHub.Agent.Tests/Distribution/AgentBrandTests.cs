@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.Json;
 using BackupHub.Agent.Enrollment;
 using BackupHub.Agent.Tests.Updates;
 using BackupHub.Agent.Updates;
@@ -9,6 +10,13 @@ namespace BackupHub.Agent.Tests.Distribution;
 [Collection("Distribution")]
 public sealed class AgentBrandTests : IDisposable
 {
+    private static readonly string[] UpdateKeyFields = ["updatePublicKey", "updatePublicKeyNext"];
+
+    private static readonly string[] IdentityFields =
+    [
+        "serviceName", "binaryName", "linuxInstallDir", "linuxConfigDir", "linuxDataDir", "windowsCompany", "windowsProductName", "msiUpgradeCode",
+    ];
+
     private readonly string _work = DistributionTools.NewTempDirectory();
 
     [Fact]
@@ -36,11 +44,41 @@ public sealed class AgentBrandTests : IDisposable
     }
 
     [Fact]
-    public void DefaultBrand_HasNoUpdateKey_SoTheAgentRefusesEveryUpdate()
+    public void DefaultBrand_TrustsExactlyTheUpdateKeysOfItsFile()
     {
+        using var file = JsonDocument.Parse(File.ReadAllText(Path.Combine(DistributionTools.RepoRoot, "branding", "default", "agent-brand.json")));
+        var declared = UpdateKeyFields.Count(name => file.RootElement.TryGetProperty(name, out _));
+
         var anchor = UpdateTrustAnchor.FromAssembly(typeof(AgentInfoFactory).Assembly);
 
-        anchor.Keys.Should().BeEmpty("the default brand ships without a signing key until its first signed release (10d-1)");
+        // Without a key in the file, the agent trusts none and refuses every remote update.
+        anchor.Keys.Should().HaveCount(declared);
+    }
+
+    [Fact]
+    public void RepositoryBrands_AreValid_AndNeverShareAnIdentity()
+    {
+        var files = Directory.GetDirectories(Path.Combine(DistributionTools.RepoRoot, "branding"))
+            .Select(directory => Path.Combine(directory, "agent-brand.json"))
+            .ToList();
+        files.Should().HaveCountGreaterThan(1, "the default brand and the demonstration brand");
+
+        foreach (var file in files)
+        {
+            var brand = Path.GetFileName(Path.GetDirectoryName(file))!;
+            var result = DistributionTools.Render("linux-x64", file, Path.Combine(_work, "repository-" + brand));
+            result.ExitCode.Should().Be(0, $"{brand}: {result.All}");
+        }
+
+        // Two brands on one machine must not fight over a service, a folder or an MSI upgrade chain.
+        var identities = files.Select(file =>
+        {
+            using var document = JsonDocument.Parse(File.ReadAllText(file));
+            return IdentityFields
+                .Select(name => name + "=" + document.RootElement.GetProperty(name).GetString())
+                .ToList();
+        }).ToList();
+        identities.SelectMany(values => values).Should().OnlyHaveUniqueItems();
     }
 
     [Fact]

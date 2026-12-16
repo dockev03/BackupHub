@@ -1,6 +1,6 @@
 # Déploiement
 
-Version courte, étape par étape : `INSTALLATION.md`.
+Version courte, étape par étape : `INSTALLATION.md`. Vie courante (mises à jour, sauvegarde du serveur, rotations, pannes) : `OPERATIONS.md`.
 
 Les valeurs entre chevrons (`<...>`) sont à définir au moment du déploiement. Les ports indiqués sont les **valeurs par défaut de BackupHub**, toutes configurables.
 
@@ -151,7 +151,7 @@ Supprimer ensuite `ring.key`, `ca.password` et `ca-clear.key`.
    docker compose pull && docker compose up -d
    ```
 
-   Depuis une copie du dépôt, la même chose se fait dans `deploy/` (`cp .env.example .env`). Les migrations de la base sont appliquées automatiquement au démarrage. Fixer `BACKUPHUB_VERSION` évite qu'un `docker compose pull` ultérieur change de version sans qu'on l'ait décidé (`latest` sinon).
+   Depuis une copie du dépôt, la même chose se fait dans `deploy/` (`cp .env.example .env`). Les migrations de la base sont appliquées automatiquement au démarrage. Fixer `BACKUPHUB_VERSION` évite qu'un `docker compose pull` ultérieur change de version sans qu'on l'ait décidé (`latest` sinon, qui désigne la dernière version stable, jamais une préversion).
 2. Récupérer dans les logs le jeton d'initialisation (affiché une seule fois) et l'empreinte du certificat HTTPS auto-signé : `docker compose logs server | grep -E "setup token|TLS fingerprint"`. L'empreinte de la CA des agents (`Agents CA fingerprint`) y figure aussi ; l'UI la fournit avec chaque jeton d'enrôlement. Tant qu'aucun compte n'existe, un nouveau jeton est généré à chaque démarrage ; il disparaît dès que l'administrateur est créé.
 3. Ouvrir `https://<IP-du-serveur>:8443`, vérifier l'empreinte affichée par le navigateur, puis l'UI : l'assistant de premier démarrage (langue, compte Admin, TOTP, URL publiques, marque, première destination) s'ouvre avec ce jeton.
 
@@ -257,7 +257,7 @@ Les clients des moteurs de bases (`databases.tools`, optionnel) ne servent qu'au
 
 ### Enrôlement et démarrage de l'agent
 
-L'agent a deux commandes. Le jeton d'enrôlement ne passe jamais en argument (visible dans `ps`) : il est lu dans la variable `AGENT_ENROLL_TOKEN` ou sur l'entrée standard.
+L'agent a trois commandes : `enroll`, `run` et `init` (écrit un premier `agent.json`, utilisée par le MSI). `update-guard` est interne, lancée par l'agent pendant une mise à jour. Le jeton d'enrôlement ne passe jamais en argument (visible dans `ps`) : il est lu dans la variable `AGENT_ENROLL_TOKEN` ou sur l'entrée standard.
 
 ```bash
 # Une seule fois, après la création de agent.json (fait par le script d'installation)
@@ -339,13 +339,13 @@ Les mises à jour à distance (F41) n'installent qu'un paquet signé par la clé
 
 Section `updates` de `agent.json` : `allowRemoteUpdate` (vrai par défaut ; faux : l'agent refuse toute mise à jour à distance), `allowDowngrade` (faux par défaut), `rollbackAfterMinutes`. Conditions : sous Linux, l'agent doit tourner sous systemd (`systemd-run` et `systemctl` présents) ; sous Windows, en service installé par le MSI. Le travail se fait dans `<dataDirectory>/updates` (supprimé après validation) et l'état dans `<dataDirectory>/update-state.json`. **Écart Windows** : le retour arrière remet seulement l'exécutable de l'agent, la base MSI affiche alors la nouvelle version ; relancer une mise à jour ou réparer avec le MSI d'origine la remet en cohérence.
 
-Rotation : générer une nouvelle paire, la déclarer dans `updatePublicKeyNext`, distribuer une version signée par l'ancienne clé, puis signer avec la nouvelle et la passer dans `updatePublicKey` (procédure complète dans `OPERATIONS.md`, 10d-2).
+Rotation : générer une nouvelle paire, la déclarer dans `updatePublicKeyNext`, distribuer une version signée par l'ancienne clé, puis signer avec la nouvelle et la passer dans `updatePublicKey` (procédure complète dans `OPERATIONS.md`).
 
 ## Publication d'une release
 
 Réservé au propriétaire de la marque (le dépôt et sa clé de signature). Le workflow `release.yml` construit tout ; seule la signature des paquets de mise à jour se fait à la main, sur la machine hors ligne de la clé.
 
-1. Sur `main`, attendre que la CI du commit soit **verte**, puis poser un tag annoté et le pousser : `git tag -a v<X.Y.Z> -m "v<X.Y.Z>" && git push origin v<X.Y.Z>`. Un tag poussé avant la fin de la CI fait échouer le workflow : le relancer une fois la CI verte. Une préversion (`v<X.Y.Z>-rc.<N>`) suit le même chemin, est marquée « préversion » et ne déplace pas `latest`.
+1. Sur `main`, attendre que la CI du commit soit **verte**, puis poser un tag annoté et le pousser : `git tag -a v<X.Y.Z> -m "v<X.Y.Z>" && git push origin v<X.Y.Z>`. Un tag poussé avant la fin de la CI fait échouer le workflow : le relancer une fois la CI verte. **Ne pas créer le tag en publiant une release dans l'interface de GitHub** : la release serait déjà publiée quand le workflow veut créer son brouillon, et sa dernière étape échouerait. Une préversion (`v<X.Y.Z>-rc.<N>`) suit le même chemin, est marquée « préversion » et ne déplace pas `latest`.
 2. Le workflow vérifie la version, la marque et la CI, publie l'image serveur multi-arch sur GHCR (après un scan Trivy sans vulnérabilité haute ou critique corrigeable), construit les paquets agents et les MSI, puis crée une **release en brouillon** avec : archives `linux-x64`, `linux-arm64`, `win-x64`, binaires Linux seuls, MSI `fr-FR` et `en-US`, `docker-compose.yml`, `env.example`, `SHA256SUMS` et les notes de version (tirées des commits depuis la release précédente, `deploy/release/release-notes.sh`).
 3. Télécharger le brouillon sur la machine hors ligne, vérifier `SHA256SUMS`, puis signer (voir « Clé de signature des mises à jour d'agent ») :
 

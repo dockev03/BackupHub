@@ -1,6 +1,6 @@
 # Marque blanche
 
-Couvre W01 à W06 et F46. Modèle retenu : **une instance = un propriétaire** (ADR-0009). Toute personne peut installer BackupHub sous sa propre marque ; une instance ne sert qu'une marque.
+Couvre W01 à W06 et F46. Pas à pas pour créer sa marque : `BRANDING-GUIDE.md`. Modèle retenu : **une instance = un propriétaire** (ADR-0009). Toute personne peut installer BackupHub sous sa propre marque ; une instance ne sert qu'une marque.
 
 ## Ce qui est personnalisable
 
@@ -14,8 +14,8 @@ Couvre W01 à W06 et F46. Modèle retenu : **une instance = un propriétaire** (
 | Modèles d'e-mails et de notifications (W03) | API `/api/v1/notifications/templates` (08b-1, éditeur en 08b-3) : un modèle Fluid par événement, langue et type de canal ; par défaut, les modèles embarqués avec nom et couleur de la marque, en français et en anglais (`docs/NOTIFICATIONS.md`) | Exécution |
 | Nom du service agent, nom affiché, dossiers d'installation, nom du binaire | Fichier de marque agent | **Construction** |
 | Nom, icône et textes du client Windows et de l'installeur MSI | Fichier de marque agent | **Construction** |
-| Identifiant de bundle, icône et nom de l'agent et du client macOS, `.pkg` | Fichier de marque agent | **Construction** |
-| Nom, icône, écran de lancement, identifiants `applicationId` / `Bundle ID`, clés de signature des apps mobiles | `mobile-brand.json` | **Construction** |
+| Identifiant de bundle, icône et nom de l'agent et du client macOS, `.pkg` (prévu, phase 11) | Fichier de marque agent | **Construction** |
+| Nom, icône, écran de lancement, identifiants `applicationId` / `Bundle ID`, clés de signature des apps mobiles (prévu, phases 12 et 13) | `mobile-brand.json` | **Construction** |
 
 Les éléments « Construction » ne peuvent pas changer à l'exécution (noms de service, chemins, ressources d'un exécutable signé). Ils sont produits par le pipeline de build à partir d'un fichier de marque.
 
@@ -64,7 +64,7 @@ Les valeurs ci-dessus sont celles de la marque par défaut (`branding/default/`)
 - Export et import de configuration (F45, 10a-2) : les surcharges enregistrées en base et les images téléversées font partie du fichier ; la fusion superpose les surcharges du fichier à celles de la cible, le remplacement ne garde que celles du fichier. Le dossier monté et la marque embarquée ne sont jamais exportés. La marque étant globale en v1, l'importer la change pour toute l'instance.
 
 ### Front
-- Au démarrage, chargement de `/api/v1/branding`, puis injection des tokens en variables CSS sur `:root` (`--accent`, `--radius`...).
+- Au démarrage, chargement de `/api/v1/branding`, puis injection de variables CSS sur `:root` (`--brand-accent`, `--brand-radius`...), dont dérivent les tokens du design system.
 - Hook `useBrand()` pour le nom, les logos et les liens. Titre de page et favicon dynamiques.
 - Composants shadcn/ui configurés pour consommer uniquement les variables CSS.
 
@@ -97,7 +97,7 @@ Mise en œuvre (sous-étape 02c) :
 - `trayName`, `trayIcon`, `trayAccent` et `msiUpgradeCode` sont facultatifs et validés. Depuis 09b-2, `trayIcon` (fichier voisin du fichier de marque, embarqué à la construction) est le logo et l'icône de la fenêtre d'état du client, et `trayAccent` (`#RRGGBB`, défaut `#F26A2E`) sa couleur d'accent, jamais utilisée pour un état. Depuis 09c, `trayName` nomme la valeur `Run` qui lance le client à l'ouverture de session (défaut : `windowsProductName`) et `msiUpgradeCode` est l'`UpgradeCode` du MSI : **obligatoire pour construire le MSI** et à ne jamais changer ensuite (sinon une nouvelle version s'installe à côté de l'ancienne au lieu de la mettre à niveau). Le client est publié sous le nom `<binaryName>-tray.exe` ; le MSI (`<binaryName>-<version>-win-x64-<culture>.msi`), ses dialogues (`[ProductName]`), son icône (`trayIcon`), le service et les dossiers suivent la marque (`installer/windows/build-msi.ps1 -BrandFile`).
 - `updatePublicKey` et `updatePublicKeyNext` (10b-1, facultatifs) : clés publiques minisign qui signent les mises à jour de l'agent (F41, ADR-0011), soit la deuxième ligne du fichier `.pub` de `minisign -G` (`RW` suivi de 54 caractères base64). Elles sont embarquées dans l'agent à la construction (métadonnées de l'assembly). `updatePublicKeyNext` sert à la rotation : il exige `updatePublicKey` et doit en différer. **Un agent construit sans clé refuse toute mise à jour à distance** ; c'est le cas de la marque par défaut jusqu'à sa première release signée (10d-1). La clé secrète reste hors ligne, chez le propriétaire de la marque, jamais dans le dépôt ni sur le serveur.
 
-Le workflow de release accepte un paramètre de marque et produit binaires, scripts d'installation, MSI et image serveur aux couleurs choisies.
+Le workflow de release construit les paquets agents, les scripts d'installation et les MSI de la marque choisie (variable `RELEASE_BRAND`, ou marque saisie au lancement manuel). L'image serveur est la même pour toutes les marques : sa marque se règle à l'exécution.
 
 ## i18n (F46)
 
@@ -116,7 +116,8 @@ Disponible tant qu'aucun administrateur n'existe, protégé par le jeton de setu
 4. URL publique de l'UI et nom d'hôte public du canal agents (pré-remplis, vérification de cohérence).
 5. Marque : nom, logo, couleur d'accent (facultatif, modifiable plus tard).
 6. Première destination Google Drive (facultatif).
-7. Récapitulatif et prochaines étapes (ajouter un agent).
+
+L'assistant ouvre ensuite le tableau de bord.
 
 ## Sécurité des éléments de marque
 

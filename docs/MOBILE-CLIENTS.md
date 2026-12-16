@@ -1,5 +1,7 @@
 # Clients mobiles (Android et iOS)
 
+> **Prévu (phases 12 et 13), pas encore développé.** Ce document est une spécification : aucune application mobile n'est disponible à ce jour.
+
 Applications installées **hors des stores** (voir « Distribution »). Une seule base de code **.NET MAUI** (MIT) pour Android et iOS, partageant les contrats et modèles C# du projet (ADR-0013).
 
 ## Ce qu'un mobile n'est pas

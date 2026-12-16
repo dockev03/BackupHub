@@ -6,7 +6,7 @@ Instructions permanentes pour Claude Code sur ce dépôt. À lire en entier au d
 
 ## Le projet en une phrase
 
-**BackupHub** est une plateforme de sauvegarde auto-hébergée, open source (MIT) et **en marque blanche** : un **serveur central** (UI web + API) pilote des **agents** installés sur des machines Linux et Windows 11, qui sauvegardent fichiers et **bases de données** vers **Google Drive** en s'appuyant sur **Restic** (moteur) et **rclone** (transport). Agents disponibles pour **Linux, Windows 11 et macOS** (avec client de barre des tâches / de menus) et pour **Android et iOS** (applications installées hors store). L'interface est accessible directement sur `http(s)://<IP>:<port>` ; un reverse proxy est optionnel.
+**BackupHub** est une plateforme de sauvegarde auto-hébergée, open source (MIT) et **en marque blanche** : un **serveur central** (UI web + API) pilote des **agents** installés sur des machines Linux et Windows 11, qui sauvegardent fichiers et **bases de données** vers **Google Drive** en s'appuyant sur **Restic** (moteur) et **rclone** (transport). Agents disponibles pour **Linux et Windows 11** (avec client de barre des tâches sous Windows) ; **macOS, Android et iOS** (phases 11 à 13) sont prévus, rien n'est encore développé. L'interface est accessible directement sur `http(s)://<IP>:<port>` ; un reverse proxy est optionnel.
 
 Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque installation porte sa propre marque ; le modèle de données est multi-tenant (ADR-0014) mais la v1 n'expose qu'un tenant.
 
@@ -23,6 +23,9 @@ Modèle de déploiement : **une instance = un propriétaire** (ADR-0009). Chaque
 | `docs/design/dashboard-reference.html` | Maquette de référence du tableau de bord (à ouvrir dans un navigateur) |
 | `docs/DEPLOYMENT.md` | Docker Compose serveur, installation des agents |
 | `docs/INSTALLATION.md` | Guide d'installation rapide (serveur, Linux, hôtes Docker, Windows) |
+| `docs/OPERATIONS.md` | Exploitation : mises à jour, sauvegarde du serveur, rotations, pertes du serveur ou d'un agent |
+| `docs/RESTORE-MANUAL.md` | Restauration sans BackupHub |
+| `docs/BRANDING-GUIDE.md` | Produire sa propre marque de bout en bout |
 | `docs/FEATURES.md` | Catalogue des fonctionnalités retenues et phase cible |
 | `docs/DATABASES.md` | Sauvegarde et restauration des bases de données |
 | `docs/NOTIFICATIONS.md` | Canaux, règles, format du webhook, file d'envoi |
@@ -41,8 +44,8 @@ En cas de conflit : `SECURITY.md` > ADR > `ARCHITECTURE.md` > spécification de 
 - **Serveur** : .NET 10, ASP.NET Core, EF Core, PostgreSQL, gRPC (canal agents), ASP.NET Core Identity (auth UI).
 - **Front** : React + TypeScript + Vite, Tailwind CSS, shadcn/ui, lucide-react, TanStack Query, Recharts, framer-motion. Servi en statique par le serveur. Design : `docs/DESIGN-SYSTEM.md` et maquette `docs/design/dashboard-reference.html`, à respecter fidèlement.
 - **Agent** : .NET 10, application console publiée en self-contained single-file, exécutée en service systemd (Linux) ou service Windows.
-- **Client de bureau** (Windows + macOS) : application de barre des tâches/menus **Avalonia** (.NET 10), dialogue avec l'agent local par named pipe (Windows) ou socket Unix (macOS) ; installeurs MSI (WiX) et `.pkg`.
-- **Clients mobiles** : **.NET MAUI** (Android + iOS), synchronisation par réveils (pas de connexion permanente), distribution hors store.
+- **Client de bureau** (Windows livré, macOS en phase 11) : application de barre des tâches/menus **Avalonia** (.NET 10), dialogue avec l'agent local par named pipe (Windows) ou socket Unix (macOS) ; installeurs MSI (WiX) et `.pkg`.
+- **Clients mobiles** (phases 12 et 13, non développés) : **.NET MAUI** (Android + iOS), synchronisation par réveils (pas de connexion permanente), distribution hors store.
 - **i18n** : react-i18next côté front, ressources JSON côté serveur (e-mails, notifications). Français par défaut, anglais fourni.
 - **Modèles d'e-mails** : Fluid (syntaxe Liquid, rendu sans exécution de code).
 - **Moteur** : binaires `restic` et `rclone` pilotés par l'agent (jamais réimplémentés).
@@ -60,21 +63,27 @@ En cas de conflit : `SECURITY.md` > ADR > `ARCHITECTURE.md` > spécification de 
   /BackupHub.Contracts         Fichiers .proto partagés serveur/agent
   /BackupHub.Agent             Service agent (Linux + Windows)
   /BackupHub.Agent.Ipc         Contrat named pipe agent <-> client Windows
-  /BackupHub.Tray              Client de bureau Avalonia (Windows + macOS)
-  /BackupHub.Mobile            Application .NET MAUI (Android + iOS)
+  /BackupHub.Tray              Client de bureau Avalonia (Windows ; macOS en phase 11)
+  /BackupHub.Mobile            Application .NET MAUI (phases 12 et 13, pas encore créé)
   /web                         Front React
 /branding
-  /default                     Marque par défaut (BackupHub) : brand.json, logos, favicon
+  /default                     Marque par défaut (BackupHub) : brand.json, agent-brand.json, logos, icônes
+  /demo                        Marque fictive de démonstration (docs/BRANDING-GUIDE.md)
+/build                         Cibles MSBuild de la marque des agents, licences
 /installer
   /windows                     Projet WiX (MSI : service agent + client tray)
-  /macos                       Scripts pkgbuild/productbuild, LaunchDaemon, LaunchAgent
+  /macos                       Scripts pkgbuild/productbuild (phase 11, pas encore créé)
+/spikes                        Prototypes de la phase 00
 /tests
   /BackupHub.Domain.Tests
   /BackupHub.Application.Tests
   /BackupHub.Server.IntegrationTests
   /BackupHub.Agent.Tests
+  /BackupHub.Tray.Tests
 /deploy
-  docker-compose.yml, Dockerfile.server, scripts d'installation agent
+  docker-compose.yml, Dockerfile.server, smoke-test.sh
+  /agent                       Paquets et scripts d'installation des agents, signature
+  /release                     Notes de version
 /docs
 ```
 
@@ -140,7 +149,7 @@ Si une demande contredit l'une de ces règles, arrête-toi et explique pourquoi 
 ## Versions et publication
 
 - **SemVer**, tag annoté `vX.Y.Z` posé sur `main` **après fusion et CI verte** de `main`. Le push du tag publie l'image serveur sur GHCR (workflow `release.yml`).
-- **Phase N terminée** (dernière sous-étape fusionnée) : `v0.N.0` (`v0.10.0` après `v0.9.0`). Sous-étape intermédiaire fusionnée : pas de tag.
+- **Phase N terminée** (dernière sous-étape fusionnée) : `v0.N.0` jusqu'à la phase 09 ; la phase 10 se termine par `v1.0.0`. Sous-étape intermédiaire fusionnée : pas de tag.
 - **Correctif fusionné** (`fix/`) touchant l'application : version de correctif (`v0.N.1`, `v0.N.2`...).
 - **Docs ou CI seules** : pas de tag.
 - **`v1.0.0`** quand les phases 00 à 10 sont terminées et validées. Ensuite : étape = version mineure ; rupture (migration irréversible, variable de configuration supprimée ou renommée) = version majeure.
@@ -157,4 +166,4 @@ cd src/web && npm install && npm run dev
 docker compose -f deploy/docker-compose.yml up -d --build
 ```
 
-Ces commandes sont la cible ; elles deviennent valides au fil des phases.
+L'agent a besoin d'un `agent.json` de développement (jamais versionné) et d'un enrôlement ; `docker compose` a besoin de `deploy/.env` et de `deploy/secrets/` (`docs/DEPLOYMENT.md`).

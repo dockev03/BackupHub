@@ -31,7 +31,7 @@ Toute logique métier, base de données, authentification.
 
 - [x] `dotnet build` et `dotnet test` verts à la racine.
 - [x] `npm run build`, `npm run lint`, `npm test` verts dans `src/web`.
-- [ ] CI verte sur une PR de test. _(CI verte sur la branche de travail, Linux et Windows ; la PR de test reste à ouvrir.)_
+- [x] CI verte sur une PR de test. _(Toutes les PR fusionnées depuis passent par la CI, Linux et Windows.)_
 - [x] Spike : le RPC protégé refuse un client sans certificat et un client avec certificat non signé par la CA ; accepte un client avec certificat valide.
 - [x] Spike : le flux survit à une coupure réseau simulée avec reconnexion côté client.
 - [x] Tokens de `DESIGN-SYSTEM.md` implémentés (clair et sombre) ; composants de base (`Card`, `HeroCard`, `KpiStat`, `PillNav`, `Pill`, `IconButton`, `StatusBadge`) dans une page de démonstration fidèle à `docs/design/dashboard-reference.html`.
