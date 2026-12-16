@@ -190,7 +190,7 @@ jobs:
           [ "$RID" = win-x64 ] || raw=(--raw-binary)
           deploy/agent/package.sh "$RID" artifacts/release --version "$VERSION" --brand "$BRAND" "${raw[@]}"
           ls -l artifacts/release
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-agent-${{ matrix.rid }}
           path: artifacts/release
@@ -260,7 +260,7 @@ jobs:
             $signature = Get-AuthenticodeSignature $msi.FullName
             if ($signature.Status -ne 'Valid') { throw "$($msi.Name): signature $($signature.Status)." }
           }
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-agent-msi
           path: artifacts/release/*.msi
@@ -327,7 +327,7 @@ jobs:
           echo "Draft release $tag: sign the update packages offline, then publish it (DEPLOYMENT.md)."
       - name: Files built by hand
         if: needs.meta.outputs.publish != 'true'
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ needs.meta.outputs.brand }}-${{ needs.meta.outputs.version }}
           path: dist
