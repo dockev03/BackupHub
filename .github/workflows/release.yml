@@ -47,7 +47,7 @@ jobs:
       tags: ${{ steps.meta.outputs.tags }}
       signed: ${{ steps.meta.outputs.signed }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -121,7 +121,7 @@ jobs:
       TRIVY_IMAGE: aquasec/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
       PLATFORMS: linux/amd64,linux/arm64
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - name: Set up Buildx (multi-platform)
         run: docker buildx create --name release --driver docker-container --use
@@ -174,7 +174,7 @@ jobs:
       matrix:
         rid: [linux-x64, linux-arm64, win-x64]
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -203,7 +203,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
@@ -276,7 +276,7 @@ jobs:
     permissions:
       contents: write # create the draft release
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # the release notes read the commits since the previous tag
       - uses: actions/download-artifact@v5
