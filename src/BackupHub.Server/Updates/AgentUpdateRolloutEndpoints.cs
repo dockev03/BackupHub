@@ -49,6 +49,7 @@ internal static partial class AgentUpdateEndpoints
         CreateRolloutApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         IAgentUpdateRollouts rollouts,
         IAuditLog audit,
         CancellationToken cancellationToken)
@@ -71,7 +72,7 @@ internal static partial class AgentUpdateEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["waveSize"] = [$"1 to {AgentUpdateRollout.MaxWaveSize}."] });
         }
 
-        if (await ReauthenticateAsync(user, request.Code, userManager, reason => AuditRolloutRefusalAsync(audit, user.Id, packageId, reason)) is { } refused)
+        if (await verifier.VerifyAsync(user, request.Code, reason => AuditRolloutRefusalAsync(audit, user.Id, packageId, reason), UpdateCodeRequired) is { } refused)
         {
             return refused;
         }

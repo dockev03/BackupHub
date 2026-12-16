@@ -103,7 +103,7 @@ public sealed class DestinationTests(PostgresFixture postgres)
         (await viewer.SendAsync(HttpMethod.Patch, path, new { name = "y" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await viewer.SendAsync(HttpMethod.Put, $"{path}/token", new { token = PastedToken })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await viewer.PostAsync($"{path}/oauth/start")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await viewer.SendAsync(HttpMethod.Delete, path)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await viewer.PostAsync($"{path}/delete", new { code = viewer.Code() })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -242,9 +242,9 @@ public sealed class DestinationTests(PostgresFixture postgres)
         using var admin = await SignedInAsync(factory);
         var id = await CreateAsync(admin);
 
-        (await admin.SendAsync(HttpMethod.Delete, $"/api/v1/destinations/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await admin.PostAsync($"/api/v1/destinations/{id}/delete", new { code = admin.Code() })).StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await admin.GetAsync($"/api/v1/destinations/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
-        (await admin.SendAsync(HttpMethod.Delete, $"/api/v1/destinations/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await admin.PostAsync($"/api/v1/destinations/{id}/delete", new { code = admin.Code() })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await AuditAsync(factory, AuditAction.DestinationDeleted)).Should().ContainSingle();
     }
 
@@ -317,7 +317,7 @@ public sealed class DestinationTests(PostgresFixture postgres)
         (await foreign.SendAsync(HttpMethod.Patch, path, new { name = "pris" })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await foreign.SendAsync(HttpMethod.Put, $"{path}/token", new { token = PastedToken })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await foreign.PostAsync($"{path}/oauth/start")).StatusCode.Should().BeOneOf(HttpStatusCode.NotFound, HttpStatusCode.Conflict);
-        (await foreign.SendAsync(HttpMethod.Delete, path)).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await foreign.PostAsync($"{path}/delete", new { code = foreign.Code() })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await JsonOf(await admin.GetAsync(path))).GetProperty("name").GetString().Should().Be("Drive perso");
 
         // The same name is free in another tenant.
@@ -357,6 +357,6 @@ public sealed class DestinationTests(PostgresFixture postgres)
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await JsonOf(response)).GetProperty("clientId").GetString().Should().BeEmpty();
-        (await admin.SendAsync(HttpMethod.Delete, $"/api/v1/destinations/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await admin.PostAsync($"/api/v1/destinations/{id}/delete", new { code = admin.Code() })).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 }

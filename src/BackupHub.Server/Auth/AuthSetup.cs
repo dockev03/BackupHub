@@ -79,6 +79,7 @@ internal static class AuthSetup
         });
         services.AddMemoryCache();
         services.AddSingleton<PasskeyState>();
+        services.AddScoped<SecondFactorVerifier>();
 
         ConfigureCookie(services, IdentityConstants.ApplicationScheme, SessionCookieName, sliding: true);
         ConfigureCookie(services, IdentityConstants.TwoFactorUserIdScheme, TwoFactorCookieName, sliding: false);

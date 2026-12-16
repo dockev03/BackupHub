@@ -87,6 +87,10 @@ public sealed class AuthOptions
     /// <summary>Minimum password length; no composition rule (NIST SP 800-63B).</summary>
     [Range(8, 128)]
     public int PasswordMinLength { get; set; } = 12;
+
+    /// <summary>Life of an activation link, issued at account creation and second-factor reset (10c-2).</summary>
+    [Range(typeof(TimeSpan), "01:00:00", "14.00:00:00")]
+    public TimeSpan ActivationLinkLifetime { get; set; } = TimeSpan.FromHours(48);
 }
 
 /// <summary>Section <c>BackupHub:Auth:Passkeys</c>: passkeys (WebAuthn) as second factor (10c-1, ADR-0018).</summary>

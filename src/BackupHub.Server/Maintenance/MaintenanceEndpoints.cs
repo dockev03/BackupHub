@@ -156,6 +156,7 @@ internal static class MaintenanceEndpoints
         ScheduleDeletionApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         IMaintenance maintenance,
         IAuditLog audit,
         CancellationToken cancellationToken)
@@ -167,7 +168,7 @@ internal static class MaintenanceEndpoints
             return Results.Unauthorized();
         }
 
-        var refusal = await VerifyCodeAsync(userManager, user, request?.Code, reason =>
+        var refusal = await verifier.VerifyAsync(user, request?.Code, reason =>
             audit.WriteAsync(
                 new AuditEvent(AuditAction.SnapshotDeletionRequested, false)
                 {
@@ -206,6 +207,7 @@ internal static class MaintenanceEndpoints
         SaveProtectionApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         IMaintenance maintenance,
         IAuditLog audit,
         CancellationToken cancellationToken)
@@ -217,7 +219,7 @@ internal static class MaintenanceEndpoints
             return Results.Unauthorized();
         }
 
-        var refusal = await VerifyCodeAsync(userManager, user, request?.Code, reason =>
+        var refusal = await verifier.VerifyAsync(user, request?.Code, reason =>
             audit.WriteAsync(
                 new AuditEvent(AuditAction.ProtectionSettingsChanged, false)
                 {
@@ -235,33 +237,6 @@ internal static class MaintenanceEndpoints
         return result.Outcome == MaintenanceOutcome.Started ? Results.Ok(result.Value) : Refused(result);
     }
 
-    /// <summary>Null when the code is right; otherwise the answer, after counting a wrong code like a failed sign-in (S1).</summary>
-    private static async Task<IResult?> VerifyCodeAsync(UserManager<ApplicationUser> userManager, ApplicationUser user, string? rawCode, Func<string, Task> auditRefusal)
-    {
-        var code = rawCode?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
-        if (string.IsNullOrEmpty(code) || code.Length > 16)
-        {
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["The authenticator code is required."] });
-        }
-
-        if (await userManager.IsLockedOutAsync(user))
-        {
-            await auditRefusal("locked_out");
-            return Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later.");
-        }
-
-        var valid = user.TwoFactorEnabled
-            && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, code);
-        if (!valid)
-        {
-            await userManager.AccessFailedAsync(user);
-            await auditRefusal("invalid_code");
-            return Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code.");
-        }
-
-        await userManager.ResetAccessFailedCountAsync(user);
-        return null;
-    }
 
     private static IResult Refused<T>(MaintenanceResult<T> result) => result.Outcome switch
     {

@@ -120,7 +120,46 @@ internal static class AuthEndpoints
             return Results.Ok(new LoginResponse(Statuses.TwoFactorEnrollmentRequired));
         }
 
+        if (result.IsNotAllowed && user is { DisabledAt: not null })
+        {
+            return await DisabledSignInAsync(signInManager.UserManager, user, request.Password, audit, cancellationToken);
+        }
+
         return await FailedSignInAsync(result, user, request.UserName, "password", audit, cancellationToken);
+    }
+
+    /// <summary>
+    /// A disabled account (10c-2): only the right password learns that it is disabled, so that the answer reveals
+    /// nothing to whoever guesses; a wrong password still counts towards the lockout.
+    /// </summary>
+    private static async Task<IResult> DisabledSignInAsync(
+        UserManager<ApplicationUser> userManager,
+        ApplicationUser user,
+        string password,
+        IAuditLog audit,
+        CancellationToken cancellationToken)
+    {
+        if (await userManager.IsLockedOutAsync(user))
+        {
+            return await FailedSignInAsync(SignInResult.LockedOut, user, user.UserName, "password", audit, cancellationToken);
+        }
+
+        if (!await userManager.CheckPasswordAsync(user, password))
+        {
+            await userManager.AccessFailedAsync(user);
+            return await FailedSignInAsync(SignInResult.Failed, user, user.UserName, "password", audit, cancellationToken);
+        }
+
+        await audit.WriteAsync(new AuditEvent(AuditAction.LoginFailed, false)
+        {
+            UserId = user.Id,
+            Target = user.UserName,
+            Details = new Dictionary<string, string> { ["stage"] = "password", ["reason"] = "account_disabled" },
+        }, cancellationToken);
+        return Results.Problem(
+            statusCode: StatusCodes.Status403Forbidden,
+            title: "This account is disabled.",
+            extensions: new Dictionary<string, object?>(StringComparer.Ordinal) { ["code"] = "account_disabled" });
     }
 
     private static Task<IResult> LoginTwoFactorAsync(
@@ -195,9 +234,10 @@ internal static class AuthEndpoints
         var user = await EnterTwoFactorTenantAsync(context, directory, tenantScope, cancellationToken)
             ? await signInManager.GetTwoFactorAuthenticationUserAsync()
             : null;
-        if (user is null)
+        if (user is null || !await signInManager.CanSignInAsync(user))
         {
-            // No pending password step (or it expired).
+            // No pending password step (or it expired), or the account was disabled since (10c-2): every second
+            // step is refused here, recovery codes included, which Identity itself does not check.
             return Results.Problem(statusCode: StatusCodes.Status401Unauthorized, title: "Sign in with your password first.");
         }
 

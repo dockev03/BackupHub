@@ -112,7 +112,7 @@ public sealed class AgentPresenceTests(PostgresFixture postgres)
         using var call = await OpenAsync(client);
         ShouldBe(await events.NextAsync(), agent.AgentId, "online");
 
-        using (var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke"))
+        using (var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() }))
         {
             revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
@@ -151,7 +151,7 @@ public sealed class AgentPresenceTests(PostgresFixture postgres)
 
         foreach (var _ in Enumerable.Range(0, 2))
         {
-            using var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke");
+            using var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() });
             revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
 
@@ -168,12 +168,12 @@ public sealed class AgentPresenceTests(PostgresFixture postgres)
         using var client = theirs.Connect(factory);
         using var call = await OpenAsync(client);
 
-        using (var revoke = await admin.PostAsync($"/api/v1/agents/{theirs.AgentId}/revoke"))
+        using (var revoke = await admin.PostAsync($"/api/v1/agents/{theirs.AgentId}/revoke", new { code = admin.Code() }))
         {
             revoke.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
 
-        using (var unknown = await admin.PostAsync($"/api/v1/agents/{Guid.NewGuid()}/revoke"))
+        using (var unknown = await admin.PostAsync($"/api/v1/agents/{Guid.NewGuid()}/revoke", new { code = admin.Code() }))
         {
             unknown.StatusCode.Should().Be(HttpStatusCode.NotFound);
         }
@@ -191,12 +191,12 @@ public sealed class AgentPresenceTests(PostgresFixture postgres)
         using var admin = await SignedInAsync(factory);
         admin.Xsrf.SendToken = false;
 
-        using (var forbidden = await viewer.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke"))
+        using (var forbidden = await viewer.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = viewer.Code() }))
         {
             forbidden.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         }
 
-        using (var noToken = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke"))
+        using (var noToken = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() }))
         {
             noToken.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }

@@ -57,6 +57,7 @@ internal static class FileRestoreEndpoints
         RestoreFilesApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         Application.Jobs.IBackupJobs jobs,
         IFileRestores restores,
         IAgentCommands commands,
@@ -81,29 +82,16 @@ internal static class FileRestoreEndpoints
         if (crossAgent)
         {
             // Another agent receives the secrets of this repository: the administrator proves it is them again (F25).
-            var code = request?.Code?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
-            if (string.IsNullOrEmpty(code) || code.Length > 16)
+            if (SecondFactorVerifier.Normalize(request?.Code) is not { } code)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["The authenticator code is required to restore on another agent."] });
             }
 
-            if (await userManager.IsLockedOutAsync(user))
+            if (await verifier.CheckAsync(user, code) is { } reason)
             {
-                await AuditRefusalAsync(audit, user.Id, id, job.AgentId, snapshotId, input, "locked_out");
-                return Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later.");
+                await AuditRefusalAsync(audit, user.Id, id, job.AgentId, snapshotId, input, reason);
+                return SecondFactorVerifier.Rejection(reason);
             }
-
-            var valid = user.TwoFactorEnabled
-                && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, code);
-            if (!valid)
-            {
-                // Counted like a failed sign-in: guessing codes here locks the account as the login page would (S1).
-                await userManager.AccessFailedAsync(user);
-                await AuditRefusalAsync(audit, user.Id, id, job.AgentId, snapshotId, input, "invalid_code");
-                return Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code.");
-            }
-
-            await userManager.ResetAccessFailedCountAsync(user);
         }
 
         var prepared = await restores.PrepareAsync(id, snapshotId, input, user.Id, cancellationToken);

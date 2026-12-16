@@ -49,6 +49,7 @@ public static class PersistenceServiceCollectionExtensions
             .AddEntityFrameworkStores<BackupHubDbContext>()
             .AddUserStore<HashedRecoveryCodesUserStore>()
             .AddClaimsPrincipalFactory<TenantClaimsPrincipalFactory>()
+            .AddSignInManager<BackupHubSignInManager>()
             .AddDefaultTokenProviders();
     }
 }

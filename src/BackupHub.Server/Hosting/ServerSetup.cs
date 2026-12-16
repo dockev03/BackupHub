@@ -25,6 +25,7 @@ using BackupHub.Server.Notifications;
 using BackupHub.Server.Restores;
 using BackupHub.Server.Setup;
 using BackupHub.Server.Updates;
+using BackupHub.Server.Users;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.HttpsPolicy;
@@ -173,6 +174,8 @@ internal static class ServerSetup
 
         app.MapAuthEndpoints();
         app.MapSetupEndpoints();
+        app.MapUserEndpoints();
+        app.MapActivationEndpoints();
         app.MapAuditEndpoints();
         app.MapBrandingEndpoints();
         app.MapServerInfoEndpoints();

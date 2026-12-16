@@ -4,7 +4,9 @@ using BackupHub.Application.Audit;
 using BackupHub.Application.Tenants;
 using BackupHub.Domain.Agents;
 using BackupHub.Domain.Audit;
+using BackupHub.Infrastructure.Identity;
 using BackupHub.Server.Auth;
+using Microsoft.AspNetCore.Identity;
 
 namespace BackupHub.Server.Agents;
 
@@ -179,16 +181,43 @@ internal static class AgentEndpoints
 
     /// <summary>
     /// Revokes the agent and its certificates, then closes its stream; it can no longer connect. Revoking a revoked
-    /// agent changes nothing. An agent of another tenant is not found (S19).
+    /// agent changes nothing. An agent of another tenant is not found (S19). The administrator gives their current
+    /// TOTP code again (10c-2, S1); a refused code is audited.
     /// </summary>
-    private static async Task<IResult> RevokeAsync(Guid id, HttpContext context, IAgentRevocation revocation, CancellationToken cancellationToken)
+    private static async Task<IResult> RevokeAsync(
+        Guid id,
+        RevokeAgentRequest? request,
+        HttpContext context,
+        UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
+        IAgentDirectory directory,
+        IAgentRevocation revocation,
+        IAuditLog audit,
+        CancellationToken cancellationToken)
     {
-        if (!TryUserId(context, out var userId))
+        if (await userManager.GetUserAsync(context.User) is not { } user)
         {
             return Results.Unauthorized();
         }
 
-        var outcome = await revocation.RevokeAsync(id, userId, cancellationToken);
+        if (await directory.GetAsync(id, cancellationToken) is null)
+        {
+            return Results.NotFound();
+        }
+
+        if (await verifier.VerifyAsync(user, request?.Code, reason => audit.WriteAsync(
+                new AuditEvent(AuditAction.AgentRevoked, false)
+                {
+                    UserId = user.Id,
+                    AgentId = id,
+                    Details = new Dictionary<string, string>(StringComparer.Ordinal) { ["reason"] = reason },
+                },
+                CancellationToken.None), "The authenticator code is required to revoke an agent.") is { } refused)
+        {
+            return refused;
+        }
+
+        var outcome = await revocation.RevokeAsync(id, user.Id, cancellationToken);
         return outcome == AgentRevocationOutcome.NotFound ? Results.NotFound() : Results.NoContent();
     }
 
@@ -323,3 +352,6 @@ internal sealed record DirectoryListingResponse(string Path, IReadOnlyList<FsEnt
 
 /// <summary><c>Type</c>: <c>file</c>, <c>directory</c>, <c>symlink</c> or <c>other</c>.</summary>
 internal sealed record FsEntryResponse(string Name, string Type, long SizeBytes, DateTimeOffset? ModifiedAt, bool Readable);
+
+/// <param name="Code">The administrator's current TOTP code (10c-2).</param>
+internal sealed record RevokeAgentRequest(string? Code);

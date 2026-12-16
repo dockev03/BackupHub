@@ -25,6 +25,8 @@ namespace BackupHub.Server.Updates;
 /// </summary>
 internal static partial class AgentUpdateEndpoints
 {
+    private const string UpdateCodeRequired = "The authenticator code is required to update an agent.";
+
     public const string SignatureHeader = "X-Package-Signature";
 
     private const string Prefix = "/api/v1/agent-updates";
@@ -176,6 +178,7 @@ internal static partial class AgentUpdateEndpoints
         UpdateAgentApiRequest? request,
         HttpContext context,
         UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
         IAgentUpdateDispatcher dispatcher,
         IAuditLog audit,
         CancellationToken cancellationToken)
@@ -193,7 +196,7 @@ internal static partial class AgentUpdateEndpoints
         }
 
         // Installing code on a machine: the administrator proves it is them again (S11).
-        if (await ReauthenticateAsync(user, request.Code, userManager, reason => AuditRequestRefusalAsync(audit, user.Id, id, packageId, reason)) is { } refused)
+        if (await verifier.VerifyAsync(user, request.Code, reason => AuditRequestRefusalAsync(audit, user.Id, id, packageId, reason), UpdateCodeRequired) is { } refused)
         {
             return refused;
         }
@@ -224,37 +227,6 @@ internal static partial class AgentUpdateEndpoints
             BrowseErrorCodes.AgentTimeout => Problem(StatusCodes.Status504GatewayTimeout, dispatch.Refusal, "The agent did not answer in time."),
             _ => Problem(StatusCodes.Status502BadGateway, BrowseErrorCodes.AgentError, "The agent refused the request."),
         };
-    }
-
-    /// <summary>
-    /// The TOTP code of the signed-in administrator, asked again before code is installed on machines (S11): absent, 400;
-    /// wrong codes count towards the lockout like a failed sign-in (S1). Null when the code is right.
-    /// </summary>
-    internal static async Task<IResult?> ReauthenticateAsync(ApplicationUser user, string? rawCode, UserManager<ApplicationUser> userManager, Func<string, Task> auditRefusal)
-    {
-        var code = rawCode?.Replace(" ", string.Empty, StringComparison.Ordinal).Replace("-", string.Empty, StringComparison.Ordinal);
-        if (string.IsNullOrEmpty(code) || code.Length > 16)
-        {
-            return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["The authenticator code is required to update an agent."] });
-        }
-
-        if (await userManager.IsLockedOutAsync(user))
-        {
-            await auditRefusal("locked_out");
-            return Problem(StatusCodes.Status403Forbidden, "locked_out", "The account is locked: try again later.");
-        }
-
-        var valid = user.TwoFactorEnabled
-            && await userManager.VerifyTwoFactorTokenAsync(user, userManager.Options.Tokens.AuthenticatorTokenProvider, code);
-        if (!valid)
-        {
-            await userManager.AccessFailedAsync(user);
-            await auditRefusal("invalid_code");
-            return Problem(StatusCodes.Status400BadRequest, "invalid_code", "Invalid code.");
-        }
-
-        await userManager.ResetAccessFailedCountAsync(user);
-        return null;
     }
 
     /// <summary>The <c>.minisig</c> file, decoded from base64; null when absent or unreadable.</summary>

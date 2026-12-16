@@ -6,9 +6,11 @@ using BackupHub.Application.Tenants;
 using BackupHub.Domain.Audit;
 using BackupHub.Domain.Destinations;
 using BackupHub.Infrastructure.Destinations;
+using BackupHub.Infrastructure.Identity;
 using BackupHub.Server.Agents;
 using BackupHub.Server.Auth;
 using BackupHub.Server.Configuration;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 
 namespace BackupHub.Server.Destinations;
@@ -32,7 +34,7 @@ internal static class DestinationEndpoints
         group.MapGet("/{id:guid}", GetAsync).RequireAuthorization(AuthSetup.ReaderPolicy);
         group.MapPost(string.Empty, CreateAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPatch("/{id:guid}", UpdateAsync).RequireAuthorization(AuthSetup.AdminPolicy);
-        group.MapDelete("/{id:guid}", DeleteAsync).RequireAuthorization(AuthSetup.AdminPolicy);
+        group.MapPost("/{id:guid}/delete", DeleteAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPut("/{id:guid}/token", SetTokenAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPost("/{id:guid}/oauth/start", StartAsync).RequireAuthorization(AuthSetup.AdminPolicy);
         group.MapPost("/{id:guid}/test", TestAsync).RequireAuthorization(AuthSetup.AdminPolicy);
@@ -108,14 +110,38 @@ internal static class DestinationEndpoints
         return result.Outcome == DestinationOutcome.Done ? Results.Ok(result.Destination) : Refused(result.Outcome);
     }
 
-    private static async Task<IResult> DeleteAsync(Guid id, HttpContext context, IDestinations destinations, CancellationToken cancellationToken)
+    /// <summary>
+    /// Deleting a destination loses the server's access to its backups: the administrator gives their current TOTP
+    /// code again (10c-2, S1); a refused code is audited.
+    /// </summary>
+    private static async Task<IResult> DeleteAsync(
+        Guid id,
+        DeleteDestinationRequest? request,
+        HttpContext context,
+        UserManager<ApplicationUser> userManager,
+        SecondFactorVerifier verifier,
+        IDestinations destinations,
+        IAuditLog audit,
+        CancellationToken cancellationToken)
     {
-        if (!TryUserId(context, out var userId))
+        if (await userManager.GetUserAsync(context.User) is not { } user)
         {
             return Results.Unauthorized();
         }
 
-        var outcome = await destinations.DeleteAsync(id, userId, cancellationToken);
+        if (await verifier.VerifyAsync(user, request?.Code, reason => audit.WriteAsync(
+                new AuditEvent(AuditAction.DestinationDeleted, false)
+                {
+                    UserId = user.Id,
+                    Target = id.ToString(),
+                    Details = new Dictionary<string, string>(StringComparer.Ordinal) { ["destinationId"] = id.ToString(), ["reason"] = reason },
+                },
+                CancellationToken.None), "The authenticator code is required to delete a destination.") is { } refused)
+        {
+            return refused;
+        }
+
+        var outcome = await destinations.DeleteAsync(id, user.Id, cancellationToken);
         return outcome == DestinationOutcome.Done ? Results.NoContent() : Refused(outcome);
     }
 
@@ -348,3 +374,6 @@ internal static class TestErrorCodes
     public const string AgentNotFound = "agent_not_found";
     public const string DestinationNotConnected = "destination_not_connected";
 }
+
+/// <param name="Code">The administrator's current TOTP code (10c-2).</param>
+internal sealed record DeleteDestinationRequest(string? Code);

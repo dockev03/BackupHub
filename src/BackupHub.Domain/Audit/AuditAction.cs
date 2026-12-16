@@ -364,4 +364,35 @@ public enum AuditAction
 
     /// <summary>A user removed a passkey (TOTP), or was refused. <c>Target</c>: the user name. <c>Details.name</c>, or <c>reason</c>.</summary>
     PasskeyRemoved,
+
+    /// <summary>
+    /// An administrator created an account (10c-2, TOTP), or was refused. <c>Target</c>: the new user name.
+    /// <c>Details.userId</c>, <c>role</c>, or <c>reason</c>. Never the activation link nor the code.
+    /// </summary>
+    UserInvited,
+
+    /// <summary>
+    /// Someone opened an activation link and chose the password of their account, or was refused (expired or unknown
+    /// link). <c>Target</c>: the user name when known. <c>Details.reason</c> on refusal. Never the link nor the password.
+    /// </summary>
+    UserActivated,
+
+    /// <summary>An administrator issued a new activation link to an account still waiting for one (TOTP). <c>Target</c>: the user name.</summary>
+    UserActivationRenewed,
+
+    /// <summary>An administrator changed the role of an account (TOTP). <c>Target</c>: the user name. <c>Details.userId</c>, <c>from</c>, <c>to</c>, or <c>reason</c>.</summary>
+    UserRoleChanged,
+
+    /// <summary>An administrator disabled an account and ended its sessions (TOTP). <c>Target</c>: the user name. <c>Details.userId</c>, or <c>reason</c>.</summary>
+    UserDisabled,
+
+    /// <summary>An administrator enabled a disabled account again (TOTP). <c>Target</c>: the user name. <c>Details.userId</c>, or <c>reason</c>.</summary>
+    UserEnabled,
+
+    /// <summary>
+    /// An administrator reset the second factor of an account (TOTP): authenticator key, recovery codes, passkeys and
+    /// password removed, sessions ended, a new activation link issued. <c>Target</c>: the user name. <c>Details.userId</c>,
+    /// <c>passkeys</c>, or <c>reason</c>.
+    /// </summary>
+    UserTwoFactorReset,
 }

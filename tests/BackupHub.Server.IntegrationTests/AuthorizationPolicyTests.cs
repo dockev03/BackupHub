@@ -36,6 +36,9 @@ public sealed class AuthorizationPolicyTests(PostgresFixture postgres)
         // Google redirects the browser here without the SameSite=Strict session cookie: the signed, one-use, expiring
         // state is the credential, and the route is rate limited (ADR-0016, DestinationOAuthTests).
         "GET /api/v1/destinations/oauth/callback",
+        // Activation links (10c-2): the one-use, expiring token is the credential; rate limited (UserManagementTests).
+        "POST /api/v1/activation/check",
+        "POST /api/v1/activation",
     };
 
     /// <summary>The only endpoints a password-only session reaches (second factor not enrolled yet).</summary>

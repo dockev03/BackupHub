@@ -238,7 +238,7 @@ public sealed class AgentDirectoryTests(PostgresFixture postgres)
             certificate.GetProperty("notAfter").GetDateTimeOffset().Should().BeAfter(DateTimeOffset.UtcNow);
         }
 
-        using (var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke"))
+        using (var revoke = await admin.PostAsync($"/api/v1/agents/{agent.AgentId}/revoke", new { code = admin.Code() }))
         {
             revoke.StatusCode.Should().Be(HttpStatusCode.NoContent);
         }
