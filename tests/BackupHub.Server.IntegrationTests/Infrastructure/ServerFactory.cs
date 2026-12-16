@@ -93,6 +93,9 @@ public sealed class ServerFactory : WebApplicationFactory<Program>
         {
             // Tests sign in many times from the same address; RateLimitingTests lowers it again.
             ["BackupHub:Auth:RateLimitPermitLimit"] = "100000",
+            // The key ring is protected as in production (S5).
+            ["BackupHub:DataProtection:CertificatePath"] = TestCertificates.SharedDataProtectionPfx,
+            ["BackupHub:DataProtection:CertificatePassword"] = TestCertificates.DataProtectionPassword,
         };
         AssignFreePorts(merged, PortKeys);
         foreach (var (key, value) in settings ?? new Dictionary<string, string?>())

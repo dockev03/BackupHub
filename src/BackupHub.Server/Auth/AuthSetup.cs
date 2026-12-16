@@ -45,7 +45,7 @@ internal static class AuthSetup
     private const string AntiforgeryCookieName = "af";
     private const string HostPrefix = "__Host-";
 
-    public static IServiceCollection AddBackupHubAuth(this IServiceCollection services)
+    public static IServiceCollection AddBackupHubAuth(this IServiceCollection services, IConfiguration configuration, IHostEnvironment environment)
     {
         services.AddOptions<AuthOptions>().BindConfiguration(AuthOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
         services.AddOptions<PasskeyOptions>().BindConfiguration(PasskeyOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
@@ -159,14 +159,25 @@ internal static class AuthSetup
             });
         });
 
-        // Cookies and anti-forgery tokens must survive restarts: keys live in data/keys (0700).
-        services.AddDataProtection();
+        // Cookies, anti-forgery tokens and the secrets stored in the database (ITenantDataProtector) use this key ring:
+        // it lives in data/keys (0700), encrypted with a certificate kept outside the volume (S5).
+        services.AddOptions<DataProtectionKeyOptions>().BindConfiguration(DataProtectionKeyOptions.SectionName).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<DataProtectionKeyOptions>, DataProtectionKeyOptionsValidator>();
+        var dataProtection = services.AddDataProtection();
         services.AddOptions<KeyManagementOptions>().Configure<IOptions<ServerOptions>, IHostEnvironment, ILoggerFactory>(
             (keys, server, environment, loggerFactory) =>
-            {
-                var directory = Path.Combine(Path.GetFullPath(server.Value.DataDirectory, environment.ContentRootPath), "keys");
-                keys.XmlRepository = new FileSystemXmlRepository(CreatePrivateDirectory(directory), loggerFactory);
-            });
+                keys.XmlRepository = new FileSystemXmlRepository(CreatePrivateDirectory(KeysDirectory(server.Value, environment)), loggerFactory));
+
+        // The certificates are needed while registering; an invalid one is reported by the validator at startup.
+        var keyOptions = configuration.GetSection(DataProtectionKeyOptions.SectionName).Get<DataProtectionKeyOptions>() ?? new();
+        var certificates = DataProtectionCertificates.TryLoad(keyOptions, environment.ContentRootPath, []);
+        if (certificates is not null)
+        {
+            dataProtection.ProtectKeysWithCertificate(certificates.Current).UnprotectKeysWithAnyCertificate(certificates.All);
+            services.AddSingleton(certificates);
+        }
+
+        services.AddHostedService<KeyRingProtection>();
 
         services.AddHttpContextAccessor();
         services.AddSingleton<IAuditSource, HttpAuditSource>();
@@ -247,6 +258,10 @@ internal static class AuthSetup
         ui.AllowInsecureHttp ? CookieSecurePolicy.None : CookieSecurePolicy.Always;
 
     internal static string CookieName(string name, UiOptions ui) => ui.AllowInsecureHttp ? name : HostPrefix + name;
+
+    /// <summary>Folder of the Data Protection key ring.</summary>
+    public static string KeysDirectory(ServerOptions server, IHostEnvironment environment) =>
+        Path.Combine(Path.GetFullPath(server.DataDirectory, environment.ContentRootPath), "keys");
 
     private static DirectoryInfo CreatePrivateDirectory(string path)
     {
