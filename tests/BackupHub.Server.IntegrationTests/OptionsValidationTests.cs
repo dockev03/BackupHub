@@ -97,7 +97,7 @@ public sealed class StartupValidationTests(PostgresFixture postgres)
     /// already disposed that host, the deferred host throws ObjectDisposedException instead of the validation error,
     /// which the host has logged in any case.
     /// </summary>
-    private static void ShouldRefuseToStart(ServerFactory factory, string setting)
+    internal static void ShouldRefuseToStart(ServerFactory factory, string setting)
     {
         var start = () => factory.CreateClient();
 

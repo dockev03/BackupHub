@@ -69,7 +69,7 @@ internal static class ServerSetup
         services.AddBackupHubPersistence(connectionString);
         services.AddHealthChecks().AddDbContextCheck<BackupHubDbContext>(tags: [ReadyTag]);
         services.AddBackupHubBranding();
-        services.AddBackupHubAuth();
+        services.AddBackupHubAuth(builder.Configuration, builder.Environment);
         services.AddSingleton<SetupTokenService>();
         // Hosted after the migrator (which runs in StartingAsync): both read the database.
         services.AddHostedService(sp => sp.GetRequiredService<SetupTokenService>());

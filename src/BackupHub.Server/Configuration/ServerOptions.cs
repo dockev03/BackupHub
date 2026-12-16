@@ -105,3 +105,32 @@ public sealed class PasskeyOptions
     [RegularExpression(@"^(?=.{1,253}$)(?![0-9.]+$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$")]
     public string? ServerDomain { get; set; }
 }
+
+/// <summary>
+/// Section <c>BackupHub:DataProtection</c>: certificate protecting the Data Protection key ring at rest (SECURITY.md S5).
+/// The certificate is a PKCS#12 file with an RSA private key; it and its password come from outside the data volume
+/// (Docker secret, mounted file).
+/// </summary>
+public sealed class DataProtectionKeyOptions
+{
+    public const string SectionName = "BackupHub:DataProtection";
+
+    /// <summary>PKCS#12 (.pfx) file whose RSA key encrypts the key ring. Required unless <see cref="AllowUnprotectedKeys"/>.</summary>
+    public string? CertificatePath { get; set; }
+
+    /// <summary>Password of <see cref="CertificatePath"/>. Prefer <see cref="CertificatePasswordFile"/>.</summary>
+    public string? CertificatePassword { get; set; }
+
+    /// <summary>File holding the password of <see cref="CertificatePath"/> (Docker secret); a final line break is ignored.</summary>
+    public string? CertificatePasswordFile { get; set; }
+
+    /// <summary>Certificate replaced by <see cref="CertificatePath"/> (rotation): keys it protects are re-encrypted at startup.</summary>
+    public string? PreviousCertificatePath { get; set; }
+
+    public string? PreviousCertificatePassword { get; set; }
+
+    public string? PreviousCertificatePasswordFile { get; set; }
+
+    /// <summary>Stores the key ring unencrypted when no certificate is configured (development only, warned at each start).</summary>
+    public bool AllowUnprotectedKeys { get; set; }
+}
