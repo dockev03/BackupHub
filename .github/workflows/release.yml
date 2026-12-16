@@ -1,12 +1,28 @@
 name: Release
 
-# Pushing an annotated tag vX.Y.Z (or vX.Y.Z-pre.N) on main publishes the server image to GHCR.
-# The image name follows the repository: ghcr.io/<owner>/<repo>/server (lowercase).
+# 10d-1. Pushing an annotated tag vX.Y.Z (or vX.Y.Z-pre.N) on main, once the CI of its commit is green:
+#   - publishes the server image to GHCR (linux/amd64 + linux/arm64): ghcr.io/<owner>/<repo>/server (lowercase);
+#   - builds the agent packages (Linux and Windows archives, bare Linux binaries for the remote updates) and the
+#     Windows MSIs (fr-FR, en-US) for the brand of the repository (variable RELEASE_BRAND, default "default");
+#   - creates a DRAFT GitHub release with these files, docker-compose.yml, env.example, SHA256SUMS and the notes.
+# The update packages are signed afterwards, on the offline machine of the brand's minisign key (ADR-0011): the
+# owner adds the .minisig files and SHA256SUMS.minisig to the draft, then publishes it (DEPLOYMENT.md).
+# Run by hand (workflow_dispatch), it builds the agent files of any brand and version as a workflow artifact only:
+# no image, no release.
 on:
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version stamped on the agent files (SemVer X.Y.Z or X.Y.Z-pre)'
+        required: true
+      brand:
+        description: 'Brand: a folder of branding/ (empty: the RELEASE_BRAND variable, then "default")'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -16,12 +32,89 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  server-image:
-    name: Server image
+  meta:
+    name: Check the release
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read # read the CI result of the tagged commit
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      brand: ${{ steps.meta.outputs.brand }}
+      publish: ${{ steps.meta.outputs.publish }}
+      prerelease: ${{ steps.meta.outputs.prerelease }}
+      image: ${{ steps.meta.outputs.image }}
+      tags: ${{ steps.meta.outputs.tags }}
+      signed: ${{ steps.meta.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Check the version, the brand and the CI
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_BRAND: ${{ inputs.brand }}
+          RELEASE_BRAND: ${{ vars.RELEASE_BRAND }}
+          HAS_SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX != '' }}
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version="${GITHUB_REF_NAME#v}"
+            publish=true
+          else
+            version="$INPUT_VERSION"
+            publish=false
+          fi
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$version' is not a SemVer version (X.Y.Z[-prerelease])"; exit 1
+          fi
+          major_minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+
+          brand="${INPUT_BRAND:-${RELEASE_BRAND:-default}}"
+          if ! [[ "$brand" =~ ^[a-z0-9][a-z0-9-]*$ ]] || [ ! -f "branding/$brand/agent-brand.json" ]; then
+            echo "::error::'$brand' is not a folder of branding/ with an agent-brand.json"; exit 1
+          fi
+
+          if [ "$publish" = true ]; then
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::The tagged commit is not on main"; exit 1
+            fi
+            ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "missing"')
+            if [ "$ci" != "success" ]; then
+              echo "::error::CI on main for this commit is '$ci', not 'success': tag only after a green CI"; exit 1
+            fi
+          fi
+
+          image="ghcr.io/${GITHUB_REPOSITORY,,}/server"
+          tags="$image:$version"
+          prerelease=true
+          if [[ "$version" != *-* ]]; then
+            tags="$tags,$image:$major_minor,$image:latest"
+            prerelease=false
+          fi
+          {
+            echo "version=$version"
+            echo "brand=$brand"
+            echo "publish=$publish"
+            echo "prerelease=$prerelease"
+            echo "image=$image"
+            echo "tags=$tags"
+            echo "signed=$HAS_SIGNING_PFX"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, brand $brand, publish $publish, MSI signed $HAS_SIGNING_PFX"
+
+  server-image:
+    name: Server image
+    needs: meta
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
       packages: write # push to GHCR with GITHUB_TOKEN only
     env:
       # Same pinned scanner as ci.yml and security.yml (aquasec/trivy:0.76.2).
@@ -29,40 +122,6 @@ jobs:
       PLATFORMS: linux/amd64,linux/arm64
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Check tag and compute image tags
-        id: meta
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
-          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::$GITHUB_REF_NAME is not a SemVer tag (vX.Y.Z[-prerelease])"; exit 1
-          fi
-          major_minor="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::The tagged commit is not on main"; exit 1
-          fi
-          ci=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&branch=main&event=push&per_page=1" \
-            --jq '.workflow_runs[0].conclusion // "missing"')
-          if [ "$ci" != "success" ]; then
-            echo "::error::CI on main for this commit is '$ci', not 'success': tag only after a green CI"; exit 1
-          fi
-          image="ghcr.io/${GITHUB_REPOSITORY,,}/server"
-          tags="$image:$version"
-          if [[ "$version" != *-* ]]; then
-            tags="$tags,$image:$major_minor,$image:latest"
-          fi
-          {
-            echo "version=$version"
-            echo "image=$image"
-            echo "tags=$tags"
-          } >> "$GITHUB_OUTPUT"
-          echo "Publishing: $tags"
 
       - name: Set up Buildx (multi-platform)
         run: docker buildx create --name release --driver docker-container --use
@@ -85,8 +144,8 @@ jobs:
 
       - name: Build and push (amd64 + arm64, SBOM and provenance)
         env:
-          TAGS: ${{ steps.meta.outputs.tags }}
-          VERSION: ${{ steps.meta.outputs.version }}
+          TAGS: ${{ needs.meta.outputs.tags }}
+          VERSION: ${{ needs.meta.outputs.version }}
         run: |
           set -euo pipefail
           tag_args=()
@@ -105,3 +164,172 @@ jobs:
       - name: Log out
         if: always()
         run: docker logout ghcr.io
+
+  agent-packages:
+    name: Agent package (${{ matrix.rid }})
+    needs: meta
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        rid: [linux-x64, linux-arm64, win-x64]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Package
+        env:
+          RID: ${{ matrix.rid }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          BRAND: ${{ needs.meta.outputs.brand }}
+        run: |
+          set -euo pipefail
+          raw=()
+          # The bare single-file agent is the package of a remote update on Linux (a Windows agent takes the MSI).
+          [ "$RID" = win-x64 ] || raw=(--raw-binary)
+          deploy/agent/package.sh "$RID" artifacts/release --version "$VERSION" --brand "$BRAND" "${raw[@]}"
+          ls -l artifacts/release
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-agent-${{ matrix.rid }}
+          path: artifacts/release
+          retention-days: 7
+          if-no-files-found: error
+
+  agent-msi:
+    name: Agent MSI (win-x64)
+    needs: meta
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - name: Signing certificate of the brand
+        # Without the secrets the MSIs are released unsigned (SmartScreen warns; the release notes say it). No
+        # self-signed certificate here: it would only make the MSIs look signed.
+        id: cert
+        shell: pwsh
+        env:
+          SIGNING_PFX: ${{ secrets.WINDOWS_SIGNING_PFX }}
+          SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          TIMESTAMP_URL: ${{ vars.WINDOWS_SIGNING_TIMESTAMP_URL }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not $env:SIGNING_PFX) {
+            "thumbprint=" >> $env:GITHUB_OUTPUT
+            "timestamp=" >> $env:GITHUB_OUTPUT
+            Write-Host '::warning::No WINDOWS_SIGNING_PFX secret: the MSIs are not signed.'
+            exit 0
+          }
+          $path = Join-Path $env:RUNNER_TEMP 'signing.pfx'
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:SIGNING_PFX))
+          try {
+            $password = ConvertTo-SecureString $env:SIGNING_PASSWORD -AsPlainText -Force
+            $cert = Import-PfxCertificate -FilePath $path -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+              Where-Object HasPrivateKey | Select-Object -First 1
+          } finally { Remove-Item $path -Force }
+          "thumbprint=$($cert.Thumbprint)" >> $env:GITHUB_OUTPUT
+          "timestamp=$env:TIMESTAMP_URL" >> $env:GITHUB_OUTPUT
+      - name: Build
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+          BRAND: ${{ needs.meta.outputs.brand }}
+          THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+          TIMESTAMP_URL: ${{ steps.cert.outputs.timestamp }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $arguments = @{ BrandFile = "branding/$env:BRAND/agent-brand.json"; Version = $env:VERSION; OutputDir = 'artifacts/msi' }
+          if ($env:THUMBPRINT) {
+            $arguments.CertificateThumbprint = $env:THUMBPRINT
+            if ($env:TIMESTAMP_URL) { $arguments.TimestampUrl = $env:TIMESTAMP_URL }
+          }
+          installer/windows/build-msi.ps1 @arguments
+          New-Item -ItemType Directory -Force -Path artifacts/release | Out-Null
+          Move-Item artifacts/msi/*.msi artifacts/release/
+          Get-ChildItem artifacts/release
+      - name: Check the signatures
+        if: steps.cert.outputs.thumbprint != ''
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($msi in Get-ChildItem artifacts/release -Filter *.msi) {
+            $signature = Get-AuthenticodeSignature $msi.FullName
+            if ($signature.Status -ne 'Valid') { throw "$($msi.Name): signature $($signature.Status)." }
+          }
+      - uses: actions/upload-artifact@v5
+        with:
+          name: release-agent-msi
+          path: artifacts/release/*.msi
+          retention-days: 7
+          if-no-files-found: error
+
+  publish:
+    name: Release files
+    needs: [meta, server-image, agent-packages, agent-msi]
+    # The image job is skipped when run by hand: the files are still gathered, as a workflow artifact.
+    if: ${{ !cancelled() && needs.agent-packages.result == 'success' && needs.agent-msi.result == 'success' && (needs.meta.outputs.publish != 'true' || needs.server-image.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the release notes read the commits since the previous tag
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: release-agent-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          # The server is installed from these two files only (DEPLOYMENT.md); GitHub would rename ".env.example".
+          cp deploy/docker-compose.yml dist/docker-compose.yml
+          cp deploy/.env.example dist/env.example
+          cd dist
+          sha256sum -- * | tee SHA256SUMS
+      - name: Release notes
+        if: needs.meta.outputs.publish == 'true'
+        env:
+          IMAGE: ${{ needs.meta.outputs.image }}:${{ needs.meta.outputs.version }}
+          SIGNED: ${{ needs.meta.outputs.signed }}
+        run: |
+          set -euo pipefail
+          git fetch --force --tags origin
+          unsigned=()
+          [ "$SIGNED" = true ] || unsigned=(--unsigned-msi)
+          deploy/release/release-notes.sh "$GITHUB_REF_NAME" --image "$IMAGE" \
+            --repo-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${unsigned[@]}" | tee "$RUNNER_TEMP/notes.md"
+      - name: Draft release
+        if: needs.meta.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            # A re-run refreshes a draft; a published release is never changed by the workflow.
+            if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" != true ]; then
+              echo "::error::The release $tag is already published"; exit 1
+            fi
+            gh release upload "$tag" dist/* --clobber
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          else
+            flags=(--draft --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md")
+            [ "$PRERELEASE" != true ] || flags+=(--prerelease)
+            gh release create "$tag" "${flags[@]}" dist/*
+          fi
+          echo "Draft release $tag: sign the update packages offline, then publish it (DEPLOYMENT.md)."
+      - name: Files built by hand
+        if: needs.meta.outputs.publish != 'true'
+        uses: actions/upload-artifact@v5
+        with:
+          name: release-${{ needs.meta.outputs.brand }}-${{ needs.meta.outputs.version }}
+          path: dist
+          retention-days: 30
+          if-no-files-found: error
