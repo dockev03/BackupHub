@@ -1,3 +1,4 @@
+using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Pki;
@@ -45,6 +46,8 @@ internal static class AgentChannelSetup
             listen.UseHttps(new HttpsConnectionAdapterOptions
             {
                 ServerCertificate = certificate,
+                // S3: TLS 1.2 minimum (these options do not inherit the HTTPS defaults of the UI ports).
+                SslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
                 // Sent where the TLS stack allows it (Linux drops a self-signed root): agents read the CA from the
                 // certificate's own extension instead (AgentChannelTrust).
                 ServerCertificateChain = new X509Certificate2Collection(ca),
