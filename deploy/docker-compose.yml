@@ -1,5 +1,6 @@
 # Server + PostgreSQL. Usage (from this folder):
 #   cp .env.example .env    # then set DB_PASSWORD
+#   create the key ring certificate in ./secrets (docs/DEPLOYMENT.md, "Certificat du trousseau")
 #   docker compose up -d
 # Data lives in named volumes (no folder to prepare, no permission to fix): see docs/DEPLOYMENT.md
 # for backups. Build the image locally instead of pulling it: docker compose up -d --build
@@ -27,6 +28,12 @@ services:
       BackupHub__Auth__RateLimitPermitLimit: ${BACKUPHUB_AUTH_RATE_LIMIT:-10}
       BackupHub__Agents__SubjectAltNames: ${BACKUPHUB_AGENTS_NAMES:-}
       BackupHub__Agents__EnrollmentTokenLifetime: ${BACKUPHUB_ENROLLMENT_TOKEN_LIFETIME:-01:00:00}
+      # Certificate protecting the Data Protection key ring (S5): kept outside the server-data volume.
+      BackupHub__DataProtection__CertificatePath: /run/secrets/dataprotection-certificate
+      BackupHub__DataProtection__CertificatePasswordFile: /run/secrets/dataprotection-certificate-password
+    secrets:
+      - dataprotection-certificate
+      - dataprotection-certificate-password
     volumes:
       - server-data:/app/data
     ports:
@@ -58,3 +65,11 @@ services:
 volumes:
   server-data:
   db-data:
+
+# Files on the host, readable by the server's user (uid 1654). Back them up apart from the volumes: without them the
+# stored secrets cannot be decrypted.
+secrets:
+  dataprotection-certificate:
+    file: ${BACKUPHUB_DATAPROTECTION_CERTIFICATE_FILE:-./secrets/dataprotection.pfx}
+  dataprotection-certificate-password:
+    file: ${BACKUPHUB_DATAPROTECTION_PASSWORD_FILE:-./secrets/dataprotection.password}
