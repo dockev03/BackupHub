@@ -9,6 +9,12 @@ public sealed class AgentOptions
     /// <summary>Address of the agents channel, for example <c>https://192.168.1.10:9443</c>.</summary>
     public Uri? ServerUrl { get; set; }
 
+    /// <summary>
+    /// Address of the web console opened by the tray client, when this machine reaches it otherwise than the server
+    /// says (its <c>BackupHub:PublicUrl</c>). Optional.
+    /// </summary>
+    public Uri? ConsoleUrl { get; set; }
+
     /// <summary>SHA-256 of the internal CA, given with the enrollment token (hex, with or without colons).</summary>
     public string CaFingerprint { get; set; } = string.Empty;
 

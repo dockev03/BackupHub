@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using BackupHub.Agent.Connection;
 using BackupHub.Contracts;
 using Microsoft.Extensions.Options;
 
@@ -30,6 +31,11 @@ public sealed partial class AgentOptionsValidator : IValidateOptions<AgentOption
             || !string.IsNullOrEmpty(url.Fragment))
         {
             failures.Add("serverUrl must be an https address without path, for example https://192.168.1.10:9443.");
+        }
+
+        if (options.ConsoleUrl is not null && !ConsoleAddress.TryParse(options.ConsoleUrl.OriginalString, out _))
+        {
+            failures.Add("consoleUrl must be an absolute http(s) address without credentials, for example https://192.168.1.10:8443.");
         }
 
         try

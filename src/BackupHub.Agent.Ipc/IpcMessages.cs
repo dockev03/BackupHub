@@ -45,7 +45,8 @@ public enum IpcRunOutcome
 
 /// <summary>
 /// What the tray shows: the state of the agent and of the jobs of this machine. <see cref="ServerUrl"/> is the address
-/// of the web console (scheme, host and port, no path), so that the tray can open it without ever talking to the server.
+/// of the web console (the <c>consoleUrl</c> of <c>agent.json</c>, else the public address the server gave), so that
+/// the tray can open it without ever talking to the server; null when there is none. Never the agents channel.
 /// </summary>
 public sealed record IpcStatus(
     IpcConnectionState Connection,

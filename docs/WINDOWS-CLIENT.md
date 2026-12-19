@@ -41,7 +41,7 @@ Le client de barre des tâches **ne parle jamais au serveur central**. Il dialog
 
 | Requête | Effet | Qui peut l'appeler |
 |---|---|---|
-| `GetStatus` | État de la connexion au serveur, adresse de la console web (`serverUrl`, schéma + hôte + port), jobs de cette machine (dernier succès, dernier résultat, prochaine échéance), sauvegarde en cours et sa progression | Tout utilisateur local |
+| `GetStatus` | État de la connexion au serveur, adresse de la console web (champ `serverUrl` : `consoleUrl` d'`agent.json` si présente, sinon `BackupHub:PublicUrl` reçue dans le dernier `Welcome` ; jamais l'adresse du canal des agents ; absente, l'entrée « Ouvrir la console » est grisée), jobs de cette machine (dernier succès, dernier résultat, prochaine échéance), sauvegarde en cours et sa progression | Tout utilisateur local |
 | `SubscribeEvents` | Après un acquittement, flux d'événements `Started`, `Progress`, `Succeeded`, `Failed`, `Cancelled` des sauvegardes (jamais de nom de fichier ni de message d'erreur) | Tout utilisateur local |
 | `RunJobNow(jobId)` | Lance une sauvegarde d'un job planifié ici et actif | Selon `tray.allowRunNow` dans `agent.json` : `none`, `admins` (défaut), `everyone` |
 | `CancelRun` | Arrête la **sauvegarde en cours** (restic reçoit `SIGINT`, comme une annulation du serveur). Une restauration ou une opération de maintenance n'est pas touchée | Comme `RunJobNow` |

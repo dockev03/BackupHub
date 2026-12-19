@@ -36,6 +36,7 @@ public sealed partial class AgentConnectionService(
     Updates.UpdateManager updates,
     Updates.UpdateEventOutbox updateEvents,
     AgentExitStatus exitStatus,
+    ConsoleAddress consoleAddress,
     IHostApplicationLifetime lifetime,
     TimeProvider timeProvider,
     ILogger<AgentConnectionService> logger) : BackgroundService
@@ -131,6 +132,12 @@ public sealed partial class AgentConnectionService(
         await call.RequestStream.WriteAsync(new AgentMessage { Hello = hello }, stoppingToken);
         var terms = WelcomeValidator.Validate(await ReadWelcomeAsync(call.ResponseStream, stoppingToken), identity.AgentId);
         _backoff.Reset();
+        consoleAddress.Received(terms.ConsoleUrl);
+        if (terms.ConsoleUrlIgnored)
+        {
+            LogConsoleUrlIgnored(logger);
+        }
+
         LogConnected(logger, identity.AgentId, terms.HeartbeatInterval.TotalSeconds);
         // The server accepted this version: an update that brought it is kept (10b-2).
         updates.OnConnected();
@@ -306,6 +313,9 @@ public sealed partial class AgentConnectionService(
         RpcException rpc => $"{rpc.StatusCode}: {rpc.Status.Detail}",
         _ => $"{e.GetType().Name}: {e.Message}",
     };
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The server gave a console address the tray client may not open (not an http(s) address without credentials); the tray will not offer it.")]
+    private static partial void LogConsoleUrlIgnored(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connecting to {ServerUrl}")]
     private static partial void LogConnecting(ILogger logger, Uri serverUrl);

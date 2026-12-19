@@ -18,6 +18,7 @@ using BackupHub.Domain.Restores;
 using BackupHub.Domain.Updates;
 using BackupHub.Infrastructure.Agents;
 using BackupHub.Infrastructure.Destinations;
+using BackupHub.Server.Configuration;
 using Google.Protobuf;
 using Grpc.Core;
 using Microsoft.Extensions.Options;
@@ -54,6 +55,7 @@ internal sealed partial class AgentGatewayGrpcService(
     IMaintenance maintenance,
     IAgentUpdates updates,
     IOptions<AgentsOptions> options,
+    IOptions<ServerOptions> server,
     TimeProvider timeProvider,
     ILogger<AgentGatewayGrpcService> logger) : AgentGateway.AgentGatewayBase
 {
@@ -121,6 +123,7 @@ internal sealed partial class AgentGatewayGrpcService(
                         HeartbeatIntervalSeconds = (uint)options.Value.HeartbeatInterval.TotalSeconds,
                         ServerTimeUnixMs = timeProvider.GetUtcNow().ToUnixTimeMilliseconds(),
                         CertificateRenewalWindowSeconds = (ulong)options.Value.CertificateRenewalWindow.TotalSeconds,
+                        ConsoleUrl = server.Value.PublicUrl?.AbsoluteUri ?? string.Empty,
                     },
                 },
                 stream.Token);

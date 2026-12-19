@@ -132,6 +132,29 @@ public sealed class AgentOptionsTests
         Validate(options).Succeeded.Should().BeTrue();
     }
 
+    [Theory]
+    [InlineData("https://backup.example:8443")]
+    [InlineData("http://192.168.1.10:8080/console/")]
+    public void AConsoleUrl_InHttpOrHttps_IsAccepted(string url)
+    {
+        var options = Valid();
+        options.ConsoleUrl = new Uri(url);
+
+        Validate(options).Succeeded.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("ftp://backup.example")]
+    [InlineData("file:///C:/console.html")]
+    [InlineData("https://user:pw@backup.example:8443")]
+    public void AConsoleUrl_TheTrayMayNotOpen_IsRefused(string url)
+    {
+        var options = Valid();
+        options.ConsoleUrl = new Uri(url);
+
+        Validate(options).Failures.Should().ContainSingle().Which.Should().Contain("consoleUrl");
+    }
+
     public static TheoryData<string> InvalidCases => new()
     {
         "http-url", "url-with-path", "url-with-credentials", "no-url", "short-fingerprint", "relative-data", "relative-root",
