@@ -101,6 +101,16 @@ Les phases 11 à 13 seront découpées de la même façon au moment de les abord
 - **Version 1.0 distribuable en marque blanche** (Linux, Windows) : fin de la phase 10.
 - **Couverture tous postes** (macOS, Android, iOS) : phases 11 à 13. L'ordre reflète la difficulté croissante ; les phases 11 et 12 peuvent être menées en parallèle de la 10.
 
+## À court terme
+
+Retours de la première mise en production (2026-12-19), par priorité. Chaque point devient une sous-étape (ou une branche `fix/`) avec son plan validé avant de coder.
+
+| Priorité | Sujet | Constat et piste | Statut |
+|---|---|---|---|
+| 1 | Sauvegarde vers d'autres destinations (F10, F11) | Devient prioritaire : destinations supplémentaires via rclone (F10) et copie vers une seconde destination (F11). Sortir F10 et F11 de « Plus tard » dans `FEATURES.md`, puis découper (modèle `Destination.Type`, job à plusieurs destinations, UI, E2E). | À faire |
+| 2 | Client Windows : URL de « Ouvrir la console » fausse | Le bouton ouvre l'adresse du canal des agents (`serverUrl` d'`agent.json`, port 9443 par défaut ; `AgentHost` la transmet telle quelle dans `IpcStatus.serverUrl`) au lieu de l'URL de l'interface web. Faux dès que les ports diffèrent. Piste : URL publique de la console paramétrée côté serveur et envoyée à l'agent (par exemple dans `Welcome`), avec surcharge locale possible dans `agent.json`. Correctif `fix/` (version de correctif). | À faire |
+| 3 | Client Windows : modifier les dossiers sauvegardés depuis le client | Pouvoir changer les dossiers scrutés directement depuis la fenêtre du client. À préciser avant de coder : sources du job (côté serveur) ou racines navigables locales (`agent.json`). Touche le jeu fermé des requêtes IPC (`WINDOWS-CLIENT.md`) et, pour les racines, la règle S2 (configuration locale seulement, réservée à un administrateur local) : relecture `SECURITY.md` et ADR si besoin. | À faire |
+
 ## Après la v1
 
-Voir la section « Plus tard » de `FEATURES.md` : destinations supplémentaires (F10), seconde destination (F11), Home Assistant (F32), Prometheus (F34), API publique (F42), OIDC (F43), gestion multi-tenant (F50 à F52, modèle de données préparé par ADR-0014).
+Voir la section « Plus tard » de `FEATURES.md` (F10 et F11 remontés dans « À court terme ») : Home Assistant (F32), Prometheus (F34), API publique (F42), OIDC (F43), gestion multi-tenant (F50 à F52, modèle de données préparé par ADR-0014).
