@@ -165,7 +165,7 @@ Le serveur répond à `Hello` par `Welcome`. Erreurs du flux : `Hello` absent en
 
 Côté serveur : l'état « en ligne » est la présence d'un flux ouvert dans le registre. Le délai `OfflineAfter` est réarmé à chaque message (`Hello`, `Heartbeat`) : une machine coupée ou un réseau perdu sans fermeture TCP fait passer l'agent hors ligne en 90 s au plus ; un arrêt propre de l'agent, immédiatement. La révocation écrit d'abord en base puis ferme le flux, et `Connect` relit le statut de l'agent après son inscription au registre : un agent révoqué entre son `Hello` et cette inscription ne garde pas son flux.
 
-Côté agent : keepalive HTTP/2 (PING après 15 s de silence, réponse attendue sous 5 s) ; `Welcome` attendu 30 s au plus et vérifié (même `agent_id` que le certificat, même version majeure, intervalle de 5 s à 10 min). Seul `UNAUTHENTICATED` est fatal : l'agent s'arrête sans nouvelle tentative (code de sortie `4`). `FAILED_PRECONDITION` reconnecte au délai maximal ; `ABORTED`, coupure réseau, keepalive sans réponse, serveur non reconnu et fin du flux reconnectent avec le backoff ci-dessous, remis à zéro après chaque `Welcome` valide.
+Côté agent : keepalive HTTP/2 (PING après 15 s de silence, réponse attendue sous 5 s) ; `Welcome` attendu 30 s au plus et vérifié (même `agent_id` que le certificat, même version majeure, intervalle de 5 s à 10 min). `console_url` n'est gardée qu'en mémoire, pour le client de bureau, et seulement si c'est une adresse http(s) absolue sans identifiants de 2 048 caractères au plus ; sinon elle est ignorée (avertissement journalisé sans la valeur), sans couper le flux. Seul `UNAUTHENTICATED` est fatal : l'agent s'arrête sans nouvelle tentative (code de sortie `4`). `FAILED_PRECONDITION` reconnecte au délai maximal ; `ABORTED`, coupure réseau, keepalive sans réponse, serveur non reconnu et fin du flux reconnectent avec le backoff ci-dessous, remis à zéro après chaque `Welcome` valide.
 
 ### Messages serveur -> agent
 
@@ -214,6 +214,7 @@ message Welcome {
   uint32 heartbeat_interval_seconds = 3;
   int64 server_time_unix_ms = 4;
   uint64 certificate_renewal_window_seconds = 5;  // renouveler quand il reste moins que cette durée
+  string console_url = 6;               // BackupHub:PublicUrl, ouverte par le client de bureau ; vide = non configurée
 }
 
 message SyncSchedule {                  // 05a-1 : réponse Ack

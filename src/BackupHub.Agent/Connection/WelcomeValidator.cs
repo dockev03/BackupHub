@@ -9,7 +9,9 @@ public sealed class AgentProtocolException(string message) : Exception(message);
 
 /// <summary>What the server asks of the agent in <c>Welcome</c>.</summary>
 /// <param name="RenewalWindow">Renew the certificate once less than this remains; null when the server does not say.</param>
-public sealed record WelcomeTerms(TimeSpan HeartbeatInterval, TimeSpan? RenewalWindow);
+/// <param name="ConsoleUrl">Address of the web console; null when the server gives none or one the tray may not open.</param>
+/// <param name="ConsoleUrlIgnored">The server gave an address the tray may not open (dropped, never logged).</param>
+public sealed record WelcomeTerms(TimeSpan HeartbeatInterval, TimeSpan? RenewalWindow, Uri? ConsoleUrl = null, bool ConsoleUrlIgnored = false);
 
 /// <summary>Checks the answer to <c>Hello</c> before the agent relies on it.</summary>
 public static class WelcomeValidator
@@ -64,6 +66,8 @@ public static class WelcomeValidator
             window = TimeSpan.FromSeconds(welcome.CertificateRenewalWindowSeconds);
         }
 
-        return new WelcomeTerms(interval, window);
+        // Only shown to the tray: an address it may not open is dropped, it does not break the connection.
+        var ignored = !ConsoleAddress.TryParse(welcome.ConsoleUrl, out var consoleUrl) && welcome.ConsoleUrl.Length != 0;
+        return new WelcomeTerms(interval, window, consoleUrl, ignored);
     }
 }

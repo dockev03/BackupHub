@@ -100,7 +100,7 @@ public sealed class AgentConnectionPolicyTests
 
     private static readonly Guid AgentId = Guid.NewGuid();
 
-    private static ServerMessage Welcome(string? agentId = null, uint version = AgentProtocol.Version, uint interval = 30, ulong window = 30 * 86400) => new()
+    private static ServerMessage Welcome(string? agentId = null, uint version = AgentProtocol.Version, uint interval = 30, ulong window = 30 * 86400, string consoleUrl = "") => new()
     {
         Welcome = new Welcome
         {
@@ -109,8 +109,49 @@ public sealed class AgentConnectionPolicyTests
             HeartbeatIntervalSeconds = interval,
             ServerTimeUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
             CertificateRenewalWindowSeconds = window,
+            ConsoleUrl = consoleUrl,
         },
     };
+
+    [Fact]
+    public void Welcome_GivesTheConsoleUrl()
+    {
+        var terms = WelcomeValidator.Validate(Welcome(consoleUrl: "https://backup.example:8443/"), AgentId);
+
+        terms.ConsoleUrl.Should().Be(new Uri("https://backup.example:8443/"));
+        terms.ConsoleUrlIgnored.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Welcome_WithoutConsoleUrl_GivesNone()
+    {
+        var terms = WelcomeValidator.Validate(Welcome(), AgentId);
+
+        terms.ConsoleUrl.Should().BeNull("a server without BackupHub:PublicUrl, or an older one, sends nothing");
+        terms.ConsoleUrlIgnored.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("file:///etc/passwd")]
+    [InlineData("https://user:pw@backup.example/")]
+    [InlineData("/relative")]
+    [InlineData("not an address")]
+    public void Welcome_WithAConsoleUrlTheTrayMayNotOpen_DropsIt_WithoutBreakingTheConnection(string consoleUrl)
+    {
+        var terms = WelcomeValidator.Validate(Welcome(consoleUrl: consoleUrl), AgentId);
+
+        terms.ConsoleUrl.Should().BeNull();
+        terms.ConsoleUrlIgnored.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Welcome_WithATooLongConsoleUrl_DropsIt()
+    {
+        var url = "https://backup.example/" + new string('a', ConsoleAddress.MaxLength);
+
+        WelcomeValidator.Validate(Welcome(consoleUrl: url), AgentId).ConsoleUrl.Should().BeNull();
+    }
 
     [Fact]
     public void Welcome_GivesTheHeartbeatInterval()

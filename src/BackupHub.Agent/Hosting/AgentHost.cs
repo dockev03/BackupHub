@@ -87,6 +87,7 @@ public static class AgentHost
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<AgentExitStatus>();
+        services.AddSingleton(sp => new ConsoleAddress(sp.GetRequiredService<IOptions<AgentOptions>>().Value.ConsoleUrl));
         services.AddSingleton<ToolVersionDetector>();
         services.AddSingleton(sp => new ScheduleStore(sp.GetRequiredService<IOptions<AgentOptions>>().Value.DataDirectory));
         services.AddSingleton<ScheduleState>();
@@ -191,7 +192,7 @@ public static class AgentHost
             sp.GetRequiredService<JobScheduler>().NextOccurrence,
             sp.GetRequiredService<JobEventOutbox>(),
             AgentInfoFactory.AgentVersion(),
-            sp.GetRequiredService<IOptions<AgentOptions>>().Value.ServerUrl?.GetLeftPart(UriPartial.Authority)));
+            () => sp.GetRequiredService<ConsoleAddress>().Current));
         services.AddSingleton(sp => new IpcRequestHandler(
             sp.GetRequiredService<IOptions<AgentOptions>>(),
             sp.GetRequiredService<ScheduleState>(),

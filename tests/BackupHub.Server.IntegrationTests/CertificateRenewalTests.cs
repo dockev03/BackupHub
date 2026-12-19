@@ -97,6 +97,32 @@ public sealed class CertificateRenewalTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Welcome_CarriesThePublicUrl_AsTheConsoleAddress()
+    {
+        await using var factory = await ServerFactory.CreateAsync(postgres, new Dictionary<string, string?>
+        {
+            ["BackupHub:PublicUrl"] = "https://backup.example.test:8443",
+        });
+        factory.StartKestrel();
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+
+        var (welcome, _) = await HelloAsync(agent, factory, agent.Certificate);
+
+        welcome!.ConsoleUrl.Should().Be("https://backup.example.test:8443/", "the tray opens the UI, not the agents channel");
+    }
+
+    [Fact]
+    public async Task Welcome_WithoutPublicUrl_CarriesNoConsoleAddress()
+    {
+        await using var factory = await StartAsync(postgres);
+        using var agent = await EnrolledTestAgent.EnrollAsync(factory);
+
+        var (welcome, _) = await HelloAsync(agent, factory, agent.Certificate);
+
+        welcome!.ConsoleUrl.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Welcome_CarriesTheRenewalWindow()
     {
         await using var factory = await StartAsync(postgres);

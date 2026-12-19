@@ -365,6 +365,7 @@ message Welcome {
   uint32 heartbeat_interval_seconds = 3;
   int64 server_time_unix_ms = 4;
   uint64 certificate_renewal_window_seconds = 5;  // renew when less than this remains on the certificate
+  string console_url = 6;               // BackupHub:PublicUrl, opened by the tray client; empty = not configured
 }
 
 // One level of a directory inside the roots of agent.json (PROTOCOL.md, "Navigateur de fichiers").
