@@ -4,7 +4,7 @@
 # Base images are pinned by digest (SECURITY.md S8).
 
 # --- Front (runs on the build machine only, never shipped) -------------------------------------
-FROM --platform=$BUILDPLATFORM node:22-alpine@sha256:c6834eda01ece9cb38a4d7fac12d334f212bc6361196d8f2346a79ee2b8677bf AS web
+FROM --platform=$BUILDPLATFORM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS web
 WORKDIR /src/src/web
 COPY src/web/package.json src/web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
